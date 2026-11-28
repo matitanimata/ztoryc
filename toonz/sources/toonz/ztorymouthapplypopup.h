@@ -33,6 +33,9 @@ public:
 
 protected:
   void showEvent(QShowEvent *) override;
+  //! Clicking into a row's spin box or set list selects that row, so the
+  //! «Mouths» list shows — and changes — the mouths of the row being edited.
+  bool eventFilter(QObject *obj, QEvent *e) override;
 
 private slots:
   void onTargetChanged(int);
@@ -47,9 +50,31 @@ private:
   //! nomi lo permettono. Se non corrisponde niente, non indovina.
   void pairColumnWithTarget();
   //! I tratti scritti nella tabella, scartando quelli senza senso.
-  QVector<MouthApplyRange> readRanges(QString *why) const;
-  //! Una cella con la tendina dei set del bersaglio corrente.
-  QComboBox *makeSetCombo(const QString &current) const;
+  //! \p targets receives, for each range returned, the mouths it uses.
+  QVector<MouthApplyRange> readRanges(QString *why,
+                                      QVector<int> *targets) const;
+  //! The list of the sets of \p target, with \p current selected.
+  QComboBox *makeSetCombo(int target, const QString &current) const;
+
+  // ── EVERY STRETCH HAS ITS OWN MOUTHS ─────────────────────────────────────
+  // Franco, 2026-11-28: a character talks front-on up to frame 27 and in
+  // profile from 28, and the profile mouths are ANOTHER level. With one
+  // «Mouths» choice for the whole table, changing it for the new stretch
+  // changed it for the old one too. So each row keeps its own, and the list
+  // above edits only the row selected.
+  //! Gives row \p row the mouths \p target and rebuilds its list of sets,
+  //! keeping the set chosen when the new mouths have one of that name.
+  void setRowTarget(int row, int target);
+  //! The mouths of row \p row (an index into m_targets), or -1.
+  int rowTarget(int row) const;
+  //! The row the «Mouths» list is editing: the selected one, else the last.
+  int editedRow() const;
+  //! Shows the mouths of row \p row in the lists above, without changing it.
+  void showRowTarget(int row);
+  //! Adds a row; \p from / \p to of 0 leave the spin boxes at their minimum.
+  int insertRangeRow(int from, int to);
+  //! True while the lists are being moved to show a row: not a user choice.
+  bool m_showingRow = false;
 
   //! The character first, then only its mouths (MouthCharacters).
   QComboBox    *m_characterCombo = nullptr;

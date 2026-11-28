@@ -10,10 +10,12 @@
 #include "toonz/txsheet.h"
 #include "toonz/tstageobject.h"
 #include "toonzqt/menubarcommand.h"
+#include "tundo.h"
 
 #include <QMainWindow>
 
 #include <QComboBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -60,14 +62,21 @@ ZtoryMouthApplyPopup::ZtoryMouthApplyPopup()
     lay->addLayout(row);
   }
 
-  m_table = new QTableWidget(0, 3, top);
-  m_table->setHorizontalHeaderLabels(
-      QStringList() << tr("From") << tr("To") << tr("Set"));
+  // Column 2 holds each stretch's mouths, HIDDEN: they are chosen with the
+  // «Mouths» list above, which edits the selected row (Franco, 2026-11-28: the
+  // list is already there, a column repeating it is only clutter).
+  m_table = new QTableWidget(0, 4, top);
+  m_table->setHorizontalHeaderLabels(QStringList() << tr("From") << tr("To")
+                                                   << tr("Mouths") << tr("Set"));
+  m_table->setColumnHidden(2, true);
   m_table->verticalHeader()->setVisible(false);
   m_table->horizontalHeader()->setStretchLastSection(true);
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_table->setSelectionMode(QAbstractItemView::SingleSelection);
   m_table->setMinimumHeight(140);
   lay->addWidget(m_table, 1);
+  connect(m_table, &QTableWidget::currentCellChanged, this,
+          [this](int row, int, int, int) { showRowTarget(row); });
 
   {
     auto *row = new QHBoxLayout();
@@ -76,7 +85,9 @@ ZtoryMouthApplyPopup::ZtoryMouthApplyPopup()
     m_removeBt = new QPushButton(tr("− Remove"), top);
     m_addBt->setToolTip(
         tr("Add a stretch. Use it where the character turns or changes mood\n"
-           "halfway through a line and the mouths change with them."));
+           "halfway through a line and the mouths change with them.\n"
+           "Each stretch keeps its own mouths: «Mouths» above changes\n"
+           "only the stretch selected."));
     row->addWidget(m_addBt);
     row->addWidget(m_removeBt);
     row->addStretch();
@@ -235,20 +246,89 @@ void ZtoryMouthApplyPopup::pairColumnWithTarget() {
 
 //----------------------------------------------------------------------------
 
-QComboBox *ZtoryMouthApplyPopup::makeSetCombo(const QString &current) const {
+QComboBox *ZtoryMouthApplyPopup::makeSetCombo(int target,
+                                              const QString &current) const {
   auto *cb = new QComboBox();
-  const int ti = currentTarget();
-  if (ti >= 0 && ti < m_targets.size())
+  if (target >= 0 && target < m_targets.size())
     // The set's NAME rides in the item's data: it is what apply looks the set
     // up by, and the text may say where it comes from.
-    for (const MouthSet &ms : m_targets[ti].map.sets)
+    for (const MouthSet &ms : m_targets[target].map.sets)
       cb->addItem(ms.fromLibrary.isEmpty()
                       ? ms.name
                       : tr("%1 — from %2").arg(ms.name, ms.fromLibrary),
                   ms.name);
   const int i = cb->findData(current);
   if (i >= 0) cb->setCurrentIndex(i);
+  cb->installEventFilter(const_cast<ZtoryMouthApplyPopup *>(this));
   return cb;
+}
+
+int ZtoryMouthApplyPopup::rowTarget(int row) const {
+  const QTableWidgetItem *it = m_table->item(row, 2);
+  return it ? it->data(Qt::UserRole).toInt() : -1;
+}
+
+void ZtoryMouthApplyPopup::setRowTarget(int row, int target) {
+  if (row < 0 || row >= m_table->rowCount()) return;
+  auto *it = new QTableWidgetItem(
+      target >= 0 && target < m_targets.size() ? m_targets[target].label
+                                               : QString());
+  it->setData(Qt::UserRole, target);
+  it->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);  // shown, not typed
+  m_table->setItem(row, 2, it);
+  // The set lists change with the mouths: the old one would offer names the
+  // new mouths may not have.
+  auto *old = qobject_cast<QComboBox *>(m_table->cellWidget(row, 3));
+  m_table->setCellWidget(
+      row, 3,
+      makeSetCombo(target, old ? old->currentData().toString() : QString()));
+}
+
+int ZtoryMouthApplyPopup::editedRow() const {
+  const int r = m_table->currentRow();
+  return r >= 0 ? r : m_table->rowCount() - 1;
+}
+
+void ZtoryMouthApplyPopup::showRowTarget(int row) {
+  const int t = rowTarget(row);
+  if (t < 0 || t >= m_targets.size()) return;
+  m_showingRow = true;
+  const int ci = m_characterCombo->findData(
+      m_characters.groupOf.value(m_targets[t].level, QString()));
+  if (ci >= 0) m_characterCombo->setCurrentIndex(ci);
+  fillTargets(t);
+  m_showingRow = false;
+}
+
+int ZtoryMouthApplyPopup::insertRangeRow(int from, int to) {
+  const int r = m_table->rowCount();
+  m_table->insertRow(r);
+  auto *fromBox = new QSpinBox();
+  fromBox->setRange(1, 100000);
+  if (from > 0) fromBox->setValue(from);
+  auto *toBox = new QSpinBox();
+  toBox->setRange(1, 100000);
+  if (to > 0) toBox->setValue(to);
+  fromBox->installEventFilter(this);
+  toBox->installEventFilter(this);
+  m_table->setCellWidget(r, 0, fromBox);
+  m_table->setCellWidget(r, 1, toBox);
+  // A new stretch starts with the mouths the list shows now: the usual case
+  // is to split, then pick the other mouths for the new part.
+  setRowTarget(r, currentTarget());
+  m_table->setCurrentCell(r, 0);
+  return r;
+}
+
+bool ZtoryMouthApplyPopup::eventFilter(QObject *obj, QEvent *e) {
+  if (e->type() == QEvent::FocusIn)
+    for (int r = 0; r < m_table->rowCount(); r++)
+      for (int c : {0, 1, 3})
+        if (m_table->cellWidget(r, c) == obj) {
+          if (m_table->currentRow() != r) m_table->setCurrentCell(r, 0);
+          return DVGui::Dialog::eventFilter(obj, e);
+        }
+  return DVGui::Dialog::eventFilter(obj, e);
 }
 
 void ZtoryMouthApplyPopup::resetRanges() {
@@ -262,16 +342,7 @@ void ZtoryMouthApplyPopup::resetRanges() {
 
   // Una riga sola che copre tutta la colonna: chi non deve cambiare set fa un
   // clic e basta.
-  m_table->insertRow(0);
-  auto *from = new QSpinBox();
-  from->setRange(1, 100000);
-  from->setValue(r0 + 1);
-  auto *to = new QSpinBox();
-  to->setRange(1, 100000);
-  to->setValue(r1 + 1);
-  m_table->setCellWidget(0, 0, from);
-  m_table->setCellWidget(0, 1, to);
-  m_table->setCellWidget(0, 2, makeSetCombo(QString()));
+  insertRangeRow(r0 + 1, r1 + 1);
 }
 
 int ZtoryMouthApplyPopup::currentTarget() const {
@@ -298,36 +369,24 @@ void ZtoryMouthApplyPopup::fillTargets(int target) {
 }
 
 void ZtoryMouthApplyPopup::onTargetChanged(int) {
+  // Moved to show a row's mouths: nothing was chosen, nothing to write.
+  if (m_showingRow) return;
   // Arrivato dall'utente e non da pairColumnWithTarget (che scrive con la
   // tendina bloccata): da qui in poi comanda lui.
   if (!m_pairing) m_targetChosenByHand = true;
-  // Cambiando bersaglio cambiano i set disponibili: le tendine vecchie
-  // punterebbero a nomi che qui non esistono.
-  for (int r = 0; r < m_table->rowCount(); r++) {
-    auto *old = qobject_cast<QComboBox *>(m_table->cellWidget(r, 2));
-    m_table->setCellWidget(r, 2, makeSetCombo(old ? old->currentData().toString()
-                                                  : QString()));
-  }
+  // Only the row being edited takes the new mouths: the others keep theirs.
+  const int r = editedRow();
+  if (r >= 0) setRowTarget(r, currentTarget());
 }
 
 void ZtoryMouthApplyPopup::onAddRange() {
-  const int r = m_table->rowCount();
-  m_table->insertRow(r);
-  auto *from = new QSpinBox();
-  from->setRange(1, 100000);
-  auto *to = new QSpinBox();
-  to->setRange(1, 100000);
   // Il tratto nuovo parte dove finisce il precedente: spezzare una battuta e'
   // il caso normale, e ricominciare da 1 costringerebbe a ridigitare sempre.
-  if (r > 0) {
-    if (auto *prevTo = qobject_cast<QSpinBox *>(m_table->cellWidget(r - 1, 1))) {
-      from->setValue(prevTo->value() + 1);
-      to->setValue(prevTo->value() + 1);
-    }
-  }
-  m_table->setCellWidget(r, 0, from);
-  m_table->setCellWidget(r, 1, to);
-  m_table->setCellWidget(r, 2, makeSetCombo(QString()));
+  int start = 0;
+  if (const int last = m_table->rowCount() - 1; last >= 0)
+    if (auto *prevTo = qobject_cast<QSpinBox *>(m_table->cellWidget(last, 1)))
+      start = prevTo->value() + 1;
+  insertRangeRow(start, start);
 }
 
 void ZtoryMouthApplyPopup::onRemoveRange() {
@@ -337,13 +396,16 @@ void ZtoryMouthApplyPopup::onRemoveRange() {
 
 //----------------------------------------------------------------------------
 
-QVector<MouthApplyRange> ZtoryMouthApplyPopup::readRanges(QString *why) const {
+QVector<MouthApplyRange> ZtoryMouthApplyPopup::readRanges(
+    QString *why, QVector<int> *targets) const {
   QVector<MouthApplyRange> out;
   for (int r = 0; r < m_table->rowCount(); r++) {
     auto *from = qobject_cast<QSpinBox *>(m_table->cellWidget(r, 0));
     auto *to   = qobject_cast<QSpinBox *>(m_table->cellWidget(r, 1));
-    auto *set  = qobject_cast<QComboBox *>(m_table->cellWidget(r, 2));
+    auto *set  = qobject_cast<QComboBox *>(m_table->cellWidget(r, 3));
+    const int target = rowTarget(r);
     if (!from || !to || !set) continue;
+    if (target < 0 || target >= m_targets.size()) continue;
     if (set->currentData().toString().isEmpty()) continue;
     // Un tratto rovesciato e' quasi sempre un refuso: si dice invece di
     // ignorarlo in silenzio, o l'utente crederebbe applicato un pezzo che non
@@ -359,16 +421,15 @@ QVector<MouthApplyRange> ZtoryMouthApplyPopup::readRanges(QString *why) const {
     rg.to      = to->value();
     rg.setName = set->currentData().toString();
     out.push_back(rg);
+    if (targets) targets->push_back(target);
   }
   return out;
 }
 
 void ZtoryMouthApplyPopup::onApply() {
-  const int ti = currentTarget();
-  if (ti < 0 || ti >= m_targets.size()) return;
-
   QString why;
-  const QVector<MouthApplyRange> ranges = readRanges(&why);
+  QVector<int> targets;
+  const QVector<MouthApplyRange> ranges = readRanges(&why, &targets);
   if (!why.isEmpty()) {
     m_note->setText(why);
     return;
@@ -378,10 +439,34 @@ void ZtoryMouthApplyPopup::onApply() {
     return;
   }
 
+  // One pass per mouths, in the order they first appear, inside ONE undo
+  // block: ⌘Z takes away the whole lip sync just applied, as before.
+  QVector<int> order;
+  for (int t : targets)
+    if (!order.contains(t)) order.push_back(t);
+
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
   const int col     = m_columnCombo->currentData().toInt();
-  const MouthApplyReport rep =
-      ZtoryMouthApply::apply(scene, col, m_targets[ti], ranges);
+  MouthApplyReport rep;
+  TUndoManager::manager()->beginBlock();
+  for (int t : order) {
+    QVector<MouthApplyRange> mine;
+    for (int i = 0; i < ranges.size(); i++)
+      if (targets[i] == t) mine.push_back(ranges[i]);
+    const MouthApplyReport one =
+        ZtoryMouthApply::apply(scene, col, m_targets[t], mine);
+    rep.written += one.written;
+    rep.noMap += one.noMap;
+    rep.poses += one.poses;
+    rep.offStage += one.offStage;
+    rep.noPhoneme += one.noPhoneme;
+    rep.unknownShape += one.unknownShape;
+    rep.noSet += one.noSet;
+    rep.destinations += one.destinations;
+    for (int c : one.conflicts)
+      if (!rep.conflicts.contains(c)) rep.conflicts.push_back(c);
+  }
+  TUndoManager::manager()->endBlock();
 
   // Il resoconto resta nel popup invece di sparire in una finestra da chiudere:
   // se ci sono scontri l'utente deve poterli leggere mentre guarda l'xsheet.
