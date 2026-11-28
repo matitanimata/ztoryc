@@ -5035,6 +5035,14 @@ void CellArea::contextMenuEvent(QContextMenuEvent *event) {
     createCellMenu(menu, !cell.isEmpty(), cell, row, col, isImplicitCell);
   }
 
+  // Ztoryc: the camera column offers the camera shake, on the cells selected
+  // there (Franco, 2026-11-28: «selecting the camera column it should give me
+  // this option»).
+  if (col < 0) {
+    if (!menu.isEmpty()) menu.addSeparator();
+    menu.addAction(CommandManager::instance()->getAction(MI_ZtoryCameraShake));
+  }
+
   if (!menu.isEmpty()) menu.exec(event->globalPos());
 }
 

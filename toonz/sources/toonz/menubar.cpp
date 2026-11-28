@@ -434,6 +434,7 @@ void TopBar::loadMenubar() {
   addMenuItem(sceneMenu, MI_ZtoryStoryboardSettings);
   addMenuItem(sceneMenu, MI_SceneSettings);
   addMenuItem(sceneMenu, MI_CameraSettings);
+  addMenuItem(sceneMenu, MI_ZtoryCameraShake);
   sceneMenu->addSeparator();
   addMenuItem(sceneMenu, MI_OpenChild);
   addMenuItem(sceneMenu, MI_CloseChild);

@@ -2844,6 +2844,9 @@ void MainWindow::defineActions() {
   // cose diverse. Questo assegna i DISEGNI, e il nome ora lo dice.
   createMenuXsheetAction(MI_ZtoryApplyMouths,
                          QT_TR_NOOP("Assign Mouth Drawings..."), "", "");
+  // Writes the shake as camera keys (see ztorycamerashake.h for why keys).
+  createMenuXsheetAction(MI_ZtoryCameraShake, QT_TR_NOOP("Camera Shake..."),
+                         "", "");
   // Lo stesso lavoro su PIU' shot, presi dal Board invece che dalla sotto-scena
   // aperta: serve a controllare il sincrono mentre lo storyboard e' in corso.
   createMenuXsheetAction(MI_ZtoryLipSyncShots,

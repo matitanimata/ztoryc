@@ -133,6 +133,7 @@ set(MOC_HEADERS
     ztorigpanel.h
     ztorigmouths.h
     ztorymouthapplypopup.h
+    ztorycamerashake.h
     ztorythumbnailcanvas.h
     ztoryrecovery.h
     ztoryaudiowatch.h
@@ -314,6 +315,7 @@ set(SOURCES
     ztorylayoutexport.cpp
     ztorypsdwriter.cpp
     ztorymouthapplypopup.cpp
+    ztorycamerashake.cpp
     ztorigmouths.cpp
     kitsuclient.cpp
     ztorysecret.cpp
