@@ -1154,13 +1154,13 @@ void PlasticTool::drawController_animate(double pixelSize) {
   TPixel32 bg(128, 128, 128, 255);
   if (m_viewer) {
     TPointD wc  = getMatrix() * C;
+    // Device pixels, origin bottom-left: see EditTool::sampleBgColor.
     TPointD p   = m_viewer->worldToPos(wc);
-    int dpr     = m_viewer->getDevPixRatio();
     GLint vp[4] = {0, 0, 0, 0};
     glGetIntegerv(GL_VIEWPORT, vp);
     const int S = 7;
-    int x       = vp[0] + (int)(p.x * dpr);
-    int y       = vp[1] + vp[3] - (int)(p.y * dpr);
+    int x       = vp[0] + (int)p.x - S / 2;
+    int y       = vp[1] + (int)p.y - S / 2;
     x           = std::max(vp[0], std::min(x, vp[0] + vp[2] - S));
     y           = std::max(vp[1], std::min(y, vp[1] + vp[3] - S));
     unsigned char buf[S * S * 4];

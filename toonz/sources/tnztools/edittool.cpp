@@ -1367,13 +1367,18 @@ void EditTool::gizmoColor(const TPixel32 &c) { tglColor(c); }
 TPixel32 EditTool::sampleBgColor(const TPointD &worldCenter) {
   TPixel32 mid(128, 128, 128, 255);
   if (!m_viewer) return mid;
-  TPointD pos = m_viewer->worldToPos(worldCenter);  // logical px, top-left origin
-  int dpr     = m_viewer->getDevPixRatio();
+  // ⚠️ worldToPos already gives DEVICE pixels with the origin BOTTOM-left, the
+  // GL way (its inverse, SceneViewer::winToWorld(TPointD), flips y for that).
+  // This read it as logical px from the top: it flipped y and scaled by the
+  // pixel ratio again, so the colour came from the point mirrored across the
+  // viewer's middle — a white gizmo on white paper whenever the pivot was far
+  // from the middle line (Franco, 2026-11-28).
+  TPointD pos = m_viewer->worldToPos(worldCenter);
   GLint vp[4] = {0, 0, 0, 0};
   glGetIntegerv(GL_VIEWPORT, vp);
   const int S = 7;
-  int x       = vp[0] + (int)(pos.x * dpr);
-  int y       = vp[1] + vp[3] - (int)(pos.y * dpr);  // flip to GL bottom-left
+  int x       = vp[0] + (int)pos.x - S / 2;
+  int y       = vp[1] + (int)pos.y - S / 2;
   x           = std::max(vp[0], std::min(x, vp[0] + vp[2] - S));
   y           = std::max(vp[1], std::min(y, vp[1] + vp[3] - S));
   unsigned char buf[S * S * 4];
