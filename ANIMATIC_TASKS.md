@@ -52,6 +52,11 @@ degli status).
 > ricapita da solo lavorando.
 
 
+- **Lip sync scritto su un livello bocche spento — SI LASCIA COSI' (Franco, 28/11).** sh370 aveva due
+  livelli bocche uguali e il lip sync e' finito su quello nascosto; proposto di segnare i livelli spenti
+  nella lista dell'Assign Mouth Drawings: «lascia così».
+- **Paste Into (⌘⌥V) con chiavi copiate non fa niente — lasciato (29/11)**: ⌘V ora scrive le chiavi al loro
+  posto, che era il lavoro di Paste Into. Si riapre solo se Franco lo chiede.
 - **Interpolazione dei replicatori fra i disegni chiave** (Mirror, Star, Grid, Affine, Jitter): oggi cambiano a scatti, solo le guide degli assistenti si interpolano. Franco, 2026-10-24: «non credo abbia molto senso per ora, lasciamo così».
 - **Esc per uscire dallo shot — TOLTO (Franco, 19/10).** Nel visore Esc serve agli strumenti (selezione,
   polilinea) e creerebbe confusione; si esce col **doppio clic sullo shot in cui si e'** (vignetta, clip
@@ -206,12 +211,31 @@ degli status).
   createVersion2 ritorna true anche se la v2 non entra nel tracker (tipo mancante). Limiti noti: il
   range In/Out dello shot finisce nel file della v2; «keep both» non copia la posizione della colonna;
   il breakdown del tracker non passa alla v2; una v2 rinominata a mano (non `<scena>_vN`) non si riconosce.
-- [ ] **Comando «Camera Shake»** (richiesta di Franco, 27/11 sera): scrive da solo le espressioni del
-  tremolio su camera o pegbar scelto — X `random_s(1,-a,a)`, Y `random_s(2,-a,a)` (semi diversi, se no
-  si muove in diagonale), da un fotogramma iniziale per una durata, con smorzamento
-  (`* max(0, 1-(frame-inizio)/durata)`); variabile del fotogramma `frame`/`f` (tgrammar.cpp:1192).
-  Da decidere: tremolio in 1 o in 2, ampiezza in unita' utente, togliere/modificare uno shake gia' messo.
-  Nessun effetto dedicato esiste in Ztoryc/Tahoma (Random Wave deforma, non scuote).
+- [ ] **Popup dietro la finestra principale a schermo intero (macOS)** (Franco, 28/11): con Ztoryc a
+  schermo intero (Space proprio) i dialoghi non modali (es. Repeat) si aprono nella scrivania normale e
+  compaiono solo cambiando scrivania e tornando. `OpenPopupCommandHandler` fa gia' show/raise/activate
+  (menubarcommand.h:256). Correzione possibile: marcare i dialoghi `NSWindowCollectionBehavior
+  FullScreenAuxiliary` (pezzo .mm, in DVGui::Dialog). Nessun cambio recente trovato (macOS 26.7.1 del 9/10,
+  Qt 5.15.18 di marzo, niente sulle finestre nel codice dal 15/10); Franco dice che e' iniziato da poco,
+  quel giorno su un monitor solo. Per ora: finestra ingrandita (⌥ Option + clic sul verde). DECISIONE di
+  Franco: vedere come va, poi decidere.
+- [ ] **Comando «Edit in…» (Krita, Photoshop, poi Puppetoonz)** (richiesta di Franco, 28/11): tasto destro su
+  un livello → apre il suo file nell'editor scelto nelle Preferenze; al salvataggio esterno Ztoryc lo
+  ricarica da solo (come Level > Reload, MI_RevertToLastSaved). Caso concreto: pulire le sporcature del PSD
+  dell'alieno durante il rig, senza strumenti di selezione in Ztoryc. Per un livello da PSD il file e' il
+  PSD intero (il livello = un layer): non cambiare nomi/ordine dei layer ne' la tela. Da decidere: cosa
+  fare delle copie del PSD negli shot importati (extras/<shot>/<personaggio>/), avviso se la mesh e' stata
+  fatta sulla forma vecchia. Puppetoonz come editor: dopo, quando il formato e' chiaro.
+  Franco oggi lavora gia' cosi' a mano (modifica il PSD, ricarica la scena): il comando e' una comodita'
+  (file giusto aperto subito, ricarica del solo livello al salvataggio), non una mancanza.
+- [ ] **Edit in Place: scheletro e pivot dell'Animate tool non sopra il personaggio** (Franco, 28/11, sh330,
+  dentro la sotto-scena dell'alieno, viewer normale). Poi non si e' piu' ripetuto. Se ricapita: annotare
+  fotogramma e se la camera era stata cambiata. Il crash subito dopo (20:18) era la GPU, non questo.
+- [ ] **Dalla review del 29/11** (`~/ZtorYc/reviews/2026-11-29_reviewer.md`): Insert Clip `findLevel`
+  (ztorigclips.cpp:381) cerca in tutto lo xsheet — con due personaggi nello stesso xsheet puo' prendere il
+  livello dell'altro, e riscansiona a ogni cella; Camera Shake: l'ancora Linear a f0-1 ritocca un segmento
+  Speed In/Out precedente, undo con TXsheet* grezzo e senza dirty flag; campionamento colore del gizmo
+  duplicato in edittool/plastictool_animate.
 - [ ] **Ri-posare su una chiave esistente** con Auto Bezier acceso non ricalcola le maniglie dei
   vicini (l'auto bezier lavora solo quando nasce una chiave).
 
@@ -1349,7 +1373,7 @@ onion skin del pupazzo. Restano:
   Franco 2/8; vuole prima vedere come lo fa Tahoma2D). Se un giorno si passa ai
   nomi, il consenso esplicito va chiesto: essere sponsor pubblico su GitHub non
   e' consenso a comparire nell'About.
-- ⬜ **Script di shake camera** con lo scripting di Toonz — chiesto e mai fatto.
+- ✅ **Shake camera**: fatto come comando «Camera Shake...» (`a67575f92`, 28/11), non come script — vedi archivio.
 
 ---
 

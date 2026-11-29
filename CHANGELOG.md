@@ -1,3 +1,36 @@
+## [2026-11-28/29] — Camera Shake, bocche per tratto, paste delle chiavi al loro posto
+
+### Added
+- **Camera Shake...** (`a67575f92`, collaudato): fa tremare la camera dello xsheet aperto, da Scene o dal
+  tasto destro sulla colonna camera. Scrive chiavi (valore che la camera aveva + tremolio), non
+  espressioni: un pan gia' animato resta e i tagli del Monitor se le portano dietro. Durata, ampiezza X/Y,
+  in 1/2/3, smorzamento, variazione.
+- **Paste Insert Keys** (Paste Special, `d7f555d4b`): il vecchio paste delle chiavi che fa spazio.
+
+### Modified
+- **⌘V delle chiavi le scrive al loro posto** (`d7f555d4b`, NON collaudato): le chiavi dopo restano ferme.
+  Chiavi copiate insieme a celle scorrono ancora.
+- **Assign Mouth Drawings: un set di bocche per tratto** (`9e49cdca0`, collaudato su sh320): la tendina in
+  alto cambia solo il tratto selezionato o nuovo; frontale e profilo nella stessa battuta.
+- **Insert Clip** cerca un disegno prima fra i livelli del personaggio (`28362a37d`).
+
+### Fixed
+- **Gizmo Animate/Plastic bianco su bianco** (`35fecd6b9`, collaudato): il colore di sfondo si leggeva nel
+  punto specchiato in verticale.
+
+### Notes
+- Crash delle 20:18 del 28/11 (sh340): non Ztoryc. La GPU andava in GPU Hang da tutto il giorno (quasi tutti
+  di WindowServer), il kernel ha messo Ztoryc in lista nera; coincideva con Sidecar via cavo e il supporto
+  dispositivi non aggiornato (MobileDevice aggiornato alle 21:16). Da verificare se gli hang sono finiti.
+- macOS 27 non provato: aggiornamenti automatici di macOS spenti da Franco; resta da installare 26.7.3.
+- Edit in Place: scheletro e pivot fuori posto una volta (sh330), non ripetuto: aperto in ANIMATIC_TASKS.
+- Kitsu: notifiche Discord gia' configurate, messaggio di prova arrivato. Il push bridge di Kitsu Mobile
+  Review sconsigliato (relay di terzi, nessuna licenza).
+- VPaint/VGC: Apache-2.0, modello di dati diverso; un membro della community OT lo integra, nessun repo
+  ancora → voce «da seguire» in OPENTOONZ_PORT_CANDIDATES.md.
+- Review: nessun bloccante; M5 corretto (`501cc028f`), il resto in ANIMATIC_TASKS. License-guard OK,
+  SCANOSS 504.
+
 ## [2026-11-27] — Versioni del personaggio, chiavi Speed In/Out, Mark as Mouth sul personaggio corrente
 
 ### Added

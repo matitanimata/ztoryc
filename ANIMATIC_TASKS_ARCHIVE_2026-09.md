@@ -3418,3 +3418,210 @@ la tendina: il personaggio si riconosce dal nome della sotto-scena padre).
   sotto-scena al `characterUuid` registrandolo all'import** — oggi non si puo'
   dedurre, `TXshChildLevel` ha solo nome e icona e i `<target>` del `.zmouth`
   sono soli numeri di fotogramma.
+
+## Chiusi il 2026-10-19 (sessione: tema, auto-matte, Auto Close Gap, autofill)
+
+- **Rifiniture di «dove sono»** (era la voce del 19/10): «← Back to Animatic» giallo, Board con lo shot
+  aperto evidenziato, piccolo monitor dell'animatic dentro lo shot (solo Ztoryc X), titolo «Animatic»,
+  nome dello shot giallo nel titolo del visore — `2e4c6998d`, collaudato da Franco, in master (`6fcf4048a`).
+- **Auto-matte, motore A** (era la voce del 13/10, aggiornata il 17/10): Generate / Update Auto-Matte nel
+  menu della colonna, livello Toonz Raster nella colonna sotto agganciata al disegno, colore nella palette,
+  raggio richiesto anche in Update — `bc4904da7`, `ae4bf46e9`, `dca45f1ce`; collaudato da Franco.
+  Restano motore B e la tacca a V (aperti del 19/10). Testo originale della voce:
+  > - **Auto-matte su livello a parte — dopo la 0.17 (Franco, 13/10, richiesta di un utente).** Come
+  >   «Generate Auto-Matte» di Storyboard Pro: dal disegno (vettoriale, ma anche raster e Toonz Raster) un
+  >   comando genera per ogni fotogramma una sagoma piena su un **livello nuovo, in una colonna sotto**, con
+  >   le stesse celle; serve a rendere opaco il personaggio sopra il fondale. Per fotogramma: rasterizzare,
+  >   chiudere le fessure con un raggio regolabile, riempire dentro il contorno esterno, colore scelto
+  >   dall'utente; comando «aggiorna matte» per rigenerarla dopo aver ridisegnato. Scelto il livello a parte
+  >   invece dell'autofill vettoriale nel disegno: quello riempie solo le regioni chiuse (gli schizzi sono
+  >   aperti), mescola sagoma e colori nelle stesse regioni e modifica l'originale. Prima versione raster
+  >   (uno-due giorni); sagoma vettoriale modificabile eventualmente dopo.
+  >   **Aggiornato il 17/10 (Franco):** il risultato e' un livello vero, visibile mentre si lavora (un effetto
+  >   di render NON sostituisce questa funzione). **Due motori**: A semplice (allargare la linea, esterno dal
+  >   bordo, sagoma = non esterno; poi fino a meta' linea con la regola di `AutoFillLineSplit`), predefinito;
+  >   B **LazyBrush** per gli schizzi aperti, il taglio di grafo di `naru_lazybrush.cpp` usato come funzione
+  >   (candidato in `OPENTOONZ_PORT_CANDIDATES.md`), semi automatici dentro/fondo. Misurare prima la velocita'
+  >   del taglio di grafo su un fotogramma intero. La parte lunga resta la timeline (livello, colonna sotto,
+  >   «aggiorna matte», un undo unico).
+- **Tema Ztoryc predefinito** (grafite caldo, oro = attivo, blu = selezione, rosso = testina; Dark e gli
+  altri restano) — `89fdcbe3c`, generato da `tools/make_ztoryc_theme.py`.
+- **Fit to Window come icona** nei visori e nello strumento Mano — `122c34e67`, `60a72667d`.
+- **Crash: pennello vettoriale con snap nel visore dell'animatic** (righelli nulli) — `59ea69212` su master.
+- **Vettoriale: Auto Close Gap 5 di base, cursore fino a 30, minimo assoluto per i tratti sottili,
+  opzione nel pennello** — `782a84ff4`, `543275922`, `555900417`; candidato upstream 16b.
+- **Autofill vettoriale e smart raster: pezzi staccati, forma disegnata dal tratto, briciole, Auto Close
+  Gap sullo smart raster, inchiostro nuovo dalle tessere dell'undo** — `f5b405888`, `4010ed0a2`,
+  `a1bd9d814`, `de4e2bc1d`, `e61b1aab0`, `7d4c863fb`, `b88fbf455`; collaudati da Franco; in master
+  `14324b3f8`.
+- **Audit UI**: scorciatoie coi simboli Mac nei tooltip, etichette del righello a 64 px, nome dello shot
+  mai tagliato dalla miniatura, doppio clic sullo shot aperto = ritorno all'Animatic (con il suggerimento),
+  workflow automatico su ogni apertura di scena (Open Recent) — `e598d2d8a`, `8d160503b`, `6b96cdb12`,
+  `9f3a67f22`, `6119b9ed7`; in master `c2a7e8129`.
+
+- **Assistenti al disegno da OpenToonz** (era SOSPESO dal 13/08, poi in priorita') — su master il
+  2026-10-20 (`6465b829e`): 55 file OT, aggancio del tratto senza `TInputManager` su vettoriale, Smart
+  Raster e raster a colori pieni, interpolazione fra disegni chiave, Grid Density, replicatori via la
+  simmetria, menu Guides, *View > Perspective Grids* interruttore generale; collaudati da Franco.
+- **Import FLA/XFL** (PR #267 di opentoonz-dev, era «PR di Three.Star» fra gli aperti del 19/10) — su
+  master il 2026-10-20 (`decc66d37`): nella scena salvata come sotto-scena o colonne con caricamento
+  protetto, maschere su piu' livelli, istanze che seguono le celle; maschere che seguono le cartelle
+  anche nelle scene normali (`92dd967f7`).
+
+
+## Chiusi il 2026-10-23
+
+- **Review del 21/10 fatta inline** (limite settimanale): da ripassare con `ztoryc-reviewer` prima della 0.19.0
+    insieme a tutto il resto dalla 0.18.0.
+- **Release dopo il Dell: 0.19.0 (minor)** — Franco: «c'e' parecchia roba nuova». Checklist dal punto 0:
+    review dei commit dalla 0.18.0; quelli di assistenti e FLA sono revisionati il 20/10
+    (`reviews/2026-10-20_*`). Nelle note: assistenti, Guides, replicatori, import FLA e i suoi limiti,
+    maschere che seguono le cartelle (cambia l'aspetto di scene esistenti con maschere in cartella),
+    opacita' delle colonne dentro gli shot che ora si vede nell'Animatic, formati nuovi (`.tzm`; PLI 151 e
+    scene 71.2-71.4 per i FLA; 71.2 anche per l'opacita' animata).
+  → fatto il 23/10: review con i subagent (`reviews/2026-10-23_*`), build Windows da CI collaudata sulla companion, release 0.19.0 lanciata.
+
+- **2026-10-25 — Push Kitsu con rinomina di shot che si scambiano il nome (D6): CHIUSO.** Rinomini a due passaggi
+  (nome provvisorio, poi definitivo); uno shot che occupa un nome e non e' nello storyboard prende `_removed`; gli
+  shot tolti dallo storyboard (il tracker li ricorda in `removedKitsuShots`) si cancellano da Kitsu se senza lavoro,
+  altrimenti `_removed` + annullati; il Sync salva la scena prima di partire; il push scarta gli id di un altro
+  episodio (Cascina scriveva su Messina, riparato a mano lo stesso giorno). Collaudato da Franco su renameTest /
+  ZTORYC-AI.
+
+
+## Chiuso il 06-07/11 — rilasciato nella 0.20.0 (`a4f3716b6`, pubblicata il 07/11)
+
+Collaudato da Franco su renameTest/ZTORYC-AI e filorosso salvo dove detto.
+- Cambio di workflow su Kitsu: task nuovi subito, domanda sui vecchi, push solo del workflow attuale — `d50af84cf`, `dac541309`.
+- Selezione multipla nel tracker (Set workflow / Set type, nome e workflow selezionabili) — `d50af84cf`.
+- Workflow «AI» con AI - setup e Matte, migrazione `presets=` — `9237ccf13`; filorosso sostituita a mano (scelta A).
+- Ordine delle colonne con piu' workflow — `6f6e2fee4`. Finestra Kitsu: collegamento e Connect — `cf9ce979b`.
+- Domanda prima di inviare da un'altra cartella (`kitsuLinkFolder`) — `40c2b4c0e`. Sentinella audio solo con
+  `crash/audio_watch.on` — `4558286d8`.
+- Crash del tasto O senza timeline — `9d97abc0e` (candidato upstream). Rapporto del crash dall'indirizzo vero — `2483af78b`.
+- Uuid doppi riparati — `0e62ce7ac` (causa NON trovata, voce aperta nel file vivo).
+- Export Layout: refs per tipo e avvisi — `981f5b6ae`; nomi dei disegni — `5a56af1f0` era sbagliato, vedi `241b6f742`.
+- Dal 04/11: recupero e palette raster, avviso scena senza nome, gestore crash — collaudati da Franco il 07/11.
+
+
+## Chiusi il 2026-11-19 (0.20.1)
+
+- ~~NIENTE 0.20.1 per ora (Franco, 07/11)~~ — superato: **0.20.1 pubblicata il 19/11** con queste correzioni (Export Layout lo usava solo Franco, ma il crash Windows ha deciso il rilascio). Export Layout lo usa solo lui. Le correzioni escono col prossimo rilascio,
+  e allora si toglie il limite noto dalle note della 0.20.0.
+  - `241b6f742`: nome temporaneo senza numeri, disegni delle colonne giusti su ogni shot (provato su sh020).
+  - `aac070f5b`: vettoriali nel PSD a colonne; maschera esportata come forma (spenta nel PSD, fuori dall'FCPXML,
+    `mask`/`maskInverted`/`maskedBy` nel manifest) — provato su sh030. **Sotto-scene, rig Plastic e colonne con FX**
+    vanno nel PSD dal render della colonna: MAI ESEGUITO, serve una scena di prova (Franco dice dove ce n'e' una).
+- ✅ **Crash Windows dell'Export Animatic** (QtOfflineGL sui thread di lavoro): `49ce44bda`, PR #9, nella 0.20.1. Da confermare su Windows vero.
+- ✅ **Create Mesh senza undo, svuotava la cronologia:** `447a97b03` (creazione) + `44e25880c` (aggiornamento), collaudati da Franco su Mac, nella 0.20.1. Candidato upstream.
+
+## Chiusi il 2026-11-22/23 — Breakdown e Dialog (non ancora rilasciati)
+
+Collaudati da Franco su Cascina la sera del 22/11 e il 23/11.
+  - **Breakdown a matrice come Kitsu (Franco, 22/11, commit `3392430d0`, collaudato da Franco la sera del 22/11)**: una riga per OGNI
+    shot (anche vuoti), colonne Storyboard, Shot, poi una per tipo di asset presente nel progetto (+ «Other» solo se
+    c'e' una voce senza tipo o con l'asset sparito). Nella cella i nomi, uno per riga, colorati come la vecchia
+    colonna File (verde/blu/grigio/arancio, rosso = asset sparito), «×N» se piu' d'uno; il tooltip dice perche'.
+    Type = mostra solo quella colonna; ricerca = tiene gli shot che corrispondono per storyboard, shot o asset.
+    Tasto destro sulla cella: azioni sull'asset (sottomenu se piu' d'uno), «How many…», «Remove from this shot»,
+    «Add <tipo> to this shot…». Doppio clic: cella vuota = Add col tipo gia' scelto; un asset = collega il file.
+    Da guardare: larghezza colonne e altezza righe coi QLabel, selezione della cella visibile.
+  - **Nomi nel Dialog (22/11, `3392430d0`, collaudato)**: completamento dalla 2a lettera a inizio riga (Invio/Tab scrive
+    «NOME: »), nome riconosciuto in ogni maiuscola/minuscola e anche da solo su una riga, alias senza i due punti.
+  - **Spoglio a parole (22/11, `3392430d0`, `ztorywordtag.h`, collaudato)**: selezione nel Dialog o nell'Action, tasto
+    destro, «Tag "x" as ▸ tipo ▸ asset / New…». Il tag vale per tutto il progetto: lo shot dove la parola e' scritta
+    riceve l'asset nel Breakdown; parola colorata e sottolineata per tipo. All'uscita dal campo: parole segnate nuove
+    = asset aggiunto; sparite da TUTTO lo shot = domanda se toglierlo (predefinito No). Uno shot non ancora nel
+    tracker riceve i suoi asset quando viene pubblicato. Limiti: «sedie» non e' «sedia»; storyboard non aperti non
+    vengono letti. Provare in un progetto di PROVA, non a Cascina.
+    «Not in this shot (only mentioned)»: la parola resta segnata nel progetto ma in QUELLO shot non porta l'asset
+    (la racchetta nominata ma non inquadrata); grigia tratteggiata, salvata come `<wordtagskip>` nel tracker.
+    Corretto: riaprendo lo storyboard i nomi restavano bianchi (testo caricato prima del tracker): si ricolora
+    tutto su productionReloaded/assetsChanged.
+  - Corretto nello stesso giro: productionType/Style, ratio, resolution non si rileggevano dal tracker (letti nel
+    ramo degli alias dal 15/08, `f7482e1f2`) e il salvataggio successivo li riscriveva vuoti.
+- **Anteprima Kitsu sbagliata per `CASA_INT_2.png`** (era quella di `CASA_INT_1.png`: per Tahoma il trattino
+  basso separa il fotogramma, e si leggeva il primo del livello) — `b8b8b4e1a`, collaudato il 23/11.
+- **«+ Add» del Breakdown non scorreva** (tendina su macOS) — elenco a selezione multipla, `667c3a90a`, collaudato il 23/11.
+
+## Chiusi il 2026-11-23 pomeriggio — Breakdown dal Board, import layout, clip di camminata (non ancora rilasciati)
+
+Collaudati da Franco su Cascina (le clip su una copia dello sh030).
+- **Spoglio a parole anche nelle Notes, niente spoglio nel Dialog, personaggi segnabili in Action e Notes,
+  «Insert asset» col tasto destro, ✓ sugli asset gia' nel breakdown** — `3dc6c0372`, collaudato.
+- **«Mario!» non e' un'intestazione** (minore della review del 23/11): un nome conosciuto seguito da . ! ? , resta
+  battuta — `3dc6c0372`.
+- **Breakdown dal Board**: pulsante «Breakdown (N)» sul primo pannello dello shot, popup con l'elenco colorato per
+  tipo; «+ Add asset» → categorie come pulsanti nel popup (un QMenu dentro il Qt::Popup funzionava una volta sola)
+  → elenco a spunte, togliere la spunta toglie l'asset (il personaggio fuori campo preso dal Dialog). Popup tenuto
+  dentro lo schermo, si richiude sull'elenco dopo «Add» — `3dc6c0372`, `f22769f57`, collaudati.
+- **Copy/Paste del breakdown fra shot con lo stesso setup**: Paste aggiunge i mancanti e non toglie niente;
+  pulsanti con stato hover/premuto, «Copied N ✓» — `cf3886db1`, collaudato.
+- **Export layout: asset importati per strato** — scenografie, personaggi, props, poi il resto (FX, Reference): prima
+  il PSD finiva sempre per ultimo, cioe' sopra — `0980fce15`, collaudato.
+- **Clip di camminata che avanza con l'IK (ciclo chiuso)**: ultimo fotogramma = prima posa + «Switch support pin
+  here» sullo stesso piede; periodo rows-1, passo = distanza fra le due piantate, applicato a tutti i pin della
+  colonna; inserita subito dopo la chiusura prosegue senza doppione. Le curve dei pin restano a scatto dopo
+  l'inserimento (un'ultima chiave Linear faceva scivolare il piede dal 13 al 25) — `31fe45854`, collaudato.
+
+## Chiusi il 2026-11-24/25 — PNG numerati, cherry-pick Tahoma, caricamenti su Kitsu, Shot Manager (non ancora rilasciati)
+
+- **PNG numerati con '_' (`BG_0.png`, `BG_2.png`) rossi all'import** — il raggruppamento scriveva `BG..png` e il file
+  rispondeva `BG_.png`: zero fotogrammi, cella sul fotogramma 1. Corretto in `loadInfo` e nelle sei funzioni sui file
+  di livello di `tsystem.cpp` — `04ea227d5`, collaudato da Franco a Cascina. Candidato upstream (in lista).
+- **Cherry-pick da Tahoma**: opzione Lazy Nezumi (`68ec32750`, riga solo su Windows) e DLL MSVC riscritte per il nostro
+  `.bat` (`c9d962ab8`). Merge completo non fatto: il resto non serve o sovrascriverebbe AGENTS/CLAUDE.md.
+- **Caricamento del render sul task Kitsu dello shot** (`61191fd05`, collaudato): Name from Project Pattern con i soli
+  task dello shot e la spunta «Upload preview to Kitsu»; vale per ogni render di quel nome; connessione controllata
+  all'avvio del render; riquadro con barra e messaggio scorrevole; attesa per silenzio (2 min) e fino a 10 min per la
+  conversione di Kitsu, cosi' la clip diventa la miniatura.
+- **Upload shot previews dal tracker con file singoli** invece di una cartella (`61191fd05`, collaudato).
+- **Connessione proposta all'apertura della scena** (`61191fd05`): funziona, resta il doppio popup all'avvio (aperto).
+- **Room «Shot Manager»** (Browser, Tracker, Render Settings, Scene Cast, Tasks) in tutti i set tranne Storyboard, al
+  posto di Browser/Browser-Export (`7c76895c4`); scroll nel tab Project del tracker (`61191fd05`).
+- **Cascina su Kitsu: 276 task in piu' cancellati (25/11 sera, con il si' di Franco)** — Key Animation, Inbetweening,
+  Clean up, Ink & Paint su 69 shot, creati dal primo invio del 29/09 (allora l'invio mandava anche i task di un
+  workflow precedente; corretto in `d50af84cf` il 06/11). Tutti Todo, zero commenti, clip e assegnatari, ricontrollati
+  uno per uno prima di cancellarli (gazu con le credenziali dell'MCP Kitsu, solo localhost:8012). Restano i 6 di
+  Cut-out (FX = VFX, Rendering = Render); gli altri episodi intatti (958 task).
+- **Upload shot previews si apre su +outputs** del progetto — `2bc3e9fa1`, collaudato.
+- Le clip di sh010/020/030 non erano mai state caricate (render del 23-24/11, prima del caricamento dal render):
+  caricate da Franco dal tracker il 25/11.
+
+
+### ✅ CHIUSI E COLLAUDATI 2026-11-27 — ZtoRig, versioni del personaggio (`5844ec8fd`)
+
+- [x] **«Create a new version» fallisce fuori dalla sotto-scena** (`ztoriglibrary.cpp:819`): al
+  salvataggio si e' nell'xsheet principale; dovrebbe entrare da solo nella sotto-scena giusta.
+  **CORRETTO il 27/11 (build delle 12:01, non committato):** `createVersion2` rende corrente per
+  un attimo l'xsheet del personaggio, salva con SAVE_SUBXSHEET e rimette quello di prima.
+  COLLAUDATO da Franco il 27/11 (sh320: carica la v2): dall'xsheet principale, posa che non combacia → Create a new version → il
+  nuovo .tnz in scenes/ deve contenere solo il personaggio.
+- [x] **v2 che si ripropone a ogni salvataggio** (27/11): lo shot riconosceva il personaggio dal nome
+  della sotto-scena, rimasto «KIKO». Ora dopo Create a new version la sotto-scena si rinomina col
+  nome della v2 (scena da salvare). Build 15:54, COLLAUDATO da Franco il 27/11 (sh320: carica la v2) (anche: le bocche nello shot rinominato).
+- [x] **Versione piu' recente all'apertura** (27/11, richiesta di Franco): se lo shot usa KIKO ed esiste
+  KIKO_v2, chiede «Load, discard previous version» / «Load, keep both» / «Not now»
+  (`offerNewerVersions`, ztoriglibrary.cpp). Discard = v2 nelle celle della vecchia, vecchia fuori dal
+  cast; undo azzerato; breakdown del tracker non aggiornato. Build 16:03, COLLAUDATO da Franco il 27/11 (sh320: carica la v2).
+- [x] **«Crash all'avvio» del 27/11 15:09 = falso allarme**: era il popup col resoconto del crash
+  sh240 delle 11:53, mostrato al primo avvio dopo (`crashhandler.cpp:1059`). Nessun .ips, avvio
+  sotto lldb pulito. Il fix delle icone (`a50fe0c07`) non c'entra.
+
+### Chiuse il 2026-11-28/29
+- [x] **Comando «Camera Shake»** (`a67575f92`, 28/11, COLLAUDATO da Franco: «la camera trema»). Deciso
+  diverso dalla voce: **chiavi, non espressioni** — un segmento Expression SOSTITUISCE la curva
+  (tdoubleparam.cpp, case Expression: cancellerebbe un pan) e i tagli del Monitor spostano le chiavi di
+  camera, non le espressioni. Valore originale + tremolio su ogni fotogramma, in 1/2/3, smorzamento,
+  «variazione» = seme. Funziona su qualsiasi xsheet (non solo storyboard): Scene → Camera Shake... e
+  tasto destro sulla colonna camera. Rifiuta se il tratto e' coperto da Expression/File/SimilarShape.
+  Voce originale (27/11): espressioni `random_s` con semi diversi per X e Y, smorzamento
+  `* max(0, 1-(frame-inizio)/durata)`.
+- [x] **Assign Mouth Drawings: un set di bocche per tratto** (`9e49cdca0`, 28/11, COLLAUDATO su sh320:
+  frontale fino al 27, profilo dal 28). La tendina in alto cambia solo il tratto selezionato o nuovo.
+- [x] **Gizmo Animate/Plastic bianco su fondo bianco** (`35fecd6b9`, 29/11, COLLAUDATO): il colore si
+  leggeva nel punto specchiato in verticale.
+- [x] **⌘V delle chiavi non sposta piu' le successive** (`d7f555d4b`, 29/11, NON ancora collaudato): le
+  chiavi copiate da sole si scrivono al loro posto; il vecchio comportamento e' «Paste Insert Keys» in
+  Paste Special. Chiavi copiate insieme a celle: scorrono ancora. Visto e lasciato: Paste Into (⌘⌥V)
+  con chiavi copiate non fa niente (il comando delle celle copre quello delle chiavi in enableCommands).
