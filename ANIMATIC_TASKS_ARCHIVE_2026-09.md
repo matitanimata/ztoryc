@@ -3625,3 +3625,7 @@ Collaudati da Franco su Cascina (le clip su una copia dello sh030).
   chiavi copiate da sole si scrivono al loro posto; il vecchio comportamento e' «Paste Insert Keys» in
   Paste Special. Chiavi copiate insieme a celle: scorrono ancora. Visto e lasciato: Paste Into (⌘⌥V)
   con chiavi copiate non fa niente (il comando delle celle copre quello delle chiavi in enableCommands).
+- [x] **Shot Board: solo il primo pannello negli shot rinumerati** (`0879a90b8`, 30/11, COLLAUDATO su
+  sh470). Il livello delle immagini dell'export tiene il nome dello shot al momento dell'export (sh470 →
+  «sh430B..png»; anche sh400/420/440/460): ora, se il nome non c'e', vale la sequenza png in
+  extras/<shot> con un'immagine per pannello (solo se unica).

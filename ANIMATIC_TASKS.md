@@ -254,6 +254,9 @@ degli status).
   livello dell'altro, e riscansiona a ogni cella; Camera Shake: l'ancora Linear a f0-1 ritocca un segmento
   Speed In/Out precedente, undo con TXsheet* grezzo e senza dirty flag; campionamento colore del gizmo
   duplicato in edittool/plastictool_animate.
+- [ ] **Shot Board, dalla review del 30/11** (`~/ZtorYc/reviews/2026-11-30_reviewer.md`): scansione di
+  extras a ogni cambio di xsheet quando non trova immagini (cache); loadExportedShot da spezzare; la causa
+  vera e' nei dati (registrare il percorso delle immagini nel .ztoryc o nel tracker: decisione di formato).
 - [ ] **Ri-posare su una chiave esistente** con Auto Bezier acceso non ricalcola le maniglie dei
   vicini (l'auto bezier lavora solo quando nasce una chiave).
 
