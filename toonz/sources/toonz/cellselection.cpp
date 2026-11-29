@@ -1997,8 +1997,12 @@ void TCellSelection::enableCommands() {
 
   if (dynamic_cast<const TKeyframeData *>(
           QApplication::clipboard()->mimeData()))
+  {
     enableCommand(this, MI_PasteInto, &TCellSelection::pasteKeyframesInto);
-  enableCommand(this, MI_PasteInsertKeys, &TCellSelection::pasteInsertKeys);
+    // Ztoryc: only with keys alone on the clipboard, or Edit menu would offer
+    // a command that does nothing.
+    enableCommand(this, MI_PasteInsertKeys, &TCellSelection::pasteInsertKeys);
+  }
 
   enableCommand(this, MI_Cut, &TCellSelection::cutCells);
   enableCommand(this, MI_Clear, &TCellSelection::clearCells);
