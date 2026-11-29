@@ -2519,6 +2519,8 @@ void MainWindow::defineActions() {
   createMenuEditAction(MI_Copy, QT_TR_NOOP("&Copy"), "Ctrl+C", "content_copy");
   createMenuEditAction(MI_Paste, QT_TR_NOOP("&Paste Insert"), "Ctrl+V",
                        "paste");
+  createMenuEditAction(MI_PasteInsertKeys, QT_TR_NOOP("Paste Insert Keys"),
+                       "", "");
   createMenuEditAction(MI_PasteBelow, QT_TR_NOOP("&Paste Insert Below/Before"),
                        "Ctrl+Shift+V", "paste_above_after");
   createMenuEditAction(MI_PasteDuplicate, QT_TR_NOOP("&Paste as a Copy"), "",

@@ -1998,6 +1998,7 @@ void TCellSelection::enableCommands() {
   if (dynamic_cast<const TKeyframeData *>(
           QApplication::clipboard()->mimeData()))
     enableCommand(this, MI_PasteInto, &TCellSelection::pasteKeyframesInto);
+  enableCommand(this, MI_PasteInsertKeys, &TCellSelection::pasteInsertKeys);
 
   enableCommand(this, MI_Cut, &TCellSelection::cutCells);
   enableCommand(this, MI_Clear, &TCellSelection::clearCells);
@@ -2471,7 +2472,16 @@ void TCellSelection::pasteCells() {
       initUndo = true;
       TUndoManager::manager()->beginBlock();
     }
-    selection.pasteKeyframesWithShift(r0, r1, c0, c1);
+    // Ztoryc (Franco, 2026-11-29): keys copied ON THEIR OWN are written in
+    // place, over whatever key sits there: the keys after them stay where
+    // they are. Pasting a pose must not slide the rest of the animation.
+    // Keys copied together with cells still shift: the cells are inserted,
+    // and the keys after them must move with the cells they belong to.
+    // «Paste Insert Keys» (Paste Special) keeps the old shifting paste.
+    if (cellKeyframeData || m_insertKeys)
+      selection.pasteKeyframesWithShift(r0, r1, c0, c1);
+    else
+      selection.pasteKeyframes();
   }
 
   if (const DrawingData *drawingData =
@@ -3303,6 +3313,20 @@ void TCellSelection::insertCells() {
     return;
   }
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+}
+
+//-----------------------------------------------------------------------------
+
+// Ztoryc (Franco, 2026-11-29): ⌘V writes copied keys in place; this is the
+// paste that makes room for them, pushing the following keys forward by the
+// height of the selection.
+void TCellSelection::pasteInsertKeys() {
+  if (!dynamic_cast<const TKeyframeData *>(
+          QApplication::clipboard()->mimeData()))
+    return;
+  m_insertKeys = true;
+  pasteCells();
+  m_insertKeys = false;
 }
 
 //-----------------------------------------------------------------------------

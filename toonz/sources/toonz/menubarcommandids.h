@@ -177,6 +177,7 @@
 #define MI_PreviewSelected "MI_PreviewSelected"
 
 #define MI_PasteNew "MI_PasteNew"
+#define MI_PasteInsertKeys "MI_PasteInsertKeys"
 #define MI_Autorenumber "MI_Autorenumber"
 #define MI_CreateBlankDrawing "MI_CreateBlankDrawing"
 #define MI_FillEmptyCell "MI_FillEmptyCell"

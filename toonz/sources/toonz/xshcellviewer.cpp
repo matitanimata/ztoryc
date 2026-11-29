@@ -5370,6 +5370,11 @@ void CellArea::createCellMenu(QMenu &menu, bool isCellSelected, TXshCell cell,
       if (!soundTextCellsSelected) {
         pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteDuplicate));
       }
+      // Ztoryc: only when keys alone are on the clipboard — ⌘V writes them
+      // in place, this one pushes the following keys forward.
+      if (dynamic_cast<const TKeyframeData *>(
+              QApplication::clipboard()->mimeData()))
+        pasteSpecialMenu->addAction(cmdManager->getAction(MI_PasteInsertKeys));
     }
     menu.addMenu(pasteSpecialMenu);
 

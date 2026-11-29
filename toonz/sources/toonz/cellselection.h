@@ -34,6 +34,9 @@ public:
 
 private:
   Range m_range;
+  // Ztoryc: set only while pasteInsertKeys runs, so pasteCells shifts the
+  // keys after the pasted ones like it did before 2026-11-29.
+  bool m_insertKeys = false;
 
 public:
   TCellSelection();
@@ -98,6 +101,7 @@ public:
 
   void setKeyframes();
   void pasteKeyframesInto();
+  void pasteInsertKeys();
 
   void shiftKeyframes(int direction);
   void shiftKeyframesUp() { shiftKeyframes(-1); }
