@@ -44,6 +44,26 @@ degli status).
 
 ---
 
+## 📋 DA RICORDARE A FRANCO a «nuova sessione» — test e controlli (chiesto da Franco il 29/11)
+
+> Si propone TUTTO nel recap d'apertura. Una voce esce da qui quando Franco l'ha provata o decisa
+> (e va nell'archivio con la data).
+
+- [ ] **⌘V delle chiavi al loro posto** (`d7f555d4b`): chiavi a 5, 10, 20; copia la 5, ⌘V sul 10 → la 20
+  resta al 20; ⌘Z; Paste Special → Paste Insert Keys sul 10 → la 20 passa al 21.
+- [ ] **Paste Into (⌘⌥V) con chiavi copiate non fa niente**: il comando delle celle copre quello delle
+  chiavi in `TCellSelection::enableCommands` (cellselection.cpp, ~2000). Decidere: sistemarlo o lasciarlo
+  (⌘V ora fa gia' quel lavoro).
+- [ ] **Camera Shake prima del tremolio** (`ztorycamerashake.cpp:89-94`): con una chiave Speed In/Out prima,
+  il movimento prima del tremolio cambia un poco? (Function Editor, curva X della camera)
+- [ ] **GPU Hang dopo l'aggiornamento di MobileDevice** (28/11 21:16): contarli con
+  `/usr/bin/log show --last 1d --predicate 'eventMessage CONTAINS "Caused GPU Hang"'`; se finiti, Sidecar
+  era la pista.
+- [ ] **macOS 26.7.3** da installare a mano (NON la 27: Ztoryc non provato).
+- [ ] Collaudi gia' in lista piu' sotto, ancora aperti: chiavi Speed In/Out fra valori uguali
+  (`0b6962162`), lucchetto lazyData all'apertura (27/11 notte), correzioni review del 27/11 (`5844ec8fd`),
+  mesh `d7ea2643b` (20/11), personaggio aggiornato all'apertura (`f51ba9b2a`).
+
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
 > Leggere PRIMA di proporre qualsiasi cosa. Sono voci ancora aperte piu' in
@@ -55,8 +75,6 @@ degli status).
 - **Lip sync scritto su un livello bocche spento — SI LASCIA COSI' (Franco, 28/11).** sh370 aveva due
   livelli bocche uguali e il lip sync e' finito su quello nascosto; proposto di segnare i livelli spenti
   nella lista dell'Assign Mouth Drawings: «lascia così».
-- **Paste Into (⌘⌥V) con chiavi copiate non fa niente — lasciato (29/11)**: ⌘V ora scrive le chiavi al loro
-  posto, che era il lavoro di Paste Into. Si riapre solo se Franco lo chiede.
 - **Interpolazione dei replicatori fra i disegni chiave** (Mirror, Star, Grid, Affine, Jitter): oggi cambiano a scatti, solo le guide degli assistenti si interpolano. Franco, 2026-10-24: «non credo abbia molto senso per ora, lasciamo così».
 - **Esc per uscire dallo shot — TOLTO (Franco, 19/10).** Nel visore Esc serve agli strumenti (selezione,
   polilinea) e creerebbe confusione; si esce col **doppio clic sullo shot in cui si e'** (vignetta, clip
