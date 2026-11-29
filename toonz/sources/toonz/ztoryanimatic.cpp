@@ -4825,7 +4825,8 @@ bool ZtoryPanelNavigator::loadExportedShot() {
       ps.label.isEmpty()
           ? QString()
           : QDir::cleanPath(projectDir + "/extras/" + ps.label);
-  QString frames, framesByCount;
+  QString frames;
+  QStringList framesByCount;  // more than one: guess no, like on disk below
   TLevelSet *ls = scene->getLevelSet();
   for (int i = 0; ls && i < ls->getLevelCount(); i++) {
     TXshSimpleLevel *sl = ls->getLevel(i)->getSimpleLevel();
@@ -4838,12 +4839,15 @@ bool ZtoryPanelNavigator::loadExportedShot() {
       frames = decoded;
       break;
     }
-    if (framesByCount.isEmpty() && !extrasDir.isEmpty() && !panels.empty() &&
-        QDir::cleanPath(QFileInfo(decoded).absolutePath()) == extrasDir &&
+    // macOS and Windows volumes ignore case: «Extras/» is the same folder.
+    if (!extrasDir.isEmpty() && !panels.empty() &&
+        QDir::cleanPath(QFileInfo(decoded).absolutePath())
+                .compare(extrasDir, Qt::CaseInsensitive) == 0 &&
         sl->getFrameCount() == (int)panels.size())
-      framesByCount = decoded;
+      framesByCount << decoded;
   }
-  if (frames.isEmpty()) frames = framesByCount;
+  if (frames.isEmpty() && framesByCount.size() == 1)
+    frames = framesByCount.first();
 
   // Not in the scene (an older export, or the column taken out): the same
   // files where the export writes them, in the project's extras — by name,
@@ -4861,7 +4865,8 @@ bool ZtoryPanelNavigator::loadExportedShot() {
     QStringList found;
     for (const QString &first :
          dir.entryList({"*.0001.png"}, QDir::Files, QDir::Name)) {
-      const QString base = first.left(first.size() - 9)  /* ".0001.png" */;
+      static const QLatin1String firstSuffix(".0001.png");
+      const QString base = first.left(first.size() - firstSuffix.size());
       const int count =
           dir.entryList({base + ".[0-9][0-9][0-9][0-9].png"}, QDir::Files)
               .size();
