@@ -4813,71 +4813,99 @@ bool ZtoryPanelNavigator::loadExportedShot() {
                     .arg(QFileInfo(source).fileName(), ps.label);
   }
 
-  // The shot's storyboard frames: the export's level «<label>..png», one
-  // drawing per panel.
-  // ⚠️ The level keeps the label the shot had WHEN IT WAS EXPORTED: shots
-  // renumbered afterwards (Cascina: sh470's frames are «sh430B..png») never
-  // matched by name, and every panel showed the tracker's one thumbnail
-  // (Franco, 2026-11-30). So, failing the name: a png sequence in this
-  // shot's extras folder with exactly one frame per panel.
+  // The shot's storyboard frames: the export's level «<label>..png».
+  // ⚠️ Two things the name and the panel count do NOT say (Franco,
+  // 2026-11-30, Cascina):
+  //  - the level keeps the label the shot had WHEN IT WAS EXPORTED (sh470's
+  //    frames are «sh430B..png»): failing the name, the png SEQUENCE sitting
+  //    directly in this shot's extras folder, when it is the only one;
+  //  - panels are not drawings: a camera-move panel shows the drawing of the
+  //    panel before it (sh490: five panels, two drawings). So each panel's
+  //    image is the drawing the xsheet exposes at the panel's first frame.
   const QString projectDir = QFileInfo(m->projectDbPath()).absolutePath();
   const QString extrasDir =
       ps.label.isEmpty()
           ? QString()
           : QDir::cleanPath(projectDir + "/extras/" + ps.label);
-  QString frames;
-  QStringList framesByCount;  // more than one: guess no, like on disk below
+  auto inExtras = [&](const QString &file) {
+    // macOS and Windows volumes ignore case: «Extras/» is the same folder.
+    return !extrasDir.isEmpty() &&
+           QDir::cleanPath(QFileInfo(file).absolutePath())
+                   .compare(extrasDir, Qt::CaseInsensitive) == 0;
+  };
+  TXshSimpleLevel *framesLevel = nullptr;
+  QList<TXshSimpleLevel *> sequences;  // more than one: guess no
   TLevelSet *ls = scene->getLevelSet();
   for (int i = 0; ls && i < ls->getLevelCount(); i++) {
     TXshSimpleLevel *sl = ls->getLevel(i)->getSimpleLevel();
     if (!sl) continue;
     const TFilePath p = sl->getPath();
     if (p.getType() != "png") continue;
-    const QString decoded = scene->decodeFilePath(p).getQString();
     if (QString::fromStdWString(p.getWideName())
             .compare(ps.label, Qt::CaseInsensitive) == 0) {
-      frames = decoded;
+      framesLevel = sl;
       break;
     }
-    // macOS and Windows volumes ignore case: «Extras/» is the same folder.
-    if (!extrasDir.isEmpty() && !panels.empty() &&
-        QDir::cleanPath(QFileInfo(decoded).absolutePath())
-                .compare(extrasDir, Qt::CaseInsensitive) == 0 &&
-        sl->getFrameCount() == (int)panels.size())
-      framesByCount << decoded;
+    if (p.getDots() == ".." &&
+        inExtras(scene->decodeFilePath(p).getQString()))
+      sequences << sl;
   }
-  if (frames.isEmpty() && framesByCount.size() == 1)
-    frames = framesByCount.first();
+  if (!framesLevel && sequences.size() == 1) framesLevel = sequences.first();
 
-  // Not in the scene (an older export, or the column taken out): the same
-  // files where the export writes them, in the project's extras — by name,
-  // then (renumbered shot) the only «<name>.0001.png» sequence there whose
-  // length is the panel count.
-  if (frames.isEmpty() && !extrasDir.isEmpty()) {
-    const QString conv = extrasDir + "/" + ps.label + "..png";
-    if (QFileInfo::exists(TFilePath(conv.toStdWString())
-                              .withFrame(TFrameId(1))
-                              .getQString()))
-      frames = conv;
-  }
-  if (frames.isEmpty() && !extrasDir.isEmpty() && !panels.empty()) {
-    const QDir dir(extrasDir);
-    QStringList found;
-    for (const QString &first :
-         dir.entryList({"*.0001.png"}, QDir::Files, QDir::Name)) {
-      static const QLatin1String firstSuffix(".0001.png");
-      const QString base = first.left(first.size() - firstSuffix.size());
-      const int count =
-          dir.entryList({base + ".[0-9][0-9][0-9][0-9].png"}, QDir::Files)
-              .size();
-      if (count == (int)panels.size()) found << extrasDir + "/" + base + "..png";
+  QStringList panelFiles;  // one image per panel, or empty
+  if (framesLevel) {
+    const TFilePath decoded = scene->decodeFilePath(framesLevel->getPath());
+    std::vector<TFrameId> fids;
+    framesLevel->getFids(fids);
+    // The shot's own xsheet, also while the user is inside a character's.
+    TXsheet *xsh = scene->getTopXsheet();
+    for (int k = 0; k < (int)panels.size(); k++) {
+      TFrameId fid;
+      bool found = false;
+      for (int c = 0; xsh && c < xsh->getColumnCount() && !found; c++) {
+        const TXshCell cell = xsh->getCell(panels[k].startFrame, c);
+        if (cell.getSimpleLevel() == framesLevel) {
+          fid   = cell.getFrameId();
+          found = true;
+        }
+      }
+      // Not exposed there (column moved or trimmed): the k-th drawing, or
+      // the last one for a camera move past the end.
+      if (!found && !fids.empty())
+        fid = fids[std::min<size_t>(k, fids.size() - 1)];
+      panelFiles << (fids.empty() ? QString()
+                                  : decoded.withFrame(fid).getQString());
     }
-    if (found.size() == 1) frames = found.first();  // two candidates: guess no
+  }
+
+  // Not in the scene (an older export, or the column taken out): the files
+  // where the export writes them — «<label>..png», else the only png
+  // sequence in the shot's extras folder. Without the xsheet the k-th panel
+  // takes the k-th drawing (camera moves cannot be told apart here).
+  if (panelFiles.isEmpty() && !extrasDir.isEmpty() && !panels.empty()) {
+    const QDir dir(extrasDir);
+    static const QLatin1String firstSuffix(".0001.png");
+    QStringList bases;
+    for (const QString &first :
+         dir.entryList({"*" + QString(firstSuffix)}, QDir::Files, QDir::Name))
+      bases << first.left(first.size() - firstSuffix.size());
+    QString base;
+    for (const QString &b : bases)
+      if (b.compare(ps.label, Qt::CaseInsensitive) == 0) base = b;
+    if (base.isEmpty() && bases.size() == 1) base = bases.first();
+    if (!base.isEmpty()) {
+      const TFilePath seq((extrasDir + "/" + base + "..png").toStdWString());
+      int last = 1;
+      while (QFileInfo::exists(seq.withFrame(TFrameId(last + 1)).getQString()))
+        last++;
+      for (int k = 0; k < (int)panels.size(); k++)
+        panelFiles << seq.withFrame(TFrameId(std::min(k + 1, last))).getQString();
+    }
   }
   // Last: the tracker's thumbnail of the shot — one image, not one per panel.
   const QString thumb = projectDir + "/thumbs/" + uuid + ".png";
   const QString thumbFound = QFileInfo::exists(thumb) ? thumb : QString();
-  if (unchanged && frames == m_extFrames && thumbFound == m_extThumb)
+  if (unchanged && panelFiles == m_extPanelFiles && thumbFound == m_extThumb)
     return true;
 
   const bool same = m_ext && m_extUuid == uuid && m_extSource == source;
@@ -4887,7 +4915,7 @@ bool ZtoryPanelNavigator::loadExportedShot() {
   m_extSource  = source;
   m_extProblem = problem;
   m_extPanels  = panels;
-  m_extFrames  = frames;
+  m_extPanelFiles = panelFiles;
   m_extThumb   = thumbFound;
   m_extStamp   = stamp;
   if (!same) {
@@ -5058,11 +5086,9 @@ void ZtoryPanelNavigator::refreshPreview() {
   if (m_ext) {
     // The export's storyboard frame for this panel: frame k+1 of the level.
     QPixmap px;
-    if (!m_extFrames.isEmpty() && m_panelIdx < (int)m_extPanels.size()) {
-      const TFilePath frame = TFilePath(m_extFrames.toStdWString())
-                                  .withFrame(TFrameId(m_panelIdx + 1));
-      px.load(frame.getQString());
-    }
+    if (m_panelIdx >= 0 && m_panelIdx < m_extPanelFiles.size() &&
+        !m_extPanelFiles[m_panelIdx].isEmpty())
+      px.load(m_extPanelFiles[m_panelIdx]);
     if (px.isNull() && !m_extThumb.isEmpty()) px.load(m_extThumb);
     if (px.isNull()) {
       m_previewLabel->setPixmap(QPixmap());

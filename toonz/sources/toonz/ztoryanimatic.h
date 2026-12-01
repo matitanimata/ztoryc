@@ -749,7 +749,7 @@ private:
   bool        m_ext = false;
   QString     m_extUuid, m_extLabel, m_extSource, m_extProblem;
   std::vector<PanelData> m_extPanels;
-  QString     m_extFrames;  // decoded "<label>..png" level path, or empty
+  QStringList m_extPanelFiles;  // each panel's storyboard image, or empty
   QString     m_extThumb;   // the tracker's thumbnail of the shot, or empty
   qint64      m_extStamp = 0;  // the storyboard file's mtime when read
   bool loadExportedShot();
