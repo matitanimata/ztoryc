@@ -4853,21 +4853,44 @@ bool ZtoryPanelNavigator::loadExportedShot() {
   if (!framesLevel && sequences.size() == 1) framesLevel = sequences.first();
 
   QStringList panelFiles;  // one image per panel, or empty
+  QVector<ExtPanelCam> panelCams;
   if (framesLevel) {
     const TFilePath decoded = scene->decodeFilePath(framesLevel->getPath());
     std::vector<TFrameId> fids;
     framesLevel->getFids(fids);
     // The shot's own xsheet, also while the user is inside a character's.
     TXsheet *xsh = scene->getTopXsheet();
+    // The shot's camera, to frame each panel as the Board does (Franco,
+    // 2026-12-01: the panels showed the whole drawing, not the shot).
+    TCamera *cam = xsh ? xsh->getStageObjectTree()->getCurrentCamera() : nullptr;
     for (int k = 0; k < (int)panels.size(); k++) {
       TFrameId fid;
       bool found = false;
+      ExtPanelCam pc;
       for (int c = 0; xsh && c < xsh->getColumnCount() && !found; c++) {
-        const TXshCell cell = xsh->getCell(panels[k].startFrame, c);
-        if (cell.getSimpleLevel() == framesLevel) {
-          fid   = cell.getFrameId();
-          found = true;
-        }
+        const int row = panels[k].startFrame;
+        const TXshCell cell = xsh->getCell(row, c);
+        if (cell.getSimpleLevel() != framesLevel) continue;
+        fid   = cell.getFrameId();
+        found = true;
+        if (!cam) continue;
+        const TDimensionD camSize = cam->getSize();  // inches
+        const TPointD dpi         = framesLevel->getDpi(fid);
+        if (camSize.lx <= 0 || camSize.ly <= 0 || dpi.x <= 0) continue;
+        // stage → camera-local → normalized: the aperture is ±inch*size/2
+        // around the camera affine (same reading as the Board's overlay).
+        const double hw = Stage::inch * camSize.lx / 2.0;
+        const double hh = Stage::inch * camSize.ly / 2.0;
+        const TAffine toCam =
+            xsh->getCameraAff(row).inv() *
+            xsh->getPlacement(TStageObjectId::ColumnId(c), row);
+        const TAffine norm(1.0 / (2 * hw), 0, 0.5, 0, -1.0 / (2 * hh), 0.5);
+        const TAffine a = norm * toCam;  // column-local stage → normalized
+        pc.ok = true;
+        pc.m[0] = a.a11, pc.m[1] = a.a12, pc.m[2] = a.a13;
+        pc.m[3] = a.a21, pc.m[4] = a.a22, pc.m[5] = a.a23;
+        pc.pxPerUnit = dpi.x / Stage::inch;
+        pc.aspect    = camSize.lx / camSize.ly;
       }
       // Not exposed there (column moved or trimmed): the k-th drawing, or
       // the last one for a camera move past the end.
@@ -4875,6 +4898,7 @@ bool ZtoryPanelNavigator::loadExportedShot() {
         fid = fids[std::min<size_t>(k, fids.size() - 1)];
       panelFiles << (fids.empty() ? QString()
                                   : decoded.withFrame(fid).getQString());
+      panelCams << pc;
     }
   }
 
@@ -4905,7 +4929,19 @@ bool ZtoryPanelNavigator::loadExportedShot() {
   // Last: the tracker's thumbnail of the shot — one image, not one per panel.
   const QString thumb = projectDir + "/thumbs/" + uuid + ".png";
   const QString thumbFound = QFileInfo::exists(thumb) ? thumb : QString();
-  if (unchanged && panelFiles == m_extPanelFiles && thumbFound == m_extThumb)
+  // A camera keyed meanwhile changes the framing, not the files.
+  auto sameCams = [&]() {
+    if (panelCams.size() != m_extPanelCams.size()) return false;
+    for (int i = 0; i < panelCams.size(); i++) {
+      const ExtPanelCam &a = panelCams[i], &b = m_extPanelCams[i];
+      if (a.ok != b.ok || a.pxPerUnit != b.pxPerUnit || a.aspect != b.aspect ||
+          !std::equal(a.m, a.m + 6, b.m))
+        return false;
+    }
+    return true;
+  };
+  if (unchanged && panelFiles == m_extPanelFiles && sameCams() &&
+      thumbFound == m_extThumb)
     return true;
 
   const bool same = m_ext && m_extUuid == uuid && m_extSource == source;
@@ -4916,6 +4952,7 @@ bool ZtoryPanelNavigator::loadExportedShot() {
   m_extProblem = problem;
   m_extPanels  = panels;
   m_extPanelFiles = panelFiles;
+  m_extPanelCams  = panelCams;
   m_extThumb   = thumbFound;
   m_extStamp   = stamp;
   if (!same) {
@@ -5089,6 +5126,26 @@ void ZtoryPanelNavigator::refreshPreview() {
     if (m_panelIdx >= 0 && m_panelIdx < m_extPanelFiles.size() &&
         !m_extPanelFiles[m_panelIdx].isEmpty())
       px.load(m_extPanelFiles[m_panelIdx]);
+    // Framed by the shot's camera at the panel's first frame: the image's
+    // pixels → its column's stage space (centred, y up) → the camera rect.
+    if (!px.isNull() && m_panelIdx < m_extPanelCams.size() &&
+        m_extPanelCams[m_panelIdx].ok) {
+      const ExtPanelCam &pc = m_extPanelCams[m_panelIdx];
+      const int outW = 1280, outH = qMax(1, qRound(outW / pc.aspect));
+      const double k = pc.pxPerUnit;
+      const TAffine pixToStage(1.0 / k, 0, -px.width() / (2 * k), 0, -1.0 / k,
+                               px.height() / (2 * k));
+      const TAffine camN(pc.m[0], pc.m[1], pc.m[2], pc.m[3], pc.m[4], pc.m[5]);
+      const TAffine t = TScale(outW, outH) * camN * pixToStage;
+      QPixmap framed(outW, outH);
+      framed.fill(Qt::white);
+      QPainter p(&framed);
+      p.setRenderHint(QPainter::SmoothPixmapTransform);
+      p.setTransform(QTransform(t.a11, t.a21, t.a12, t.a22, t.a13, t.a23));
+      p.drawPixmap(0, 0, px);
+      p.end();
+      px = framed;
+    }
     if (px.isNull() && !m_extThumb.isEmpty()) px.load(m_extThumb);
     if (px.isNull()) {
       m_previewLabel->setPixmap(QPixmap());

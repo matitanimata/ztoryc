@@ -750,6 +750,16 @@ private:
   QString     m_extUuid, m_extLabel, m_extSource, m_extProblem;
   std::vector<PanelData> m_extPanels;
   QStringList m_extPanelFiles;  // each panel's storyboard image, or empty
+  // Each panel's camera framing over its image: stage → normalized camera
+  // rect (0..1, y down) as a11 a12 a13 a21 a22 a23, plus the image's pixels
+  // per stage unit. Empty = show the whole image.
+  struct ExtPanelCam {
+    bool ok = false;
+    double m[6] = {1, 0, 0, 0, 1, 0};
+    double pxPerUnit = 1.0;
+    double aspect    = 16.0 / 9.0;
+  };
+  QVector<ExtPanelCam> m_extPanelCams;
   QString     m_extThumb;   // the tracker's thumbnail of the shot, or empty
   qint64      m_extStamp = 0;  // the storyboard file's mtime when read
   bool loadExportedShot();
