@@ -592,6 +592,10 @@ private:
                           const QString &base = QString());
   // Base URL the current preview upload uses: the local endpoint if it was
   // resolved reachable at the start of uploadPreviews(), else the primary URL.
+  // Ztoryc: where uploadReviewPreview sends the FILE — the local address
+  // when it answered the last probe, else empty (= the public one).
+  QString m_revUploadBase;
+  void revProbeLocal(std::function<void()> then);
   QString uploadBase() const {
     return m_uploadBase.isEmpty() ? m_baseUrl : m_uploadBase;
   }

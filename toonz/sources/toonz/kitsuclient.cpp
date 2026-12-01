@@ -3306,7 +3306,12 @@ int KitsuClient::uploadReviewPreview(int entity, const QString &kitsuEntityId,
           QString pid = o.value("id").toString();
           if (pid.isEmpty()) pid = o.value("preview_file_id").toString();
           if (pid.isEmpty()) { fail(tr("Kitsu did not return a preview id.")); return; }
-          QNetworkReply *f = postPreviewFile(pid, filePath, m_baseUrl);
+          // The movie itself through the local address when it answers:
+          // through the public one it crosses the internet twice, and on a
+          // slow line Cloudflare cuts it at 100 s (524, sh490 2026-11-30).
+          QNetworkReply *f = postPreviewFile(
+              pid, filePath,
+              m_revUploadBase.isEmpty() ? m_baseUrl : m_revUploadBase);
           if (!f) {
             fail(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()));
             return;
@@ -3357,12 +3362,41 @@ int KitsuClient::uploadReviewPreview(int entity, const QString &kitsuEntityId,
       else
         revLoadAutomations(run, fail);
     };
-    if (m_trCachesLoaded)
-      QMetaObject::invokeMethod(this, withAutomations, Qt::QueuedConnection);
-    else
-      trLoadCaches(withAutomations, fail);
+    auto start = [this, withAutomations, fail]() {
+      if (m_trCachesLoaded)
+        withAutomations();
+      else
+        trLoadCaches(withAutomations, fail);
+    };
+    QMetaObject::invokeMethod(
+        this, [this, start]() { revProbeLocal(start); }, Qt::QueuedConnection);
   }
   return token;
+}
+
+// Same test as the shot previews' upload (uplProbeLocalThenRun): the local
+// address counts as up when the server answers at all, even 401/404.
+void KitsuClient::revProbeLocal(std::function<void()> then) {
+  if (m_localUrl.isEmpty()) {
+    m_revUploadBase.clear();
+    then();
+    return;
+  }
+  QNetworkRequest req((QUrl(m_localUrl + "/api/")));
+  req.setRawHeader("Authorization", "Bearer " + m_accessToken.toUtf8());
+  req.setTransferTimeout(4000);
+  QNetworkReply *r = m_nam->get(req);
+  connect(r, &QNetworkReply::finished, this, [this, r, then]() {
+    r->deleteLater();
+    const QNetworkReply::NetworkError e = r->error();
+    const bool reachable = e == QNetworkReply::NoError ||
+                           e == QNetworkReply::AuthenticationRequiredError ||
+                           e == QNetworkReply::ContentAccessDenied ||
+                           e == QNetworkReply::ContentNotFoundError ||
+                           e == QNetworkReply::ContentOperationNotPermittedError;
+    m_revUploadBase = reachable ? m_localUrl : QString();
+    then();
+  });
 }
 
 int KitsuClient::setCoverFromTaskPreview(int entity,
