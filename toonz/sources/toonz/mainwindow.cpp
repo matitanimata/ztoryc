@@ -1,5 +1,7 @@
 
 #include "mainwindow.h"
+#include "ztoryrenderqueue.h"
+#include "ztorycharacterreview.h"
 #include "sceneviewer.h"
 #include "ext/plasticvisualsettings.h"
 
@@ -1986,7 +1988,57 @@ void MainWindow::onActiveViewerChanged() {
 
 //-----------------------------------------------------------------------------
 
+// Ztoryc (Franco, 2026-12-01): renders queued with «Save and Add to Render
+// Queue» are meant for the end of the session — quitting is the moment to
+// offer them. Returns false when the app must not quit now.
+bool MainWindow::askAboutRenderQueue() {
+  if (m_quitAfterQueue) return true;  // the queue is done: closing by itself
+  const int queued = ZtoryRenderQueue::queuedCount();
+  const int active = ZtoryRenderQueue::activeCount();
+  if (queued == 0 && active == 0) return true;
+
+  int answer;
+  if (active > 0)
+    answer = DVGui::MsgBox(
+        tr("%1 render(s) of the queue are running. Quitting now stops them.\n\n"
+           "Wait for them? Ztoryc quits by itself when the renders and their "
+           "Kitsu uploads are done.")
+            .arg(active + queued),
+        tr("Quit When Done"), tr("Stop Them and Quit"), tr("Cancel"), 0);
+  else
+    answer = DVGui::MsgBox(
+        tr("%1 render(s) are waiting in the render queue.\n\nRender them now? "
+           "Ztoryc stays open until the renders and their Kitsu uploads are "
+           "done, then quits by itself.")
+            .arg(queued),
+        tr("Render, Then Quit"), tr("Quit Without Rendering"), tr("Cancel"),
+        0);
+  if (answer == 2) return true;
+  if (answer != 1) return false;  // Cancel, or the box closed
+
+  // Asked now, while someone is here: at the automatic close nobody is.
+  if (!IoCmd::saveSceneIfNeeded(QApplication::tr("Quit"))) return false;
+  m_quitAfterQueue = true;
+  if (active == 0) ZtoryRenderQueue::startQueued();
+  QTimer *watch = new QTimer(this);
+  connect(watch, &QTimer::timeout, this, [this, watch]() {
+    if (ZtoryRenderQueue::activeCount() > 0 ||
+        ZtoryShotReview::uploadsInProgress() > 0)
+      return;
+    watch->stop();
+    watch->deleteLater();
+    ZtoryRenderQueue::clearListDirty();  // nobody there to answer
+    close();
+  });
+  watch->start(3000);
+  return false;
+}
+
 void MainWindow::closeEvent(QCloseEvent *event) {
+  if (!askAboutRenderQueue()) {
+    event->ignore();
+    return;
+  }
   // il riferimento alla variabile booleana doExit viene passato a tutti gli
   // slot che catturano l'emissione
   // del segnale. Impostando a false tale variabile, l'applicazione non viene

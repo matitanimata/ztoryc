@@ -1,0 +1,22 @@
+#pragma once
+
+//============================================================================
+// ZtoryRenderQueue — the render queue (Tahoma's batch renders, Tasks panel)
+// as the rest of Ztoryc needs it, without including batches.h: its farm
+// TaskState clashes with ZtoryModel's (Franco, 2026-12-01: «Save and Add to
+// Render Queue», and the question on quitting).
+//============================================================================
+
+class TFilePath;
+
+namespace ZtoryRenderQueue {
+
+//! Adds the SAVED scene to the queue, opening the Tasks panel if needed.
+bool addScene(const TFilePath &scenePath);
+
+int queuedCount();     //!< renders added and not started yet
+int activeCount();     //!< renders started and not finished
+void startQueued();    //!< starts only the renders not started yet
+void clearListDirty(); //!< no «save the task list?» at an unattended close
+
+}  // namespace ZtoryRenderQueue

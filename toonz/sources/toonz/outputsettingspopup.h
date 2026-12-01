@@ -60,6 +60,7 @@ class OutputSettingsPopup : public QFrame, public SaveLoadQSettings {
   // ways to start a render.
   QPushButton *m_renderButton        = nullptr;
   QPushButton *m_saveAndRenderButton = nullptr;
+  QPushButton *m_saveAndQueueButton  = nullptr;
 
   DVGui::FileField *m_saveInFileFld;
   DVGui::LineEdit *m_fileNameFld;
@@ -168,6 +169,7 @@ protected slots:
   void onSyncColorSettingsChecked(int state);
   void onRenderClicked();
   void onSaveAndRenderClicked();
+  void onSaveAndQueueClicked();
 
   /*-- OutputSettingsのPreset登録/削除/選択 --*/
   void onAddPresetButtonPressed();

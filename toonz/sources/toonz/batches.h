@@ -54,6 +54,13 @@ public:
   TaskTreeModel *getTasksTree() { return m_tasksTree; }
 
   void startAll();
+  // Ztoryc: top-level renders added and not started yet / started and not
+  // finished — what the quit question and «render, then quit» look at.
+  int queuedCount() const;
+  int activeCount() const;
+  //! Starts only the renders not started yet (Start All runs finished ones
+  //! again). Local executor only; with a farm controller it is Start All.
+  void startQueued();
   void start(const QString &taskId);
   void stopAll();
   void stop(const QString &taskId);

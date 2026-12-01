@@ -3,6 +3,8 @@
 #include "outputsettingspopup.h"
 
 // Tnz6 includes
+#include "ztoryrenderqueue.h"
+#include "iocommand.h"
 #include "menubarcommandids.h"
 #include "formatsettingspopups.h"
 #include "tapp.h"
@@ -260,6 +262,13 @@ OutputSettingsPopup::OutputSettingsPopup(QWidget *parent, bool isPreview)
   // Remember these so a settings-only host can hide them (see header).
   m_renderButton        = renderButton;
   m_saveAndRenderButton = saveAndRenderButton;
+  // Ztoryc (Franco, 2026-12-01): queue the render and keep working; the
+  // queue runs at the end of the session (Tasks panel, or the question on
+  // quitting), and a render marked for Kitsu goes up when it is done.
+  m_saveAndQueueButton =
+      new QPushButton(tr("Save and Add to Render Queue"), this);
+  m_saveAndQueueButton->setIcon(createQIcon("tasks"));
+  m_saveAndQueueButton->setIconSize(QSize(20, 20));
 
   m_topLayout->setContentsMargins(5, 5, 5, 5);
   {
@@ -290,8 +299,10 @@ OutputSettingsPopup::OutputSettingsPopup(QWidget *parent, bool isPreview)
 
     QHBoxLayout *renderButtonLayout = new QHBoxLayout();
     renderButtonLayout->addWidget(renderButton);
-    if (!isPreview)
+    if (!isPreview) {
       renderButtonLayout->addWidget(saveAndRenderButton);
+      renderButtonLayout->addWidget(m_saveAndQueueButton);
+    }
     m_topLayout->addLayout(renderButtonLayout);
     m_topLayout->addStretch(0);
   }
@@ -301,6 +312,8 @@ OutputSettingsPopup::OutputSettingsPopup(QWidget *parent, bool isPreview)
         connect(renderButton, SIGNAL(pressed()), this, SLOT(onRenderClicked()));
   ret = ret && connect(saveAndRenderButton, SIGNAL(pressed()), this,
                        SLOT(onSaveAndRenderClicked()));
+  ret = ret && connect(m_saveAndQueueButton, SIGNAL(pressed()), this,
+                       SLOT(onSaveAndQueueClicked()));
   ret = ret && connect(addPresetButton, SIGNAL(pressed()), this,
                        SLOT(onAddPresetButtonPressed()));
   ret = ret && connect(removePresetButton, SIGNAL(pressed()), this,
@@ -1231,6 +1244,7 @@ void OutputSettingsPopup::onSubcameraChecked(int state) {
 void OutputSettingsPopup::setRenderButtonsVisible(bool on) {
   if (m_renderButton) m_renderButton->setVisible(on);
   if (m_saveAndRenderButton) m_saveAndRenderButton->setVisible(on);
+  if (m_saveAndQueueButton) m_saveAndQueueButton->setVisible(on);
 }
 
 //-----------------------------------------------------------------------------
@@ -1246,6 +1260,21 @@ void OutputSettingsPopup::onRenderClicked() {
 
 void OutputSettingsPopup::onSaveAndRenderClicked() {
   CommandManager::instance()->execute("MI_SaveAndRender");
+}
+
+//-----------------------------------------------------------------------------
+
+void OutputSettingsPopup::onSaveAndQueueClicked() {
+  // The queue renders the scene FILE: what is not saved is not rendered.
+  if (!IoCmd::saveAll()) return;
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  if (!scene || scene->isUntitled()) return;
+  const TFilePath scenePath = scene->decodeFilePath(scene->getScenePath());
+  if (!ZtoryRenderQueue::addScene(scenePath)) return;
+  DVGui::info(tr("%1 added to the render queue (%2 waiting).\nThe queue starts "
+                 "from the Tasks panel, or when you quit Ztoryc.")
+                  .arg(QString::fromStdWString(scenePath.getWideName()))
+                  .arg(ZtoryRenderQueue::queuedCount()));
 }
 
 //-----------------------------------------------------------------------------

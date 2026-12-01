@@ -21,6 +21,10 @@
 #include "toonz/toonzscene.h"
 #include "toonz/sceneproperties.h"
 #include "toonz/preferences.h"
+#include "ztorycharacterreview.h"
+#include "ztoryrenderqueue.h"
+#include "menubarcommandids.h"
+#include "toonzqt/menubarcommand.h"
 
 #include "toonzqt/gutil.h"
 
@@ -38,6 +42,28 @@ public:
 
   TThread::Message *clone() const override { return new NotifyMessage(*this); }
 };
+
+//! Ztoryc: a queued render has finished well — on the main thread, the same
+//! step the in-app render takes (rendercommand.cpp): if its output was marked
+//! for Kitsu, the movie goes up now.
+class RenderDoneMessage final : public TThread::Message {
+  TFilePath m_output;
+
+public:
+  explicit RenderDoneMessage(const TFilePath &output) : m_output(output) {}
+
+  void onDeliver() override { ZtoryShotReview::renderCompleted(m_output); }
+
+  TThread::Message *clone() const override {
+    return new RenderDoneMessage(*this);
+  }
+};
+
+void announceRenderDone(TFarmTask *task) {
+  if (task && task->m_parentId.isEmpty() && task->m_isComposerTask &&
+      task->m_status == Completed && !task->m_outputPath.isEmpty())
+    RenderDoneMessage(task->m_outputPath).send();
+}
 
 }  // namespace
 
@@ -218,6 +244,7 @@ void TaskRunner::doRun(TFarmTask *task) {
     }
 
     NotifyMessage().send();
+    announceRenderDone(task);
 
     return;
   }
@@ -270,6 +297,7 @@ commandline += " -id " + task->m_id;*/
   task->m_completionDate = QDateTime::currentDateTime();
 
   NotifyMessage().send();
+  announceRenderDone(task);
 }
 
 //------------------------------------------------------------------------------
@@ -587,6 +615,47 @@ void BatchesController::getTasks(const QString &parentId,
     assert(task);
     if (task->m_parentId == parentId) tasks.push_back(task->m_id);
   }
+}
+
+//------------------------------------------------------------------------------
+
+int BatchesController::queuedCount() const {
+  int n = 0;
+  for (const auto &it : m_tasks)
+    if (it.second->m_parentId.isEmpty() && it.second->m_status == Suspended)
+      n++;
+  return n;
+}
+
+int BatchesController::activeCount() const {
+  int n = 0;
+  for (const auto &it : m_tasks)
+    if (it.second->m_parentId.isEmpty() &&
+        (it.second->m_status == Waiting || it.second->m_status == Running))
+      n++;
+  return n;
+}
+
+//------------------------------------------------------------------------------
+
+void BatchesController::startQueued() {
+  if (m_controller) {
+    startAll();
+    return;
+  }
+  // Same order as startAll: by priority, then in the order they were added.
+  std::multimap<int, TFarmTask *> byPriority;
+  for (auto it = m_tasks.rbegin(); it != m_tasks.rend(); ++it) {
+    TFarmTask *task = it->second;
+    if (task->m_parentId.isEmpty() && task->m_status == Suspended)
+      byPriority.insert(std::make_pair(task->m_priority, task));
+  }
+  for (auto it = byPriority.rbegin(); it != byPriority.rend(); ++it) {
+    it->second->m_status = Waiting;
+    m_localExecutor.addTask(
+        new TaskRunner(it->second, m_localControllerPortNumber));
+  }
+  notify();
 }
 
 //------------------------------------------------------------------------------
@@ -1241,3 +1310,21 @@ BatchesController *BatchesController::instance() {
   }
   return m_instance;
 }
+
+//------------------------------------------------------------------------------
+
+namespace ZtoryRenderQueue {
+bool addScene(const TFilePath &scenePath) {
+  BatchesController *bc = BatchesController::instance();
+  // Without the Tasks panel the controller has no tree to refresh (update()).
+  if (!bc->getTasksTree())
+    CommandManager::instance()->getAction(MI_OpenTasks)->trigger();
+  if (!bc->getTasksTree()) return false;
+  bc->addComposerTask(scenePath);
+  return true;
+}
+int queuedCount() { return BatchesController::instance()->queuedCount(); }
+int activeCount() { return BatchesController::instance()->activeCount(); }
+void startQueued() { BatchesController::instance()->startQueued(); }
+void clearListDirty() { BatchesController::instance()->setDirtyFlag(false); }
+}  // namespace ZtoryRenderQueue

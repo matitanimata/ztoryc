@@ -55,6 +55,10 @@ class MainWindow final : public QMainWindow {
   Q_OBJECT
 
   bool m_saveSettingsOnQuit;
+  // Ztoryc: «render the queue, then quit» was chosen — the app closes by
+  // itself once the queue and its Kitsu uploads are done.
+  bool m_quitAfterQueue = false;
+  bool askAboutRenderQueue();  // false = do not quit now
   bool m_shownOnce = false;
   int m_oldRoomIndex;
   bool m_isSwitchingRooms;

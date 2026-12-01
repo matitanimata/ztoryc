@@ -17,6 +17,7 @@
 #include "toonzqt/icongenerator.h"
 #include "tfilepath.h"
 
+#include <algorithm>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -325,6 +326,9 @@ void finishUploadBox(const UploadBox &b, bool ok, const QString &title,
 
 static const char *kRenderUploads = "ZtorycRenderUploads";
 
+static int g_uploadsInProgress = 0;
+int uploadsInProgress() { return g_uploadsInProgress; }
+
 static QString renderUploadKey(const QString &file) {
   return QString::fromLatin1(
       QCryptographicHash::hash(file.toUtf8(), QCryptographicHash::Md5).toHex());
@@ -442,6 +446,7 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
           int tok, bool ok, const QString &msg) {
         if (tok != *token) return;
         ctx->deleteLater();
+        g_uploadsInProgress = std::max(0, g_uploadsInProgress - 1);
         if (!ok) {
           finishUploadBox(box, false, QObject::tr("Kitsu upload stopped"),
                           QObject::tr("%1: %2\nThe render is saved in:\n%3")
@@ -470,11 +475,13 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
                    [ctx, token, what, file, box](int tok, const QString &why) {
                      if (tok != *token) return;
                      ctx->deleteLater();
+                     g_uploadsInProgress = std::max(0, g_uploadsInProgress - 1);
                      finishUploadBox(box, false, QObject::tr("Not sent to Kitsu"),
                                      QObject::tr("%1: %2\nThe render is saved "
                                                  "in:\n%3")
                                          .arg(what, why, file));
                    });
+  g_uploadsInProgress++;
   *token = kc->uploadReviewPreview(0, ps.kitsuShotId, task, file,
                                    TaskStatus::Wfa,
                                    QObject::tr("Render from Ztoryc"));

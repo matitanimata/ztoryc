@@ -134,6 +134,7 @@ set(MOC_HEADERS
     ztorigmouths.h
     ztorymouthapplypopup.h
     ztorycamerashake.h
+    ztoryrenderqueue.h
     ztorythumbnailcanvas.h
     ztoryrecovery.h
     ztoryaudiowatch.h

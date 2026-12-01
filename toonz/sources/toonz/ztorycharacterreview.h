@@ -55,4 +55,8 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
 // when the password is saved). True if connected at the end.
 bool ensureConnected();
 
+//! Uploads started by uploadShotRender and not answered yet: «render the
+//! queue, then quit» waits for them before closing the app.
+int uploadsInProgress();
+
 }  // namespace ZtoryShotReview
