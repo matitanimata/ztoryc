@@ -241,6 +241,11 @@ private:
   // back / vibrating). Every controller drag therefore re-projects the mouse
   // into this frozen press-time space before computing deltas.
   TAffine m_ctrlPressMatrix;
+  // The controller's LINEAR part at press (rotation, shear, scale — a Flip is
+  // a scale of -1). The mouse is read before it, the controller's
+  // translation and rotation act after it: deltas go through it, or with the
+  // character flipped the gizmo works mirrored (Franco, 2026-12-01).
+  TAffine m_ctrlPressLinear;
 
   // Selection/Highlighting-related vars
 

@@ -362,6 +362,9 @@ void PlasticTool::leftButtonDown_animate(const TPointD &pos,
       };
       m_ctrlDevice      = device;
       m_ctrlPressMatrix = getMatrix();
+      m_ctrlPressLinear =
+          m_sd->getSquashControllerAffine(::skeletonId(), ::frame());
+      m_ctrlPressLinear.a13 = m_ctrlPressLinear.a23 = 0.0;
       m_scaleDragCenter = gizmoC;
       m_scaleOldX       = oldVal(SkVD::SCALEX, 1.0);
       m_scaleOldY       = oldVal(SkVD::SCALEY, 1.0);
@@ -916,7 +919,9 @@ void PlasticTool::controllerDrag_animate(const TPointD &rawPos,
   double vA = 0.0, vB = 0.0;
 
   if (m_ctrlDevice == CtrlMove) {
-    TPointD d = pos - m_pressedPos;
+    // Into the space the translation lives in (after the controller's
+    // scale): with the character flipped the raw delta is mirrored.
+    TPointD d = m_ctrlPressLinear * (pos - m_pressedPos);
     if (me.isShiftPressed()) {
       if (fabs(d.x) > fabs(d.y))
         d.y = 0.0;
@@ -938,7 +943,9 @@ void PlasticTool::controllerDrag_animate(const TPointD &rawPos,
       if (obj) {
         // d lives in press-time tool space → its world image goes through the
         // press-time matrix too (the live one already moved with the drag).
-        const TAffine &M = m_ctrlPressMatrix;
+        // The press matrix holds the controller, and d is already past its
+        // linear part: back out of it first.
+        const TAffine M = m_ctrlPressMatrix * m_ctrlPressLinear.inv();
         const TPointD w(M.a11 * d.x + M.a12 * d.y, M.a21 * d.x + M.a22 * d.y);
         TStageObject *par =
             obj->getParent().isColumn()
@@ -985,7 +992,7 @@ void PlasticTool::controllerDrag_animate(const TPointD &rawPos,
     // undo (current column only) — accepted for now.
     if (!m_ctrlPinWSnapshot.empty()) {
       if (!me.isCtrlPressed()) return;  // locked (hover hint explains)
-      const TAffine &M = m_ctrlPressMatrix;
+      const TAffine M = m_ctrlPressMatrix * m_ctrlPressLinear.inv();  // as above
       const TPointD dW(M.a11 * d.x + M.a12 * d.y, M.a21 * d.x + M.a22 * d.y);
       for (const CtrlPinW &e : m_ctrlPinWSnapshot) {
         TDoubleKeyframe kx(e.keyFrame, e.oldW.x + dW.x);
@@ -1005,8 +1012,10 @@ void PlasticTool::controllerDrag_animate(const TPointD &rawPos,
     pA = SkVD::TRANSX, vA = m_ctrlOldTX + d.x;
     pB = SkVD::TRANSY, vB = m_ctrlOldTY + d.y;
   } else if (m_ctrlDevice == CtrlRot) {
-    TPointD a = m_pressedPos - m_scaleDragCenter;
-    TPointD b = pos - m_scaleDragCenter;
+    // Measured after the controller's scale, where its rotation acts: a flip
+    // reverses the turning direction of the raw vectors.
+    TPointD a = m_ctrlPressLinear * (m_pressedPos - m_scaleDragCenter);
+    TPointD b = m_ctrlPressLinear * (pos - m_scaleDragCenter);
     if (norm2(a) < 1e-8 || norm2(b) < 1e-8) return;
     double ang = atan2(cross(a, b), a * b) * (180.0 / M_PI);
     if (me.isAltPressed()) ang *= 0.1;
