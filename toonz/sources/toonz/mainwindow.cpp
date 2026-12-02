@@ -2000,10 +2000,20 @@ void MainWindow::onActiveViewerChanged() {
 bool MainWindow::askAboutRenderQueue() {
   // Already waiting to quit: a second ⌘Q must not kill renders and uploads
   // (review 2026-12-02). Only the automatic close, with nothing left, passes.
-  if (m_quitAfterQueue)
-    return ZtoryRenderQueue::activeCount() == 0 &&
-           ZtoryRenderQueue::doneInFlight() == 0 &&
-           ZtoryShotReview::uploadsInProgress() == 0;
+  if (m_quitAfterQueue) {
+    if (ZtoryRenderQueue::activeCount() == 0 &&
+        ZtoryRenderQueue::doneInFlight() == 0 &&
+        ZtoryShotReview::uploadsInProgress() == 0)
+      return true;  // the automatic close, nothing left
+    // Franco, 2026-12-02: ask again — really stop them and quit?
+    const int answer = DVGui::MsgBox(
+        tr("Ztoryc is waiting for the render queue and its Kitsu uploads to "
+           "finish, then it quits by itself.\n\nStop them and quit now?"),
+        tr("Stop Them and Quit"), tr("Keep Waiting"), 1);
+    if (answer != 1) return false;
+    ZtoryRenderQueue::stopAll();
+    return true;
+  }
   const int queued = ZtoryRenderQueue::queuedCount();
   const int active = ZtoryRenderQueue::activeCount();
   if (queued == 0 && active == 0) return true;

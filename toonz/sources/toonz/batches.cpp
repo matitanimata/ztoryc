@@ -1573,6 +1573,7 @@ int activeCount() { return BatchesController::instance()->activeCount(); }
 void startQueued() { BatchesController::instance()->startQueued(); }
 void clearListDirty() { BatchesController::instance()->setDirtyFlag(false); }
 int doneInFlight() { return g_doneInFlight.load(); }
+void stopAll() { BatchesController::instance()->stopAll(); }
 bool askKitsuForQueued() {
   BatchesController *bc = BatchesController::instance();
   for (int i = 0; i < bc->getTaskCount(); i++) {
