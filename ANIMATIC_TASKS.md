@@ -59,8 +59,8 @@ degli status).
 - [ ] **GPU Hang dopo l'aggiornamento di MobileDevice** (28/11 21:16): contarli con
   `/usr/bin/log show --last 1d --predicate 'eventMessage CONTAINS "Caused GPU Hang"'`; se finiti, Sidecar
   era la pista.
-- [ ] **Secondo ⌘Q durante «Render, Then Quit»**: ora Ztoryc non si chiude finche' render e invii non
-  sono finiti (`ce51b5681`). Va bene o deve chiedere di nuovo? (punto della review)
+- [ ] **Secondo ⌘Q durante «Render, Then Quit»** — DECISO da Franco il 2/12: chiede di nuovo («Stop Them
+  and Quit» / «Keep Waiting», predefinito aspettare). Fatto in `dab2fcf01`, da provare.
 - [ ] **Anteprima dei filmati nel Browser** (`17adbe816`): aprire una cartella con un .mov e vedere
   l'icona comparire subito, senza ffmpeg che lavora per minuti.
 - [ ] **Coda dei render, la parte nuova del 2/12** (`ad0bc8f30`, `03dbf9c27`, NON collaudati): al prossimo
