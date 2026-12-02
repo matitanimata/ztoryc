@@ -30,6 +30,18 @@
 
 #include <QString>
 #include <QProcess>
+#include <QFileInfo>
+#include <QElapsedTimer>
+#include <QSettings>
+#include <QDateTime>
+#include <QMessageBox>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QToolButton>
+#include <QProgressBar>
+#include <QLabel>
+#include <QFrame>
+#include <QPointer>
 #include <QHostInfo>
 
 namespace {
@@ -57,6 +69,147 @@ public:
   TThread::Message *clone() const override {
     return new RenderDoneMessage(*this);
   }
+};
+
+//! Ztoryc: where a queued render is — the frames tcomposer has computed, then
+//! (a movie) the encoding, which on an mp4 is most of the time and used to
+//! look like a hang (Franco, 2026-12-01). Shown in a small box on the main
+//! window, the same look as the Kitsu upload's.
+class RenderProgressMessage final : public TThread::Message {
+public:
+  enum Phase { Frames, Writing, Done, Failed };
+  RenderProgressMessage(const QString &name, int done, int total, Phase phase)
+      : m_name(name), m_done(done), m_total(total), m_phase(phase) {}
+
+  void onDeliver() override;
+
+  TThread::Message *clone() const override {
+    return new RenderProgressMessage(*this);
+  }
+
+private:
+  QString m_name;
+  int m_done, m_total;
+  Phase m_phase;
+};
+
+QPointer<QFrame> g_progressBox;
+QLabel *g_progressTitle     = nullptr;
+QLabel *g_progressLine      = nullptr;
+QProgressBar *g_progressBar = nullptr;
+
+void RenderProgressMessage::onDeliver() {
+  QWidget *mw = TApp::instance()->getMainWindow();
+  if (!mw) return;
+  if (!g_progressBox) {
+    QFrame *box = new QFrame(mw);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setObjectName("ztoryRenderQueueBox");
+    box->setStyleSheet(
+        "#ztoryRenderQueueBox{background:#2a2a2a;border:1px solid #5a8fd0;}"
+        "QLabel{color:#ddd;font-size:11px;border:none;}");
+    auto *lay = new QVBoxLayout(box);
+    lay->setContentsMargins(10, 8, 10, 8);
+    auto *top = new QHBoxLayout();
+    g_progressTitle = new QLabel(box);
+    g_progressTitle->setStyleSheet("font-weight:bold;");
+    QToolButton *closeBtn = new QToolButton(box);
+    closeBtn->setText(QString::fromUtf8("\u00d7"));
+    closeBtn->setToolTip(QObject::tr("Hide (the renders go on)"));
+    closeBtn->setStyleSheet(
+        "QToolButton{color:#aaa;border:none;font-size:14px;}"
+        "QToolButton:hover{color:#fff;}");
+    QObject::connect(closeBtn, &QToolButton::clicked, box, &QWidget::close);
+    top->addWidget(g_progressTitle);
+    top->addStretch(1);
+    top->addWidget(closeBtn);
+    lay->addLayout(top);
+    g_progressBar = new QProgressBar(box);
+    g_progressBar->setTextVisible(false);
+    g_progressBar->setFixedHeight(6);
+    lay->addWidget(g_progressBar);
+    g_progressLine = new QLabel(box);
+    lay->addWidget(g_progressLine);
+    box->setFixedWidth(320);
+    g_progressBox = box;
+  }
+  // A box the user closed comes back only with the next render.
+  if (!g_progressBox->isVisible() && m_phase != Frames) return;
+  g_progressTitle->setText(QObject::tr("Render queue — %1").arg(m_name));
+  g_progressTitle->setStyleSheet("font-weight:bold;");
+  switch (m_phase) {
+  case Frames:
+    g_progressBar->setRange(0, qMax(1, m_total));
+    g_progressBar->setValue(m_done);
+    g_progressLine->setText(
+        QObject::tr("Frame %1 of %2").arg(m_done).arg(m_total));
+    break;
+  case Writing:
+    g_progressBar->setRange(0, 0);  // busy: the encoder says nothing
+    g_progressLine->setText(QObject::tr(
+        "All %1 frames computed — writing the movie…").arg(m_total));
+    break;
+  case Done:
+    g_progressBar->setRange(0, 1);
+    g_progressBar->setValue(1);
+    g_progressTitle->setStyleSheet("font-weight:bold;color:#22D160;");
+    g_progressLine->setText(QObject::tr("Done"));
+    break;
+  case Failed:
+    g_progressBar->setRange(0, 1);
+    g_progressBar->setValue(0);
+    g_progressTitle->setStyleSheet("font-weight:bold;color:#FF3860;");
+    g_progressLine->setText(
+        QObject::tr("Failed at frame %1 of %2").arg(m_done).arg(m_total));
+    break;
+  }
+  g_progressBox->adjustSize();
+  g_progressBox->move(mw->width() - g_progressBox->width() - 16, 60);
+  g_progressBox->show();
+  g_progressBox->raise();
+}
+
+//! Ztoryc: one line of the queue report shown when Ztoryc next opens
+//! (Franco, 2026-12-02: renders run at night, nobody watches them).
+class QueueReportMessage final : public TThread::Message {
+public:
+  QueueReportMessage(const QString &name, const TFilePath &output, bool ok,
+                     int attempts, int computed, int total,
+                     const QString &failure)
+      : m_name(name)
+      , m_output(QString::fromStdWString(output.getWideString()))
+      , m_ok(ok)
+      , m_attempts(attempts)
+      , m_computed(computed)
+      , m_total(total)
+      , m_failure(failure) {}
+
+  void onDeliver() override {
+    QString result;
+    if (m_ok)
+      result = m_attempts > 1
+                   ? QObject::tr("rendered at the second attempt (the first "
+                                 "tcomposer died at startup)")
+                   : QObject::tr("rendered");
+    else
+      result = QObject::tr("FAILED at frame %1 of %2 (%3)")
+                   .arg(m_computed)
+                   .arg(m_total)
+                   .arg(m_failure) +
+               (m_attempts > 1 ? QObject::tr(", also at the second attempt")
+                               : QString());
+    ZtoryRenderQueue::noteRender(m_name, m_output, result);
+  }
+
+  TThread::Message *clone() const override {
+    return new QueueReportMessage(*this);
+  }
+
+private:
+  QString m_name, m_output;
+  bool m_ok;
+  int m_attempts, m_computed, m_total;
+  QString m_failure;
 };
 
 void announceRenderDone(TFarmTask *task) {
@@ -257,34 +410,95 @@ commandline += " -farm ";
 commandline += QString::number(m_localControllerPort) + "@localhost";
 commandline += " -id " + task->m_id;*/
 
-  QProcess *process = new QProcess();
-  std::map<QString, QProcess *>::iterator it;
+  // Ztoryc: tcomposer sometimes dies at startup, before loading the scene —
+  // a Qt socket notifier used after it was freed, in the event loop
+  // (tcomposer.cpp, the plug-in wait; sh660 on the night of 2026-12-02,
+  // reproduced about once in seven launches). One silent retry for exactly
+  // that case: dead within seconds, not one frame computed, not stopped by
+  // the user. A render failing midway is not retried: there the scene is
+  // the likely cause.
+  const bool top  = task->m_parentId.isEmpty() && task->m_isComposerTask;
+  const int total = qMax(1, (task->m_to - task->m_from) /
+                                qMax(1, task->m_step) + 1);
+  int computed    = 0;
+  bool statusOK   = false;
+  int attempts    = 0;
+  QString failure;
+  for (;;) {
+    attempts++;
+    QProcess *process = new QProcess();
+    std::map<QString, QProcess *>::iterator it;
+    {
+      QMutexLocker sl(&TasksMutex);
+      if ((it = RunningTasks.find(task->m_id)) != RunningTasks.end()) {
+        it->second->kill();
+        RunningTasks.erase(task->m_id);
+      }
+      RunningTasks[task->m_id] = process;
+    }
 
-  {
-    QMutexLocker sl(&TasksMutex);
-    if ((it = RunningTasks.find(task->m_id)) != RunningTasks.end()) {
-      it->second->kill();
+    process->setProgram(task->getCommandLinePrgName());
+    process->setArguments(task->getCommandLineArgumentsList());
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    QElapsedTimer clock;
+    clock.start();
+    process->start();
+    // Read tcomposer's «… computed» line per frame for the progress box,
+    // instead of only waiting for the end.
+    computed          = 0;
+    bool writingShown = false;
+    if (top)
+      RenderProgressMessage(task->m_name, 0, total,
+                            RenderProgressMessage::Frames)
+          .send();
+    while (!process->waitForFinished(500)) {
+      if (process->state() == QProcess::NotRunning) break;
+      int before = computed;
+      while (process->canReadLine())
+        if (process->readLine().contains(" computed")) computed++;
+      if (!top || computed == before) continue;
+      if (computed < total)
+        RenderProgressMessage(task->m_name, computed, total,
+                              RenderProgressMessage::Frames)
+            .send();
+      else if (!writingShown) {
+        writingShown = true;
+        RenderProgressMessage(task->m_name, total, total,
+                              RenderProgressMessage::Writing)
+            .send();
+      }
+    }
+    while (process->canReadLine())
+      if (process->readLine().contains(" computed")) computed++;
+
+    bool stoppedByUser;
+    {
+      QMutexLocker sl(&TasksMutex);
+      // stop() kills the process and takes it out of RunningTasks.
+      stoppedByUser = RunningTasks.find(task->m_id) == RunningTasks.end();
       RunningTasks.erase(task->m_id);
     }
 
-    RunningTasks[task->m_id] = process;
+    int error = process->error();
+    // The 500 ms waits above leave «Timedout» as the process's last error
+    // even when tcomposer ended well — every render read as failed and was
+    // not sent to Kitsu (sh540, 2026-12-01). Only a real end counts.
+    if (error == QProcess::Timedout &&
+        process->exitStatus() == QProcess::NormalExit)
+      error = QProcess::UnknownError;
+    statusOK = (error == QProcess::UnknownError) &&
+               (process->exitCode() == 0 ||
+                task->m_successfullSteps == task->m_stepCount);
+    if (!statusOK)
+      failure = process->exitStatus() == QProcess::CrashExit
+                    ? QString("tcomposer crashed")
+                    : QString("tcomposer exit code %1").arg(process->exitCode());
+    const bool earlyDeath =
+        !statusOK && !stoppedByUser && computed == 0 && clock.elapsed() < 20000;
+    process->deleteLater();
+    if (top && earlyDeath && attempts == 1) continue;  // the one retry
+    break;
   }
-
-  process->setProgram(task->getCommandLinePrgName());
-  process->setArguments(task->getCommandLineArgumentsList());
-  process->start();
-  process->waitForFinished(-1);
-
-  {
-    QMutexLocker sl(&TasksMutex);
-    RunningTasks.erase(task->m_id);
-  }
-  // exitCode = QProcess::execute(task->getCommandLine());
-
-  int error     = process->error();
-  bool statusOK = (error == QProcess::UnknownError) &&
-                  (process->exitCode() == 0 ||
-                   task->m_successfullSteps == task->m_stepCount);
 
   if (statusOK) {
     task->m_status           = Completed;
@@ -293,10 +507,19 @@ commandline += " -id " + task->m_id;*/
     task->m_status      = Aborted;
     task->m_failedSteps = task->m_to - task->m_from + 1;
   }
+  if (top)
+    QueueReportMessage(task->m_name, task->m_outputPath, statusOK, attempts,
+                       computed, total, failure)
+        .send();
 
   task->m_completionDate = QDateTime::currentDateTime();
 
   NotifyMessage().send();
+  if (top)
+    RenderProgressMessage(task->m_name, qMin(computed, total), total,
+                          statusOK ? RenderProgressMessage::Done
+                                   : RenderProgressMessage::Failed)
+        .send();
   announceRenderDone(task);
 }
 
@@ -1327,4 +1550,71 @@ int queuedCount() { return BatchesController::instance()->queuedCount(); }
 int activeCount() { return BatchesController::instance()->activeCount(); }
 void startQueued() { BatchesController::instance()->startQueued(); }
 void clearListDirty() { BatchesController::instance()->setDirtyFlag(false); }
+
+// The report: one entry per queued render, keyed by its output file so the
+// Kitsu upload that follows can add its outcome. Kept in QSettings until it is
+// shown, so it survives the automatic quit after the queue.
+static const char *kReportGroup = "ZtorycRenderQueueReport";
+
+void noteRender(const QString &name, const QString &output,
+                const QString &result) {
+  QSettings s;
+  s.beginGroup(kReportGroup);
+  const QString key = QString::number(s.childGroups().size() + 1).rightJustified(4, '0');
+  s.beginGroup(key);
+  s.setValue("time", QDateTime::currentDateTime().toString("dd/MM HH:mm"));
+  s.setValue("name", name);
+  s.setValue("output", output);
+  s.setValue("result", result);
+  s.endGroup();
+  s.endGroup();
+}
+
+void noteUpload(const QString &output, const QString &result) {
+  QSettings s;
+  s.beginGroup(kReportGroup);
+  const QStringList keys = s.childGroups();
+  // The latest render of that file: the upload follows it.
+  for (int i = keys.size() - 1; i >= 0; i--) {
+    const QString out = s.value(keys[i] + "/output").toString();
+    if (!out.isEmpty() &&
+        QFileInfo(out).absoluteFilePath() == QFileInfo(output).absoluteFilePath()) {
+      s.setValue(keys[i] + "/upload", result);
+      break;
+    }
+  }
+  s.endGroup();
+}
+
+void showReportIfAny(QWidget *parent) {
+  QSettings s;
+  s.beginGroup(kReportGroup);
+  const QStringList keys = s.childGroups();
+  if (keys.isEmpty()) return;
+  int failed = 0;
+  QString text;
+  for (const QString &k : keys) {
+    const QString result = s.value(k + "/result").toString();
+    if (result.startsWith("FAILED")) failed++;
+    text += QString("%1  %2 — %3").arg(s.value(k + "/time").toString(),
+                                      s.value(k + "/name").toString(), result);
+    const QString up = s.value(k + "/upload").toString();
+    if (!up.isEmpty()) text += QString("; %1").arg(up);
+    text += "\n";
+  }
+  s.remove("");  // shown once
+  s.endGroup();
+
+  QMessageBox box(parent);
+  box.setIcon(failed ? QMessageBox::Warning : QMessageBox::Information);
+  box.setWindowTitle(QObject::tr("Render queue report"));
+  box.setText(failed ? QObject::tr("%1 of %2 queued renders failed.")
+                           .arg(failed)
+                           .arg(keys.size())
+                     : QObject::tr("All %1 queued renders ended well.")
+                           .arg(keys.size()));
+  box.setDetailedText(text);
+  box.setInformativeText(text.left(1500));
+  box.exec();
+}
 }  // namespace ZtoryRenderQueue

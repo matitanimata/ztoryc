@@ -8,6 +8,8 @@
 //============================================================================
 
 class TFilePath;
+class QString;
+class QWidget;
 
 namespace ZtoryRenderQueue {
 
@@ -18,5 +20,11 @@ int queuedCount();     //!< renders added and not started yet
 int activeCount();     //!< renders started and not finished
 void startQueued();    //!< starts only the renders not started yet
 void clearListDirty(); //!< no «save the task list?» at an unattended close
+
+//! The report of the queued renders, shown (once) when Ztoryc next opens.
+void noteRender(const QString &name, const QString &output,
+                const QString &result);
+void noteUpload(const QString &output, const QString &result);
+void showReportIfAny(QWidget *parent);
 
 }  // namespace ZtoryRenderQueue

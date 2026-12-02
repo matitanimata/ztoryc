@@ -1898,6 +1898,12 @@ void MainWindow::showEvent(QShowEvent *event) {
   // apply the room chrome here too — otherwise relaunching into the Production
   // room would still show the normal menubar/toolbars.
   applyRoomChrome();
+  // Ztoryc: how the queued renders went while nobody was watching.
+  if (!m_shownOnce) {
+    m_shownOnce = true;
+    QTimer::singleShot(1500, this,
+                       [this]() { ZtoryRenderQueue::showReportIfAny(this); });
+  }
 }
 extern const char *applicationName;
 extern const char *applicationVersion;

@@ -1,4 +1,5 @@
 #include "ztorycharacterreview.h"
+#include "ztoryrenderqueue.h"
 
 #include "ztorycharacter.h"
 #include "ztorymodel.h"
@@ -403,6 +404,8 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
   const ProjectShot ps = m->projectShots()[i];
   const QString what   = QObject::tr("%1 — %2").arg(ps.label, taskType);
   auto notSent = [&](const QString &why) {
+    ZtoryRenderQueue::noteUpload(
+        file, QObject::tr("not sent to Kitsu: %1").arg(why));
     DVGui::warning(QObject::tr("%1: the render was not sent to Kitsu (%2).\n"
                                "It is saved in:\n%3")
                        .arg(what, why, file));
@@ -447,6 +450,9 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
         if (tok != *token) return;
         ctx->deleteLater();
         g_uploadsInProgress = std::max(0, g_uploadsInProgress - 1);
+        ZtoryRenderQueue::noteUpload(
+            file, ok ? QObject::tr("sent to Kitsu")
+                     : QObject::tr("Kitsu upload FAILED: %1").arg(msg));
         if (!ok) {
           finishUploadBox(box, false, QObject::tr("Kitsu upload stopped"),
                           QObject::tr("%1: %2\nThe render is saved in:\n%3")
@@ -476,6 +482,8 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
                      if (tok != *token) return;
                      ctx->deleteLater();
                      g_uploadsInProgress = std::max(0, g_uploadsInProgress - 1);
+                     ZtoryRenderQueue::noteUpload(
+                         file, QObject::tr("not sent to Kitsu: %1").arg(why));
                      finishUploadBox(box, false, QObject::tr("Not sent to Kitsu"),
                                      QObject::tr("%1: %2\nThe render is saved "
                                                  "in:\n%3")
