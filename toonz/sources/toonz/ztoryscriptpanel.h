@@ -57,6 +57,7 @@ private:
   QString parseFountain(const QString &filePath);
   QString parseDocx(const QString &filePath);
   QString parseOdt(const QString &filePath);
+  QString parseDoc(const QString &filePath);
   QString parseTxt(const QString &filePath);
 
   // Search helpers

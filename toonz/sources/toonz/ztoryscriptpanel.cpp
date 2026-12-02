@@ -7,6 +7,7 @@
 #include "tsystem.h"
 #include "tfilepath.h"
 
+#include <QProcess>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFile>
@@ -338,9 +339,7 @@ void ZtoryScriptView::loadFile(const QString &filePath) {
   else if (filePath.endsWith(".odt", Qt::CaseInsensitive))
     content = parseOdt(filePath);
   else if (filePath.endsWith(".doc", Qt::CaseInsensitive))
-    content = tr("⚠  The legacy .doc format is not supported.\n\n"
-                 "Please re-save the file as .docx from Word or LibreOffice,\n"
-                 "then import the .docx version.");
+    content = parseDoc(filePath);
   else
     content = parseTxt(filePath);
 
@@ -610,7 +609,9 @@ static bool isTxtSceneHeading(const QString &s) {
   // Italian style: SC1. or SC 1.
   if (u.startsWith("SC")) {
     int j = 2;
-    while (j < u.length() && u[j] == ' ') ++j;
+    // «SC1.», «SC 1.» and «SC.1 –» (Altopascio, 2026-12-02: the dot right
+    // after SC was not accepted, and no scene was found at all).
+    while (j < u.length() && (u[j] == ' ' || u[j] == '.')) ++j;
     if (j < u.length() && u[j].isDigit()) return true;
   }
   return u.startsWith("INT.") || u.startsWith("EXT.") ||
@@ -620,7 +621,12 @@ static bool isTxtSceneHeading(const QString &s) {
 
 static bool isTxtTransition(const QString &s) {
   QString u = s.toUpper();
-  return u.startsWith("STACCO") && s.contains(':');
+  if (u.startsWith("STACCO") && s.contains(':')) return true;
+  // The end: «FINE», also spaced out as «F  I  N  E», and «FADE OUT».
+  QString compact = u;
+  compact.remove(' ');
+  compact.remove('.');
+  return compact == "FINE" || compact == "THEEND" || compact == "FADEOUT";
 }
 
 static bool isTxtCharacter(const QString &s) {
@@ -632,10 +638,32 @@ static bool isTxtCharacter(const QString &s) {
   if (base.isEmpty() || !base[0].isUpper()) return false;
   for (QChar c : base)
     if (c.isLetter() && c.isLower()) return false;
-  return true;
+  // «AHAHAHAH!» is a line, not a name: a name does not end a sentence (same
+  // rule as ZtoryModel's looksLikeSpeakerCue).
+  const QChar last = base.at(base.length() - 1);
+  return last != '.' && last != '!' && last != '?' && last != ',';
 }
 
 }  // namespace
+
+// The legacy Word 97 .doc: macOS converts it with its own textutil; the text
+// then goes through the screenplay rules like a .txt (Franco, 2026-12-02:
+// Altopascio's «LUCIANO sceneggiatura OK.doc»). Elsewhere: save as .docx.
+QString ZtoryScriptView::parseDoc(const QString &filePath) {
+#ifdef MACOSX
+  const QString tmp = QDir::tempPath() + "/ztory_doc_import.txt";
+  QFile::remove(tmp);
+  QProcess conv;
+  conv.start("/usr/bin/textutil", {"-convert", "txt", "-encoding", "UTF-8",
+                                   "-output", tmp, filePath});
+  if (conv.waitForFinished(30000) && conv.exitCode() == 0 &&
+      QFileInfo::exists(tmp))
+    return parseTxt(tmp);
+#endif
+  return tr("⚠  The legacy .doc format could not be read here.\n\n"
+            "Please re-save the file as .docx from Word or LibreOffice,\n"
+            "then import the .docx version.");
+}
 
 QString ZtoryScriptView::parseTxt(const QString &filePath) {
   QFile file(filePath);
@@ -662,6 +690,7 @@ QString ZtoryScriptView::parseTxt(const QString &filePath) {
   // Screenplay heuristic formatting.
   QString result;
   bool inDialogue = false;
+  bool seenScene  = false;
   int n = raw.size();
 
   for (int i = 0; i < n; ++i) {
@@ -669,9 +698,17 @@ QString ZtoryScriptView::parseTxt(const QString &filePath) {
 
     if (s.isEmpty()) { inDialogue = false; continue; }
 
+    // Before the first scene: the title page. «LUCIANO» over «(ovvero: …)»
+    // is the title and its subtitle, not a character and a parenthetical.
+    if (!seenScene && !isTxtSceneHeading(s)) {
+      result += s + "\n";
+      continue;
+    }
+
     if (isTxtTransition(s)) {
+      const int colon = s.indexOf(':');
       result += "\n" + QString(30, ' ') +
-                s.left(s.indexOf(':')).trimmed().toUpper() + "\n";
+                (colon < 0 ? s : s.left(colon)).trimmed().toUpper() + "\n";
       inDialogue = false;
       continue;
     }
@@ -679,8 +716,17 @@ QString ZtoryScriptView::parseTxt(const QString &filePath) {
     if (isTxtSceneHeading(s)) {
       result += "\n" + s.toUpper() + "\n";
       inDialogue = false;
+      seenScene  = true;
       continue;
     }
+
+    // A new speaker right under the previous line, with no blank line in
+    // between (NARRATORE 2 then NARRATORE 3, Altopascio): a name followed by
+    // text starts a new speech instead of being read as more dialogue.
+    if (inDialogue && isTxtCharacter(s) && i + 1 < n &&
+        !raw[i + 1].trimmed().isEmpty() &&
+        !isTxtSceneHeading(raw[i + 1].trimmed()))
+      inDialogue = false;
 
     // Parenthetical in dialogue context.
     if (inDialogue && s.startsWith('(') && s.endsWith(')')) {
