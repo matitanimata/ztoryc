@@ -371,6 +371,10 @@ static QStringList findRenderUpload(const TFilePath &rendered,
   return QStringList();
 }
 
+bool isMarkedForUpload(const TFilePath &fp) {
+  return !findRenderUpload(fp, nullptr).isEmpty();
+}
+
 void renderStarting(const TFilePath &fp) {
   if (!findRenderUpload(fp, nullptr).isEmpty()) ensureConnected();
 }
@@ -384,9 +388,16 @@ void renderCompleted(const TFilePath &rendered) {
   uploadShotRender(file, v[1], v[2]);
 }
 
+// Ztoryc: «Render, Then Quit» — nobody is there to answer a dialog, and a
+// modal one would let the automatic quit fire under it (review 2026-12-02,
+// B1). Unattended, nothing asks: the outcome goes to the queue report.
+static bool g_unattended = false;
+void setUnattended(bool on) { g_unattended = on; }
+
 bool ensureConnected() {
   KitsuClient *kc = KitsuClient::instance();
   if (kc->isLoggedIn()) return true;
+  if (g_unattended) return false;
   const int answer = DVGui::MsgBox(
       QObject::tr("You are not connected to Kitsu.\n\nConnect now?"),
       QObject::tr("Connect…"), QObject::tr("Not now"), 0);
@@ -406,6 +417,7 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
   auto notSent = [&](const QString &why) {
     ZtoryRenderQueue::noteUpload(
         file, QObject::tr("not sent to Kitsu: %1").arg(why));
+    if (g_unattended) return;
     DVGui::warning(QObject::tr("%1: the render was not sent to Kitsu (%2).\n"
                                "It is saved in:\n%3")
                        .arg(what, why, file));

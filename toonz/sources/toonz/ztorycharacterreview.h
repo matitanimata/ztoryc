@@ -55,6 +55,11 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
 // when the password is saved). True if connected at the end.
 bool ensureConnected();
 
+//! While on, nothing here opens a dialog (unattended render-then-quit).
+void setUnattended(bool on);
+//! Whether a render of \p fp goes to Kitsu when it ends.
+bool isMarkedForUpload(const TFilePath &fp);
+
 //! Uploads started by uploadShotRender and not answered yet: «render the
 //! queue, then quit» waits for them before closing the app.
 int uploadsInProgress();

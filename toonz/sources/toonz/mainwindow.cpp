@@ -1998,7 +1998,12 @@ void MainWindow::onActiveViewerChanged() {
 // Queue» are meant for the end of the session — quitting is the moment to
 // offer them. Returns false when the app must not quit now.
 bool MainWindow::askAboutRenderQueue() {
-  if (m_quitAfterQueue) return true;  // the queue is done: closing by itself
+  // Already waiting to quit: a second ⌘Q must not kill renders and uploads
+  // (review 2026-12-02). Only the automatic close, with nothing left, passes.
+  if (m_quitAfterQueue)
+    return ZtoryRenderQueue::activeCount() == 0 &&
+           ZtoryRenderQueue::doneInFlight() == 0 &&
+           ZtoryShotReview::uploadsInProgress() == 0;
   const int queued = ZtoryRenderQueue::queuedCount();
   const int active = ZtoryRenderQueue::activeCount();
   if (queued == 0 && active == 0) return true;
@@ -2024,11 +2029,15 @@ bool MainWindow::askAboutRenderQueue() {
 
   // Asked now, while someone is here: at the automatic close nobody is.
   if (!IoCmd::saveSceneIfNeeded(QApplication::tr("Quit"))) return false;
+  // Kitsu asked NOW, while someone is here; afterwards nothing may ask.
+  if (!ZtoryRenderQueue::askKitsuForQueued()) return false;
+  ZtoryShotReview::setUnattended(true);
   m_quitAfterQueue = true;
   if (active == 0) ZtoryRenderQueue::startQueued();
   QTimer *watch = new QTimer(this);
   connect(watch, &QTimer::timeout, this, [this, watch]() {
     if (ZtoryRenderQueue::activeCount() > 0 ||
+        ZtoryRenderQueue::doneInFlight() > 0 ||
         ZtoryShotReview::uploadsInProgress() > 0)
       return;
     watch->stop();

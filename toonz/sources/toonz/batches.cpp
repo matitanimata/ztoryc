@@ -30,6 +30,7 @@
 
 #include <QString>
 #include <QProcess>
+#include <atomic>
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QSettings>
@@ -55,6 +56,8 @@ public:
   TThread::Message *clone() const override { return new NotifyMessage(*this); }
 };
 
+std::atomic<int> g_doneInFlight{0};
+
 //! Ztoryc: a queued render has finished well — on the main thread, the same
 //! step the in-app render takes (rendercommand.cpp): if its output was marked
 //! for Kitsu, the movie goes up now.
@@ -64,7 +67,10 @@ class RenderDoneMessage final : public TThread::Message {
 public:
   explicit RenderDoneMessage(const TFilePath &output) : m_output(output) {}
 
-  void onDeliver() override { ZtoryShotReview::renderCompleted(m_output); }
+  void onDeliver() override {
+    ZtoryShotReview::renderCompleted(m_output);  // starts the upload, if any
+    g_doneInFlight--;
+  }
 
   TThread::Message *clone() const override {
     return new RenderDoneMessage(*this);
@@ -119,7 +125,7 @@ void RenderProgressMessage::onDeliver() {
     closeBtn->setStyleSheet(
         "QToolButton{color:#aaa;border:none;font-size:14px;}"
         "QToolButton:hover{color:#fff;}");
-    QObject::connect(closeBtn, &QToolButton::clicked, box, &QWidget::close);
+    QObject::connect(closeBtn, &QToolButton::clicked, box, &QWidget::hide);
     top->addWidget(g_progressTitle);
     top->addStretch(1);
     top->addWidget(closeBtn);
@@ -134,7 +140,9 @@ void RenderProgressMessage::onDeliver() {
     g_progressBox = box;
   }
   // A box the user closed comes back only with the next render.
-  if (!g_progressBox->isVisible() && m_phase != Frames) return;
+  // Hidden with ×: back only when the next render starts.
+  if (!g_progressBox->isVisible() && !(m_phase == Frames && m_done == 0))
+    return;
   g_progressTitle->setText(QObject::tr("Render queue — %1").arg(m_name));
   g_progressTitle->setStyleSheet("font-weight:bold;");
   switch (m_phase) {
@@ -215,7 +223,13 @@ private:
 void announceRenderDone(TFarmTask *task) {
   if (task && task->m_parentId.isEmpty() && task->m_isComposerTask &&
       task->m_status == Completed && !task->m_outputPath.isEmpty())
+  {
+    // Counted until delivered: between the task turning Completed here and
+    // the upload starting on the main thread, the automatic quit must not
+    // see «nothing left» (review 2026-12-02, B1).
+    g_doneInFlight++;
     RenderDoneMessage(task->m_outputPath).send();
+  }
 }
 
 }  // namespace
@@ -489,7 +503,9 @@ commandline += " -id " + task->m_id;*/
     statusOK = (error == QProcess::UnknownError) &&
                (process->exitCode() == 0 ||
                 task->m_successfullSteps == task->m_stepCount);
-    if (!statusOK)
+    if (!statusOK && stoppedByUser)
+      failure = QString("stopped by the user");
+    else if (!statusOK)
       failure = process->exitStatus() == QProcess::CrashExit
                     ? QString("tcomposer crashed")
                     : QString("tcomposer exit code %1").arg(process->exitCode());
@@ -1556,6 +1572,21 @@ int queuedCount() { return BatchesController::instance()->queuedCount(); }
 int activeCount() { return BatchesController::instance()->activeCount(); }
 void startQueued() { BatchesController::instance()->startQueued(); }
 void clearListDirty() { BatchesController::instance()->setDirtyFlag(false); }
+int doneInFlight() { return g_doneInFlight.load(); }
+bool askKitsuForQueued() {
+  BatchesController *bc = BatchesController::instance();
+  for (int i = 0; i < bc->getTaskCount(); i++) {
+    TFarmTask *t = bc->getTask(i);
+    if (t && t->m_parentId.isEmpty() && t->m_status == Suspended &&
+        ZtoryShotReview::isMarkedForUpload(t->m_outputPath)) {
+      // Declined: the renders still run, their uploads are reported as not
+      // sent. Only the dialog's own Cancel would stop — it has none.
+      ZtoryShotReview::ensureConnected();
+      break;
+    }
+  }
+  return true;
+}
 
 // The report: one entry per queued render, keyed by its output file so the
 // Kitsu upload that follows can add its outcome. Kept in QSettings until it is
