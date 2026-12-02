@@ -6,6 +6,11 @@
 #include "tfiletype.h"
 #include "tstream.h"
 #include "tsystem.h"
+#include <QImage>
+#include <QDir>
+#include <QProcess>
+#include <QTemporaryFile>
+#include "thirdparty.h"
 #include "timagecache.h"
 #include "tpixelutils.h"
 #include "tropcm.h"
@@ -998,10 +1003,62 @@ TRaster32P IconGenerator::generateVectorFileIcon(const TFilePath &path,
 
 //-----------------------------------------------------------------------------
 
+// Ztoryc (Franco, 2026-12-02): the thumbnail of a MOVIE asks ffmpeg for that
+// one frame. Through the level reader, the first load extracts EVERY frame of
+// the movie to the ffmpeg cache (tiio_ffmpeg.cpp, getFramesFromMovie): a
+// browser opened on a folder holding an 800 MB .mov wrote over 2 GB and
+// froze the machine for minutes, just to draw an icon.
+static bool isMovieIconType(const std::string &type) {
+  return type == "mov" || type == "mp4" || type == "webm" || type == "avi" ||
+         type == "mkv";
+}
+
+static TRaster32P movieFrameIcon(const TFilePath &path,
+                                 const TDimension &iconSize,
+                                 const TFrameId &fid) {
+  QTemporaryFile tmp(QDir::temp().filePath("ztoryc_movie_icon_XXXXXX.png"));
+  if (!tmp.open()) return TRaster32P();
+  const QString out = tmp.fileName();
+  tmp.close();
+
+  QStringList args;
+  // A given frame: seek to it by number (fps unknown here, select is exact).
+  const int frame = (fid == TFrameId::NO_FRAME || fid.getNumber() < 1)
+                        ? 0
+                        : fid.getNumber() - 1;
+  args << "-v" << "error" << "-i" << path.getQString();
+  QString vf = QString("scale=%1:-2").arg(qMax(64, iconSize.lx * 2));
+  if (frame > 0) vf = QString("select=eq(n\\,%1),").arg(frame) + vf;
+  args << "-vf" << vf << "-frames:v" << "1" << "-y" << out;
+
+  QProcess ffmpeg;
+  ThirdParty::runFFmpeg(ffmpeg, args);
+  if (!ffmpeg.waitForFinished(30000)) {
+    ffmpeg.kill();
+    ffmpeg.waitForFinished(1000);
+    return TRaster32P();
+  }
+  QImage img(out);
+  if (img.isNull()) return TRaster32P();
+  img = img.convertToFormat(QImage::Format_ARGB32);
+  TRaster32P ras(img.width(), img.height());
+  ras->lock();
+  for (int y = 0; y < img.height(); y++)
+    memcpy(ras->pixels(img.height() - 1 - y), img.constScanLine(y),
+           img.width() * 4);
+  ras->unlock();
+  return ras;
+}
+
 TRaster32P IconGenerator::generateRasterFileIcon(const TFilePath &path,
                                                  const TDimension &iconSize,
                                                  const TFrameId &fid) {
   TImageP img;
+
+  if (isMovieIconType(path.getType())) {
+    if (TRaster32P ras = movieFrameIcon(path, iconSize, fid))
+      img = TRasterImageP(ras);
+  } else
 
   try {
     // Attempt image reading
