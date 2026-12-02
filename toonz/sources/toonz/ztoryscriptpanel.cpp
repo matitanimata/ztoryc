@@ -408,7 +408,11 @@ QString ZtoryScriptView::parseFdx(const QString &filePath) {
         } else if (currentType == "Dialogue") {
           result += "     " + currentText.trimmed() + "\n";
         } else if (currentType == "Parenthetical") {
-          result += "     (" + currentText.trimmed() + ")\n";
+          // Final Draft keeps the brackets in the text: «(sottovoce)». Adding
+          // them again gave «((sottovoce))» (Franco, 2026-12-02, Altopascio).
+          QString p = currentText.trimmed();
+          if (!(p.startsWith('(') && p.endsWith(')'))) p = "(" + p + ")";
+          result += "     " + p + "\n";
         } else if (currentType == "Transition") {
           result += "\n                              "
                     + currentText.trimmed().toUpper() + "\n";
