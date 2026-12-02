@@ -862,6 +862,12 @@ int BatchesController::activeCount() const {
 //------------------------------------------------------------------------------
 
 void BatchesController::startQueued() {
+  // As the Tasks panel's Start does (tasksviewer.cpp): tcomposer connects to
+  // this message server at startup, and when nobody listens the refused
+  // connection sometimes kills it before it loads the scene — a Qt socket
+  // notifier used after free (sh660, 2026-12-02: ~1 launch in 6 without the
+  // server, 0 in 14 with a listener on the port).
+  TMsgCore::instance()->openConnection();
   if (m_controller) {
     startAll();
     return;
