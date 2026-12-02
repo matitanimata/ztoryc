@@ -59,6 +59,16 @@ degli status).
 - [ ] **GPU Hang dopo l'aggiornamento di MobileDevice** (28/11 21:16): contarli con
   `/usr/bin/log show --last 1d --predicate 'eventMessage CONTAINS "Caused GPU Hang"'`; se finiti, Sidecar
   era la pista.
+- [ ] **Secondo ⌘Q durante «Render, Then Quit»**: ora Ztoryc non si chiude finche' render e invii non
+  sono finiti (`ce51b5681`). Va bene o deve chiedere di nuovo? (punto della review)
+- [ ] **Anteprima dei filmati nel Browser** (`17adbe816`): aprire una cartella con un .mov e vedere
+  l'icona comparire subito, senza ffmpeg che lavora per minuti.
+- [ ] **Coda dei render, la parte nuova del 2/12** (`ad0bc8f30`, `03dbf9c27`, NON collaudati): al prossimo
+  avvio dopo una coda deve comparire «Render queue report» (esito di ogni render + Kitsu); un tcomposer
+  morto all'avvio viene rilanciato una volta; la coda lanciata da «Render, Then Quit» ora apre il server
+  dei messaggi (porta 10545), che era la causa del crash di sh660.
+- [ ] **Shear del controller Plastic con Flip H**: non corretto (solo sposta e ruota, `b0f54392b`). Chiedere
+  a Franco se lo usa.
 - [ ] **macOS 26.7.3** da installare a mano (NON la 27: Ztoryc non provato).
 - [ ] Collaudi gia' in lista piu' sotto, ancora aperti: chiavi Speed In/Out fra valori uguali
   (`0b6962162`), lucchetto lazyData all'apertura (27/11 notte), correzioni review del 27/11 (`5844ec8fd`),
@@ -257,6 +267,10 @@ degli status).
 - [ ] **Shot Board, dalla review del 30/11** (`~/ZtorYc/reviews/2026-11-30_reviewer.md`): scansione di
   extras a ogni cambio di xsheet quando non trova immagini (cache); loadExportedShot da spezzare; la causa
   vera e' nei dati (registrare il percorso delle immagini nel .ztoryc o nel tracker: decisione di formato).
+- [ ] **Dalla review del 2/12** (`~/ZtorYc/reviews/2026-12-02_reviewer.md`): coda — dialogo di salvataggio
+  al close finale se la scena torna sporca (di notte non si chiude), task con sotto-task senza report, kill()
+  da un altro thread; Kitsu — base di upload condivisa; icone filmati — alpha non premoltiplicato;
+  Plastic — Shear/Scale con flip; debito: loadExportedShot, box della coda fuori da batches.cpp.
 - [ ] **Ri-posare su una chiave esistente** con Auto Bezier acceso non ricalcola le maniglie dei
   vicini (l'auto bezier lavora solo quando nasce una chiave).
 

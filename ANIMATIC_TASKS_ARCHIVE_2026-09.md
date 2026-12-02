@@ -3629,3 +3629,20 @@ Collaudati da Franco su Cascina (le clip su una copia dello sh030).
   sh470). Il livello delle immagini dell'export tiene il nome dello shot al momento dell'export (sh470 →
   «sh430B..png»; anche sh400/420/440/460): ora, se il nome non c'e', vale la sequenza png in
   extras/<shot> con un'immagine per pannello (solo se unica).
+- [x] **Shot Board: un pannello = il disegno esposto al suo primo fotogramma** (`01d129a31`, 1/12,
+  COLLAUDATO su sh490: 5 pannelli, 2 disegni — i movimenti di camera riusano il disegno precedente).
+- [x] **Shot Board inquadrata con la camera dello shot** (`952e478aa`, 1/12, COLLAUDATO su sh490). I pannelli
+  con movimento di camera mostrano l'inquadratura di partenza.
+- [x] **Invio del render a Kitsu dall'indirizzo locale** (`80328cc0b`, 1/12, COLLAUDATO): prima solo «Upload
+  shot previews» lo usava; i render passavano dal tunnel e i file grossi prendevano il 524 di Cloudflare
+  (sh490, sh520). Indirizzo locale `http://localhost:8012` impostato nelle preferenze di Franco.
+- [x] **Coda dei render** (`1b6f15007`, 1/12, COLLAUDATA su sh530 e sulla notte del 2/12: 13 render, tutti
+  su Kitsu): «Save and Add to Render Queue», domanda alla chiusura con «Render, Then Quit», invio a Kitsu
+  a fine render, riquadro di avanzamento (`ad0bc8f30`, collaudato). Confronto tcomposer/app su sh470:
+  PSNR min 43 dB.
+- [x] **Controller Plastic specchiato con Flip H** (`b0f54392b`, 1/12, COLLAUDATO): sposta e ruota seguono
+  il mouse. Shear non toccato.
+- [x] **Crash di tcomposer all'avvio** (sh660, notte del 2/12): UAF di un socket notifier Qt sul collegamento
+  alla porta TMsg 10545 chiusa; ~1 lancio su 6 senza ascoltatore, 0 su 14 con. Corretto in `03dbf9c27`
+  (la coda apre il server come Start), rete di sicurezza in `ad0bc8f30` (un rilancio). NON ancora visto
+  su una coda vera.

@@ -683,6 +683,45 @@ not portable.
 **Commit:** `746ef3d61` (2026-11-19). Checked on the compile command (no `SuperLU_4.1` left) and by hand: Create Mesh and Plastic deformation on Apple Silicon.
 **Verified on stock:** no — read on `upstream/master`, which defaults to the bundled SuperLU on Apple and so does not hit it unless built for arm64 with the system library. The same lines are in groundzero (OpenToonz fork), where the Apple Silicon draft PR #176 carries the same fix.
 
+### A numbered still with an underscore ("BG_2.png") loads with no frames: red column
+
+**Symptom:** with the project's file-path rule on Standard, loading or importing a single PNG named `NAME_<number>.png` (`BG_0.png`, `BG_2.png`) gives a red cell: the level has no frames and the cell points at frame 1. Importing it copies nothing (`unable to read directory content`). Without the number (`BG.png`) it works.
+**Where:** `toonz/sources/common/timage_io/tlevel_io.cpp`, `TLevelReader::loadInfo()` (~line 119); `toonz/sources/common/tsystem/tsystem.cpp`, `doesExistFileOrLevel`, `copyFileOrLevel_throw`, `renameFileOrLevel_throw`, `removeFileOrLevel_throw`, `hideFileOrLevel_throw`, `moveFileOrLevelToRecycleBin`.
+**Root cause:** `TSystem::readDirectory` groups `BG_2.png` as `BG..png` (`son.withFrame()` writes the dot), and that grouped name is what the browser and the import hand over as the level. The file's own `getLevelName()` keeps the underscore, `BG_.png`. Every "is this file part of the level" test compares the two by name, so none matches: zero frames on load, nothing copied on import. With no frames, `TXsheet::exposeLevel` falls back to `TFrameId(1)`, which does not exist.
+**Fix:** a file also belongs to the level when it is numbered (`getDots() == ".."`) and its grouped name, `withFrame().getLevelNameW()`, equals the level's. One helper in `tsystem.cpp` for the six functions, the same test in `loadInfo`. The frame keeps its own separator and padding, so `BG..png` + frame 2 reads back as `BG_2.png` (checked with a probe on the real path code: `TEST_0.png`, `TEST_2.png`, `TEST_0001.png`).
+**Commit:** `04ea227d5` (2026-11-24). Tested on Ztoryc in a test project, and by Franco at Cascina (`VIRGO_EXT_0.png` reimported): Load and Import of `TEST_0.png` and `TEST_2.png` show the image, the cell is the file's own frame (`0000`), and it survives save and Revert Scene.
+**Verified on stock:** no — read on `upstream/master`: `getLevelNameW()` keeps the `_`, and the grouping and the comparisons are the same. Found at Cascina (`VIRGO_EXT_0.png`, and `VIRGO_INT_2.png` likely too).
+
+### Scene icons never show Plastic-deformed characters
+
+**Symptom:** the icon of a scene (sceneIcons/, made at save) shows sets and props but no Plastic character: without the deformation the mesh carries the drawing and nothing is drawn.
+**Where:** `toonz/sources/toonzlib/stagevisitor.cpp`, `RasterPainter::onImage` (`!m_vs.m_forSceneIcon`, «12/1/2018 … unknown error with opengl contexts»); `toonz/sources/toonzlib/toonzscene.cpp`, first `renderFrame`.
+**Root cause of the 2018 error:** the icon's `TOfflineGL` context has no display-lists space, so `TTexturesStorage` reads the viewer's textures (space 0) and makes «temporary» ones that are later unbound in whatever context is current — the viewer's. Re-enabling the deformation alone made characters vanish from the viewer after a save.
+**Fix:** `renderFrame` registers the icon's context as a space of its own (a non-owning proxy: `TGLDisplayListsManager::releaseContext` never deletes proxies — `if (!m_proxy) delete` is inverted, a second, separate bug) and releases it in that context before it goes; the deformation is allowed for icons made on the gui thread.
+**Commit:** `a50fe0c07` (2026-11-26). Tested by Franco on macOS (Cascina shots): icons show the characters, the viewer keeps them.
+**Verified on stock:** no — same code in Tahoma2D `upstream/master` and OpenToonz. Not tested on Windows/Linux.
+
+### Windows: a nested renderFrame leaves no OpenGL context current
+
+**Symptom:** latent. On Windows, `ToonzScene::renderFrame(ras, row, xsh, placedRect, aff)` creates its own `TOfflineGL`, and at the end calls `doneCurrent()`. When it is called from INSIDE another offline render (a Plastic character in a sub-scene: `texture_utils::getTextureData` → `renderFrame`), the caller's context is no longer current and the rest of its drawing goes nowhere.
+**Where:** `toonz/sources/toonzlib/toonzscene.cpp`, second `renderFrame` (Windows branch).
+**Fix:** remember `currentOfflineGL` before, make it current again after (`b9e680e9e`, 2026-11-26). On macOS/Linux the function already reuses the caller's context (Ztoryc fix of 2026-08-18 restores its framebuffer).
+**Verified on stock:** no, and **not tested on Windows** — read in the code. Found while trying to deform Plastic characters in scene icons (reverted: see the note in `stagevisitor.cpp`).
+
+### Crash at scene opening: two threads rebuild the same stage object's keyframe cache
+
+**Symptom:** SIGSEGV in `TStageObject::updateKeyframes` (inside `std::map<int, Keyframe>` insert), on the main thread (viewer paint) or on a `QThread` worker. Mostly right after a scene opens, when a modal dialog lets the viewer and the icons draw. Ztoryc saw it five times in two days (sh030 ×4, sh280).
+**Where:** `toonz/sources/toonzlib/tstageobject.cpp`, `TStageObject::lazyData() const` (`tcg::invalidable`, check-then-build, no lock). The second thread is `XsheetIconRenderer::run` (`toonzqt/icongenerator.cpp:911`): a sub-xsheet icon is rendered on a worker from the LIVE xsheet (`ToonzScene::renderFrame` → `Stage::visit` → `getSO` → `paramsTime` → `lazyData`), while the viewer does the same on the gui thread. The macOS report (27/11 22:48) shows both threads inside `updateKeyframes` at the same moment.
+**Fix:** a recursive mutex around the rebuild in `lazyData() const` and in the public `updateKeyframes()` (recursive: a rebuild asks for its parents'). It serializes the rebuild, which is the crash seen. It does NOT make the whole stage thread-safe: a worker still reading a map that the gui thread invalidates and rebuilds after a key edit is possible, only much rarer. The real fix is an icon renderer that does not read the live xsheet.
+**Commit:** pending (2026-11-27). **Verified on stock:** no — same code in Tahoma2D and OpenToonz. Not reproduced at will.
+
+### A movie's thumbnail extracts the whole movie to disk
+
+**Symptom:** opening a file browser on a folder that holds a movie (.mov/.mp4/.webm/.avi) starts ffmpeg extracting **every** frame of it to the ffmpeg cache, just to draw the icon. An 800 MB .mov wrote over 2 GB in five minutes and made the machine crawl; the user had not touched the file (2026-12-02).
+**Where:** `toonz/sources/toonzqt/icongenerator.cpp`, `IconGenerator::generateRasterFileIcon` → `TLevelReader*::load` (`image/ffmpeg/tiio_ffmpeg.cpp`, `tiio_mp4.cpp`, `tiio_ff_mov.cpp`, `tiio_webm.cpp`): the first `load()` calls `Ffmpeg::getFramesFromMovie()`, which dumps all frames.
+**Fix:** for movie types the icon asks ffmpeg for that one frame (`-frames:v 1`, `select=eq(n,N)` for a given frame, scaled to icon size) into a temporary PNG, through `ThirdParty::runFFmpeg` (`17adbe816`, 2026-12-02).
+**Verified on stock:** no — read in the code; the extraction path is the same in Tahoma2D. Not yet tested in the app.
+
 ---
 
 ### 2.2 — Features that can go upstream as they are
