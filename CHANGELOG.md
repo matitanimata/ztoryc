@@ -1,3 +1,31 @@
+## [2026-12-02 → 2026-12-03] — Copione da .doc, secondo ⌘Q della coda, Altopascio, MCP
+
+### Added
+- **Import del copione** (`0198846c7`, collaudato su Altopascio: 12 scene): intestazioni «SC.1», nomi dei
+  personaggi senza riga vuota prima della battuta, frontespizio, «FINE», e i `.doc` su macOS attraverso
+  `textutil`.
+- **Progetto dell'MCP di Ztoryc** in `~/ZtorYc/DESIGN_ztoryc_mcp.md` (P2, 1.x dopo Natale): strumenti solo
+  di Ztoryc (shot, pannelli, copione, Export Layout, coda render, Kitsu), impostazione presa da GroundZero
+  (spento all'avvio, sola lettura predefinita, un ⌘Z per passo), tappe M0-M4, quattro decisioni di Franco.
+
+### Fixed
+- **Secondo ⌘Q durante «Render, Then Quit»** (`dab2fcf01`, decisione di Franco del 2/12): chiede di nuovo
+  («Stop Them and Quit» / «Keep Waiting», predefinito aspettare). Da provare.
+- **Parentetiche FDX** gia' tra parentesi non vengono piu' racchiuse una seconda volta (`1d118b13f`).
+
+### Notes
+- **GroundZero 1.8.1** installato in `/Applications` (DMG verificato con sha256); il suo MCP passa il
+  `doctor` (385 strumenti); registrato in Claude Code solo `groundzero-live`, che non fa niente finche'
+  Franco non preme Connect in *Inspect only*. Il loro MCP NON si porta: ~930k righe in due PR, tocca il core.
+- **Altopascio** (fuori dal repo): copione convertito in `.fdx`; MODELPACK lavorato — scenografie con
+  cielo e livelli `_ol`/`_ul`, due panoramiche, VFX fiamma (9) e boom (11) in un PSD a livelli, props, e
+  sette personaggi con bocche come progetti Puppetoonz `.ptz` + PSD a gruppi + `.zmouth`. Restano ritocchi
+  elencati a Franco (casaScimmia_int, titoli, panoramiche, rana pezzo 21, fonemi da controllare).
+- Il doppiaggio di Altopascio era un WeTransfer di Mirko scaduto: Franco lo richiede.
+
+### Review
+- `ztoryc-reviewer`: nessun bloccante, 6 minori rimandati (upload Kitsu troncato da «Stop Them and Quit», clearListDirty, file temporaneo di textutil a nome fisso, euristiche del .txt). `license-guard`: ATTENZIONE solo perche' SCANOSS era irraggiungibile (504); scansione affidata al pre-push. Report in `~/ZtorYc/reviews/2026-12-03_*`.
+
 ## [2026-11-30 → 2026-12-02] — Coda dei render, Shot Board con la camera, Plastic specchiato, Kitsu locale
 
 ### Added

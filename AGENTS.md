@@ -52,6 +52,7 @@ designed to work natively inside an animation application.
 ├── DESIGN.md                    ← specifica funzionale (marzo)
 ├── DESIGN_production_tracker.md ← tracker, fasi A-E
 ├── DESIGN_export_to_ai.md       ← pipeline export-to-AI (tre macchine, sette passi)
+├── DESIGN_ztoryc_mcp.md         ← proposta MCP di Ztoryc (1.x): strumenti, tappe, decisioni aperte
 ├── UPSTREAM_PR_CANDIDATES.md    ← symlink → Drive: correzioni da proporre a Tahoma/OT
 ├── OPENTOONZ_PORT_CANDIDATES.md ← symlink → Drive: cosa portare da OpenToonz
 ├── ARCHIVIO/                    ← documenti superati (riordino del 2026-09-24):

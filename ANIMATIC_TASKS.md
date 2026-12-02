@@ -69,6 +69,13 @@ degli status).
   dei messaggi (porta 10545), che era la causa del crash di sh660.
 - [ ] **Shear del controller Plastic con Flip H**: non corretto (solo sposta e ruota, `b0f54392b`). Chiedere
   a Franco se lo usa.
+- [ ] **MCP di GroundZero in sola lettura** (installato il 2/12, `/Applications/GroundZero.app` 1.8.1,
+  registrato in Claude Code come `groundzero-live`): Windows → Live Automation → *Inspect only* →
+  Connect, poi una sessione NUOVA di Claude Code. Serve a capire come ci si trova prima di decidere
+  il nostro (`DESIGN_ztoryc_mcp.md`, quattro decisioni aperte in § 8).
+- [ ] **Altopascio, personaggi in Puppetoonz** (fuori dal repo): i sette `.ptz` in
+  `MODELPACK/CH/lavorati/` (rana, orso, scimmia, gorilla, gufo, elefante, comparse_2) — fonemi dati
+  a occhio, gruppi «da sistemare», rana pezzo 21 (bocca attaccata al corpo). Franco li sta guardando.
 - [ ] **macOS 26.7.3** da installare a mano (NON la 27: Ztoryc non provato).
 - [ ] Collaudi gia' in lista piu' sotto, ancora aperti: chiavi Speed In/Out fra valori uguali
   (`0b6962162`), lucchetto lazyData all'apertura (27/11 notte), correzioni review del 27/11 (`5844ec8fd`),
@@ -82,6 +89,9 @@ degli status).
 > ricapita da solo lavorando.
 
 
+- **Convertitore .doc/.docx → .fdx dentro Ztoryc — NON SERVE (Franco, 2/12).** Il pannello dello script
+  apre gia' .txt/.docx/.odt (e ora .doc sul Mac) con le regole da sceneggiatura; le regole sono state
+  rifinite invece (vedi voce da collaudare).
 - **Lip sync scritto su un livello bocche spento — SI LASCIA COSI' (Franco, 28/11).** sh370 aveva due
   livelli bocche uguali e il lip sync e' finito su quello nascosto; proposto di segnare i livelli spenti
   nella lista dell'Assign Mouth Drawings: «lascia così».
@@ -1157,6 +1167,10 @@ Milestone:
 ## 🦴 ZtoRig / personaggio
 
 - **NEW, IDEA (Franco, 2026-11-19) — un MCP dentro Ztoryc, perche' Claude possa usare rig e layout.** Non iniziato.
+  **2026-12-02: progetto scritto** in `~/ZtorYc/DESIGN_ztoryc_mcp.md` (P2 nella ROADMAP, Pipeline AI, 1.x
+  dopo Natale): impostazione presa da GroundZero 1.8.1, il loro codice NO (~930k righe, tocca il core);
+  prima tappa = lettura + export layout + coda render + Kitsu, banco di prova filorosso. Rig e layout
+  qui sotto restano le tappe successive.
   Prima si guarda come lo fa groundzero: un maintainer sta mettendo un MCP dentro OpenToonz, ed e' per questo che
   ha chiesto di aspettare con la build Apple Silicon (PR #176).
   - **Rig di un personaggio di Puppetoonz:** le parti hanno gia' un nome, quindi le articolazioni si ricavano da
