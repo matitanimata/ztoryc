@@ -1720,11 +1720,6 @@ void PanelWidget::mousePressEvent(QMouseEvent *e) {
       return;
     }
   }
-  if (e->button() == Qt::RightButton) {
-    emit shotMenuRequested(m_shotIndex, e->globalPos());
-    e->accept();
-    return;
-  }
   if (e->button() == Qt::LeftButton) {
     emit clicked(m_shotIndex, m_panelIndex, e->modifiers());
     // Avvia drag solo senza modifier
@@ -2783,8 +2778,6 @@ void StoryboardPanel::connectPanelWidget(PanelWidget *pw) {
     }
   });
   connect(pw, &PanelWidget::clicked, this, &StoryboardPanel::onPanelClicked);
-  connect(pw, &PanelWidget::shotMenuRequested, this,
-          &StoryboardPanel::onShotMenuRequested);
   connect(pw, &PanelWidget::panelNavRequested, this,
           &StoryboardPanel::onPanelNavRequested);
   connect(pw, &PanelWidget::dropReceived, this, &StoryboardPanel::onMoveShot);
@@ -6696,30 +6689,6 @@ void StoryboardPanel::onPanelClicked(int shotIdx, int panelIdx, Qt::KeyboardModi
     const int f = timelineFrameOfPanel(shotIdx, panelIdx);
     if (f >= 0) ZtoryAnimaticController::instance()->setCurrentFrame(f);
   }
-}
-
-// Right-click on a panel.  The menu acts on the selected shots when the clicked
-// one is among them, otherwise on the clicked shot only (as in the Animatic).
-void StoryboardPanel::onShotMenuRequested(int shotIdx, QPoint globalPos) {
-  if (shotIdx < 0 || shotIdx >= (int)m_shots.size()) return;
-  std::vector<int> cols;
-  if (m_selectedIndices.count(shotIdx)) {
-    for (int i : m_selectedIndices)
-      if (i >= 0 && i < (int)m_shots.size())
-        cols.push_back(m_shots[i].data->xsheetColumn);
-  } else
-    cols.push_back(m_shots[shotIdx].data->xsheetColumn);
-
-  QMenu menu(this);
-  QAction *fitAct = menu.addAction(tr("Fit Last Panel to Out Mark"));
-  if (menu.exec(globalPos) != fitAct) return;
-  // The work lives in the Animatic panel (undo, shared copies, dissolves).
-  for (QWidget *w : QApplication::allWidgets())
-    if (auto *ap = qobject_cast<ZtoryAnimaticPanel *>(w)) {
-      ap->fitLastPanelToOut(cols);
-      return;
-    }
-  qWarning("[ZTORY] Fit Last Panel: no Animatic panel found");
 }
 
 // ── «Follow» ──────────────────────────────────────────────────────────────────
