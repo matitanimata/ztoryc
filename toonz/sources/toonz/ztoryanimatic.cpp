@@ -56,6 +56,11 @@
 #include <QSplitter>
 #include <QMenu>
 #include <QInputDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QLabel>
 #include <QWindow>
 #include <QSettings>
@@ -2920,16 +2925,65 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
 // Type a shot's duration instead of dragging for it.  Goes through the very
 // same signal as a trim, so undo, resequence and the Board↔Animatic sync all
 // behave exactly as they do for a dragged edit.
-void ZtoryAnimaticTrack::promptShotDuration(int col, int currentDuration) {
+void ZtoryAnimaticTrack::promptShotDuration(int col, int currentDuration,
+                                            int startFrame) {
   const int fps = ztorySceneFps();
-  bool ok = false;
-  int newDuration = QInputDialog::getInt(
-      this, tr("Set Shot Duration"),
-      tr("Duration in frames — current: %1 at %2 fps")
-          .arg(ztoryFormatDuration(currentDuration, fps))
-          .arg(fps),
-      currentDuration, 1, 100000, 1, &ok);
-  if (!ok || newDuration == currentDuration) return;
+  // Two linked fields: the length, or the frame the shot ends ON (1-based and
+  // inclusive, as the frame counter and the native Repeat read it). Reading the
+  // destination off the cursor and typing it saves the subtraction.
+  QDialog dlg(this);
+  dlg.setWindowTitle(tr("Set Shot Duration"));
+  auto *form = new QFormLayout(&dlg);
+  form->addRow(new QLabel(tr("Current: %1 at %2 fps")
+                              .arg(ztoryFormatDuration(currentDuration, fps))
+                              .arg(fps)));
+  auto *durBox = new QSpinBox(&dlg);
+  durBox->setRange(1, 100000);
+  durBox->setValue(currentDuration);
+  auto *endBox = new QSpinBox(&dlg);
+  endBox->setRange(startFrame + 1, startFrame + 100000);
+  endBox->setValue(startFrame + currentDuration);
+  form->addRow(tr("Duration (frames):"), durBox);
+  form->addRow(tr("Ends on frame:"), endBox);
+  auto *readout = new QLabel(&dlg);
+  form->addRow(readout);
+  auto refresh = [&](int dur) {
+    // The end also as the player's timecode (frame 820 at 25 fps = 00:32:20),
+    // so either number read off the cursor can be checked against it.
+    const int end = startFrame + dur, ts = end / fps;
+    readout->setText(tr("Shot: frame %1 – %2 (ends at %3)   length %4")
+                         .arg(startFrame + 1)
+                         .arg(end)
+                         .arg(QString("%1:%2:%3")
+                                  .arg(ts / 60, 2, 10, QChar('0'))
+                                  .arg(ts % 60, 2, 10, QChar('0'))
+                                  .arg(end % fps, 2, 10, QChar('0')))
+                         .arg(ztoryFormatDuration(dur, fps)));
+  };
+  connect(durBox, QOverload<int>::of(&QSpinBox::valueChanged), &dlg,
+          [&](int dur) {
+            QSignalBlocker block(endBox);
+            endBox->setValue(startFrame + dur);
+            refresh(dur);
+          });
+  connect(endBox, QOverload<int>::of(&QSpinBox::valueChanged), &dlg,
+          [&](int end) {
+            QSignalBlocker block(durBox);
+            durBox->setValue(end - startFrame);
+            refresh(end - startFrame);
+          });
+  refresh(currentDuration);
+  auto *buttons =
+      new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  form->addRow(buttons);
+  // The end frame is the field that saves work: start there, already selected.
+  endBox->setFocus();
+  endBox->selectAll();
+  if (dlg.exec() != QDialog::Accepted) return;
+  const int newDuration = durBox->value();
+  if (newDuration == currentDuration) return;
   // f0 is always 0 for animatic shots, so f1 = duration - 1 (same convention
   // RippleTrim uses when it commits).
   emit shotDurationChanged(col, newDuration - 1);
@@ -2987,12 +3041,19 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
       if (mx >= x && mx < x + w) {
         QMenu menu(this);
         QAction *durationAct = menu.addAction(tr("Set Duration…"));
+        // The cut lands ON the playhead (the next shot starts on that frame),
+        // exactly where a magnet-snapped trim of the right edge puts it.
+        const int toPlayhead = m_currentFrame - b.startFrameInMain;
+        QAction *playheadAct = menu.addAction(tr("Ripple End to Playhead"));
+        playheadAct->setEnabled(toPlayhead >= 1 && toPlayhead != duration);
         menu.addSeparator();
         QAction *matchAct   = menu.addAction(tr("Match Subscene Duration"));
         QAction *mergeAct   = menu.addAction(tr("Merge with Next Shot"));
         QAction *chosen = menu.exec(e->globalPos());
         if (chosen == durationAct)
-          promptShotDuration(b.col, duration);
+          promptShotDuration(b.col, duration, b.startFrameInMain);
+        else if (chosen == playheadAct)
+          emit shotDurationChanged(b.col, toPlayhead - 1);  // f1 = duration - 1
         else if (chosen == matchAct)
           emit matchSubsceneDuration(b.col);
         else if (chosen == mergeAct)

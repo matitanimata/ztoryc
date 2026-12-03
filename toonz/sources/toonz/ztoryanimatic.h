@@ -345,8 +345,9 @@ private:
   QVector<int> m_snapFrames;
 
   void updateCursor();
-  // Right-click → "Set Duration…": type the timing instead of dragging it.
-  void promptShotDuration(int col, int currentDuration);
+  // Right-click → "Set Duration…": type the timing instead of dragging it —
+  // as a length, or as the frame the shot should end on.
+  void promptShotDuration(int col, int currentDuration, int startFrame);
 };
 
 // ---- ZtoryAudioTrack ----
