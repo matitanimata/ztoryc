@@ -139,6 +139,24 @@ bool Webcam::initWebcam(int index) {
     return false;
   }
 #endif
+  // Ztoryc: this tail had gone missing (already absent when the history was
+  // re-imported, e6889b39f),
+  // so on Windows the camera stayed at its default size — a small 4:3 image
+  // inside the 16:9 frame (Franco, 2026-12-04) — and the function returned
+  // no value. Put back as in stock Tahoma2D. macOS normally returns above,
+  // through AVCaptureSession.
+  // mjpg is used by many webcams
+  // opencv runs very slow on some webcams without it.
+  if (m_useMjpg) {
+    m_cvWebcam.set(cv::CAP_PROP_FOURCC,
+                   cv::VideoWriter::fourcc('m', 'j', 'p', 'g'));
+    m_cvWebcam.set(cv::CAP_PROP_FOURCC,
+                   cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+  }
+  m_cvWebcam.set(3, m_webcamWidth);
+  m_cvWebcam.set(4, m_webcamHeight);
+
+  return true;
 }
 
 //-----------------------------------------------------------------
