@@ -101,11 +101,20 @@ void Webcam::setWebcam(QCamera* camera) { m_webcam = camera; }
 
 bool Webcam::initWebcam(int index) {
 #ifdef WIN32
+  // Ztoryc: the two backends number the cameras differently, and only the
+  // Media Foundation one needs translating (as in stock Tahoma2D).
+  // translateIndex() now runs once at camera selection, for the macOS fix,
+  // and on Windows it turned the index into a Media Foundation one ALWAYS —
+  // then DirectShow (the default) opened that number in ITS list. A camera
+  // that exists only in DirectShow, like the Iriun virtual webcam, shifts the
+  // two lists: choosing the laptop camera opened Iriun, at the resolution
+  // Qt had read for the laptop camera (reported by Franco on 2026-12-03).
+  const int qtIndex = m_webcamQtIndex >= 0 ? m_webcamQtIndex : index;
   if (!m_useDirectShow) {
-    // m_webcamIndex already resolved by translateIndex() at camera selection
+    translateIndex(qtIndex);
     m_cvWebcam.open(m_webcamIndex);
   } else {
-    m_webcamIndex = index;
+    m_webcamIndex = qtIndex;
     m_cvWebcam.open(m_webcamIndex, cv::CAP_DSHOW);
   }
   if (m_cvWebcam.isOpened() == false) {
@@ -795,7 +804,8 @@ bool Webcam::translateIndex(int index) {
   // we are using OpenCV to actually get the images.
   // The camera index from OpenCV and from Qt don't always agree,
   // So this checks the name against the correct index.
-  m_webcamIndex = index;
+  m_webcamIndex   = index;
+  m_webcamQtIndex = index;
 
 #ifdef Q_OS_MAC
   // On macOS, use AVFoundation uniqueID (stable hardware identifier) to find

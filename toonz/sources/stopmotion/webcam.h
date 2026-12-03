@@ -120,6 +120,11 @@ private:
   QString m_webcamDeviceName;
   QString m_webcamDescription;
   int m_webcamIndex    = -1;
+  // Ztoryc: the index in Qt's list (QCameraInfo::availableCameras), kept apart
+  // from m_webcamIndex, which translateIndex() may turn into a Media Foundation
+  // index. On Windows Qt 5 enumerates through DirectShow, so THIS is the index
+  // that cv::CAP_DSHOW expects.
+  int m_webcamQtIndex  = -1;
   bool m_useDirectShow = true;
   int m_webcamWidth    = 0;
   int m_webcamHeight   = 0;
