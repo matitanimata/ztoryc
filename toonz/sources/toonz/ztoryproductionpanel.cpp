@@ -46,6 +46,31 @@
 #include <QCursor>
 #include <QInputDialog>
 #include <QLineEdit>
+
+#include <QKeyEvent>
+
+namespace {
+// Lets an item view take plain printable keys before the application
+// shortcuts do, so typing on a cell edits it. Keys with ⌘/Ctrl/⌥ still go to
+// the shortcuts.
+class TypingOverShortcuts final : public QObject {
+public:
+  explicit TypingOverShortcuts(QObject *parent) : QObject(parent) {}
+  bool eventFilter(QObject *obj, QEvent *e) override {
+    if (e->type() == QEvent::ShortcutOverride) {
+      auto *ke = static_cast<QKeyEvent *>(e);
+      const Qt::KeyboardModifiers mods =
+          ke->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
+      if (mods == Qt::NoModifier && !ke->text().isEmpty() &&
+          ke->text().at(0).isPrint()) {
+        e->accept();
+        return true;
+      }
+    }
+    return QObject::eventFilter(obj, e);
+  }
+};
+}  // namespace
 #include <QDialog>
 #include <QLabel>
 #include <QListWidget>
@@ -2566,6 +2591,11 @@ QWidget *ZtoryProductionPanel::buildAssetsTab() {
   lay->addLayout(btns);
 
   m_assetTable = new QTableWidget(w);
+  // Typing on a selected cell starts editing it (AnyKeyPressed), but Qt asks
+  // the shortcut map FIRST: a plain letter with a shortcut (I = Set Start
+  // Marker) was swallowed by the command instead of starting the name — and
+  // that command crashed (Franco, 2026-12-03). Claim plain printable keys.
+  m_assetTable->installEventFilter(new TypingOverShortcuts(m_assetTable));
   m_assetTable->setSelectionBehavior(QAbstractItemView::SelectItems);
   m_assetTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
   m_assetTable->setContextMenuPolicy(Qt::CustomContextMenu);
