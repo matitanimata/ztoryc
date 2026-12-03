@@ -523,6 +523,7 @@ void ChangeObjectParent::refresh() {
   assert(m_xsheetHandle);
   assert(m_objectHandle);
   XsheetViewer *viewer           = TApp::instance()->getCurrentXsheetViewer();
+  if (!viewer) return;  // cleared when that viewer is destroyed
   TXsheet *xsh                   = m_xsheetHandle->getXsheet();
   TStageObjectId currentObjectId = m_objectHandle->getObjectId();
   TStageObjectId parentId = xsh->getStageObject(currentObjectId)->getParent();
@@ -671,6 +672,7 @@ void ChangeObjectHandle::refresh() {
   assert(m_xsheetHandle);
   assert(m_objectHandle);
   XsheetViewer *viewer = TApp::instance()->getCurrentXsheetViewer();
+  if (!viewer) return;  // cleared when that viewer is destroyed
   TXsheet *xsh         = m_xsheetHandle->getXsheet();
   assert(xsh);
   TStageObjectId currentObjectId = m_objectHandle->getObjectId();

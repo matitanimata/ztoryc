@@ -381,6 +381,13 @@ void XsheetViewer::updateZtoryMainCover() {
 //-----------------------------------------------------------------------------
 
 XsheetViewer::~XsheetViewer() {
+  // TApp keeps a raw pointer to the last viewer the mouse entered
+  // (enterEvent). Left behind, a shortcut acting on the "current" viewer
+  // (I = Set Start Marker -> updateCurrentXsheetViewer) calls update() on a
+  // destroyed widget. Crash 2026-12-03, also in stock Tahoma2D.
+  TApp *app = TApp::instance();
+  if (app && app->getCurrentXsheetViewer() == this)
+    app->setCurrentXsheetViewer(nullptr);
   delete m_cellKeyframeSelection;
   delete m_dragTool;
 }
