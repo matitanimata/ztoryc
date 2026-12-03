@@ -46,6 +46,19 @@ bool syncAllCamerasFrom(ToonzScene *scene, TXsheet *srcXsh);
 // fx, camera, pegbars — preserving camera keyframes) and re-exposes the cells.
 void cloneChildToPosition(int srcCol, int dstCol);
 
+// Deep-clone a sub-scene (columns, fx, camera and pegbar keys) into a new child
+// level of the scene.  Exposes nothing: the caller puts it in a column.
+TXshChildLevel *cloneChildLevel(ToonzScene *scene, TXshChildLevel *childLevel);
+
+// The other main-xsheet columns exposing the same sub-scene as `col` — the
+// shot's Copies (shared instance).  Empty if the shot is the only user.
+std::vector<int> sharedCopiesOf(TXsheet *mainXsh, int col);
+
+// Stop shot `col` sharing its sub-scene with its Copies: clone the sub-scene
+// and point this column's cells at the clone (the Copies keep the original).
+// No undo of its own: the Board snapshot records the column's level.
+bool makeShotIndependent(TXsheet *mainXsh, int col);
+
 // Paste shared-clipboard entries (ZtoryClipEntry) into the xsheet starting at
 // insertCol.  Handles copy (shared sub-scene), clone (independent) and cut
 // (re-insert via kept-alive level, or a new empty sub-scene).

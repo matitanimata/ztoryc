@@ -49,6 +49,8 @@
 #include <QPushButton>
 #include <QToolButton>
 #include <QTimer>
+#include <QCheckBox>
+#include <algorithm>
 #include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QScrollArea>
@@ -64,6 +66,7 @@
 #include <QLabel>
 #include <QWindow>
 #include <QSettings>
+#include <QMessageBox>
 #include <QColorDialog>
 #include <cmath>
 #include <QFileDialog>
@@ -2941,7 +2944,9 @@ void ZtoryAnimaticTrack::promptShotDuration(int col, int currentDuration,
   durBox->setRange(1, 100000);
   durBox->setValue(currentDuration);
   auto *endBox = new QSpinBox(&dlg);
-  endBox->setRange(startFrame + 1, startFrame + 100000);
+  // From frame 1, not from the shot start: a range starting at the shot start
+  // silently turned a too-small number into "1 frame long" (Franco, 03/12).
+  endBox->setRange(1, startFrame + 100000);
   endBox->setValue(startFrame + currentDuration);
   form->addRow(tr("Duration (frames):"), durBox);
   form->addRow(tr("Ends on frame:"), endBox);
@@ -2968,6 +2973,13 @@ void ZtoryAnimaticTrack::promptShotDuration(int col, int currentDuration,
           });
   connect(endBox, QOverload<int>::of(&QSpinBox::valueChanged), &dlg,
           [&](int end) {
+            if (end <= startFrame) {  // before the shot: not a length
+              readout->setText(tr("Frame %1 is before the start of the shot "
+                                  "(frame %2)")
+                                   .arg(end)
+                                   .arg(startFrame + 1));
+              return;
+            }
             QSignalBlocker block(durBox);
             durBox->setValue(end - startFrame);
             refresh(end - startFrame);
@@ -2978,15 +2990,41 @@ void ZtoryAnimaticTrack::promptShotDuration(int col, int currentDuration,
   connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
   form->addRow(buttons);
-  // The end frame is the field that saves work: start there, already selected.
-  endBox->setFocus();
-  endBox->selectAll();
+  // The cursor starts on Duration, the field of the dialog as it always was:
+  // starting on the end field, a duration typed out of habit became an end
+  // frame (Franco, 03/12).
+  durBox->setFocus();
+  durBox->selectAll();
   if (dlg.exec() != QDialog::Accepted) return;
+  if (endBox->value() <= startFrame) {
+    QMessageBox::warning(this, tr("Set Shot Duration"),
+                         tr("Frame %1 is before the start of the shot "
+                            "(frame %2): nothing changed.")
+                             .arg(endBox->value())
+                             .arg(startFrame + 1));
+    return;
+  }
   const int newDuration = durBox->value();
   if (newDuration == currentDuration) return;
   // f0 is always 0 for animatic shots, so f1 = duration - 1 (same convention
   // RippleTrim uses when it commits).
   emit shotDurationChanged(col, newDuration - 1);
+}
+
+// Il menu di uno shot lo apre mousePressEvent. Il QContextMenuEvent che Qt
+// manda subito dopo, se nessuno lo accetta, risale a ZtoryAnimaticPanel e apre
+// anche Load Audio… / Add Audio Track: sopra un blocco lo si ferma qui.
+void ZtoryAnimaticTrack::contextMenuEvent(QContextMenuEvent *e) {
+  const int mx = e->pos().x() - kLabelW;
+  for (auto &b : m_blocks) {
+    const int x = (int)(b.startFrameInMain * m_ppf);
+    const int w = (int)((b.f1 - b.f0 + 1) * m_ppf);
+    if (mx >= x && mx < x + w) {
+      e->accept();
+      return;
+    }
+  }
+  e->ignore();
 }
 
 void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
@@ -3013,6 +3051,24 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
         setLocked(!m_locked);
     }
     return;
+  }
+  // Avviso (decisione di Franco, 2026-12-03): il tasto destro su uno shot con
+  // la traccia bloccata non faceva nulla, e l'evento scivolava al pannello che
+  // mostrava Load Audio… — sembrava che il menu degli shot fosse sparito. Un
+  // menu, non una finestra: non blocca e offre la via d'uscita.
+  if (m_locked && e->button() == Qt::RightButton) {
+    for (auto &b : m_blocks) {
+      const int x = (int)(b.startFrameInMain * m_ppf);
+      const int w = (int)((b.f1 - b.f0 + 1) * m_ppf);
+      if (mx < x || mx >= x + w) continue;
+      QMenu menu(this);
+      QAction *info = menu.addAction(tr("The shot track is locked"));
+      info->setEnabled(false);
+      QAction *unlockAct = menu.addAction(tr("Unlock Shot Track"));
+      if (menu.exec(e->globalPos()) == unlockAct) setLocked(false);
+      e->accept();
+      return;
+    }
   }
   if (m_locked) return; // track is locked — block all editing
 
@@ -3048,6 +3104,7 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
         playheadAct->setEnabled(toPlayhead >= 1 && toPlayhead != duration);
         menu.addSeparator();
         QAction *matchAct   = menu.addAction(tr("Match Subscene Duration"));
+        QAction *fitAct = menu.addAction(tr("Fit Last Panel to Out Mark"));
         QAction *mergeAct   = menu.addAction(tr("Merge with Next Shot"));
         QAction *chosen = menu.exec(e->globalPos());
         if (chosen == durationAct)
@@ -3056,6 +3113,8 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
           emit shotDurationChanged(b.col, toPlayhead - 1);  // f1 = duration - 1
         else if (chosen == matchAct)
           emit matchSubsceneDuration(b.col);
+        else if (chosen == fitAct)
+          emit fitLastPanelRequested(b.col);
         else if (chosen == mergeAct)
           emit mergeWithNextRequested(b.col);
         return;
@@ -6342,6 +6401,30 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
   tbLay->addWidget(m_snapBtn);
   tbLay->addSpacing(8);
 
+  // Fit last panel: trimming a shot also stretches/shortens the last panel of
+  // its sub-scene to the Out mark.  On by default, remembered between runs.
+  m_fitLastPanel =
+      QSettings().value("Ztoryc/Animatic/FitLastPanel", true).toBool();
+  m_fitPanelBtn = new QToolButton(toolbar);
+  m_fitPanelBtn->setIcon(createQIcon("ztoryc_fill_panel"));
+  m_fitPanelBtn->setIconSize(QSize(18, 18));
+  m_fitPanelBtn->setCheckable(true);
+  m_fitPanelBtn->setChecked(m_fitLastPanel);
+  m_fitPanelBtn->setFixedSize(28, 28);
+  m_fitPanelBtn->setToolTip(
+      tr("Fit Last Panel — trimming a shot also lengthens or shortens its "
+         "last panel to the Out mark (only still frames are removed)"));
+  m_fitPanelBtn->setStyleSheet(
+      "QToolButton{background:transparent;border:none;border-radius:4px;}"
+      "QToolButton:hover{background:#555;}"
+      "QToolButton:checked{background:#3a6a9a;}");
+  connect(m_fitPanelBtn, &QToolButton::toggled, this, [this](bool on) {
+    m_fitLastPanel = on;
+    QSettings().setValue("Ztoryc/Animatic/FitLastPanel", on);
+  });
+  tbLay->addWidget(m_fitPanelBtn);
+  tbLay->addSpacing(8);
+
   // «Follow»: Board panel <-> playhead. The switch lives in ZtoryModel, shared
   // with the Board's own button — which the Board hides when this timeline is
   // docked in the same room, so the room shows ONE (updateZtoryToolbarDedup).
@@ -6545,6 +6628,8 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
   connect(m_fitAllBtn, &QToolButton::clicked, this, &ZtoryAnimaticPanel::onFitAll);
   connect(m_track, &ZtoryAnimaticTrack::matchSubsceneDuration,
           this, &ZtoryAnimaticPanel::onMatchSubsceneDuration);
+  connect(m_track, &ZtoryAnimaticTrack::fitLastPanelRequested,
+          this, &ZtoryAnimaticPanel::onFitLastPanelToOut);
   connect(m_track, &ZtoryAnimaticTrack::razorRequested,
           this, &ZtoryAnimaticPanel::onRazorRequested);
   connect(m_track, &ZtoryAnimaticTrack::mergeWithNextRequested,
@@ -8334,6 +8419,13 @@ void ZtoryAnimaticPanel::onSegmentDroppedOutside(int srcCol, int origR0,
   });
 }
 
+// Fit Last Panel helpers, defined further down (next to onShotDurationChanged).
+namespace {
+TUndo *fitLastPanel(TXshChildLevel *cl, int netDuration);
+TXshChildLevel *mainColumnChildLevel(TXsheet *mainXsh, int col);
+TUndo *reanchorXDOutNotes(int col, TXsheet *sub, int netDuration);
+}  // namespace
+
 // ── onRollEdit ────────────────────────────────────────────────────────────────
 // Resize colA and colB symmetrically so the seam moves without changing total
 // animatic duration.  resequenceXsheet() re-packs the columns afterwards.
@@ -8348,6 +8440,16 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
   if (!scene) return;
   TXsheet *xsh = scene->getChildStack()->getTopXsheet();
   if (!xsh) return;
+
+  // Fit Last Panel: both shots of the roll change length at their END (the
+  // cells are added/removed at the tail of each column), so both last panels
+  // follow.  Shared copies are asked about BEFORE anything changes.
+  bool fitA = m_fitLastPanel, fitB = m_fitLastPanel;
+  if ((fitA && !resolveSharedShotForFit(xsh, colA, &fitA)) ||
+      (fitB && !resolveSharedShotForFit(xsh, colB, &fitB))) {
+    m_track->refreshFromScene();  // the dragged seam goes back
+    return;
+  }
 
   // Helper lambda: resize column to newDur frames
   auto resizeCol = [&](int col, int newDur) {
@@ -8395,6 +8497,19 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
   resizeCol(colA, newDurA);
   resizeCol(colB, newDurB);
 
+  std::vector<TUndo *> fitUndos;
+  auto fitShot = [&](int col, int netDur) {
+    TXshChildLevel *cl = mainColumnChildLevel(xsh, col);
+    if (!cl) return;
+    if (TUndo *u = fitLastPanel(cl, netDur)) fitUndos.push_back(u);
+    if (TUndo *u = reanchorXDOutNotes(col, cl->getXsheet(), netDur))
+      fitUndos.push_back(u);
+  };
+  if (fitA) fitShot(colA, newDurA);
+  // A and B copies of the same sub-scene: fit it once, for A.
+  if (fitB && mainColumnChildLevel(xsh, colB) != mainColumnChildLevel(xsh, colA))
+    fitShot(colB, newDurB);
+
   resequenceXsheet();
   ztorySetShotRange(colA, 0, newDurA - 1);
   ztorySetShotRange(colB, 0, newDurB - 1);
@@ -8429,6 +8544,8 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
   m_track->refreshFromScene();
 
   {
+    TUndoScopedBlock undoBlock;  // one ⌘Z for the roll and both panels
+    for (TUndo *u : fitUndos) TUndoManager::manager()->add(u);
     auto after = ztoryCaptureShotSnapshot();
     TUndoManager::manager()->add(
         new UndoBoardState(board, tr("Roll Edit"),
@@ -8671,24 +8788,20 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
           subB->setCell(r, c, firstCell);
       }
     } else {
-      int toRemove = -delta;
-      // Clamp to min available across all columns so the shift is uniform
-      int minAvail = toRemove;
-      for (int c = 0; c < subB->getColumnCount(); c++) {
-        TXshColumn *sc = subB->getColumn(c);
-        if (!sc || sc->isEmpty() || sc->getSoundColumn() || sc->getSoundTextColumn()) continue;
-        int sr0 = 0, sr1 = 0;
-        sc->getRange(sr0, sr1);
-        minAvail = qMin(minAvail, sr1 - sr0); // keep at least 1 cell
-      }
-      actualBDelta = -minAvail;
-      if (minAvail > 0) {
+      // The head holds were inserted at ROW 0 of every column (insertCells
+      // above), so they come away from row 0.  This used to remove from each
+      // column's FIRST cell: a column starting later in the shot (a drawing
+      // that appears in panel 3) lost its first real frames (2026-12-03).
+      // How many: the XD-in note says; A's XD-out half if the note is missing
+      // (the two are always written together).
+      const int headNow = xdNoteHalfCount(subB, kXDInName);
+      const int n       = qMin(-delta, headNow > 0 ? headNow : prevHalf);
+      actualBDelta      = -n;
+      if (n > 0) {
         for (int c = 0; c < subB->getColumnCount(); c++) {
           TXshColumn *sc = subB->getColumn(c);
           if (!sc || sc->isEmpty() || sc->getSoundColumn() || sc->getSoundTextColumn()) continue;
-          int sr0 = 0, sr1 = 0;
-          sc->getRange(sr0, sr1);
-          subB->removeCells(sr0, c, minAvail);
+          subB->removeCells(0, c, n);
         }
       }
     }
@@ -8777,6 +8890,310 @@ void ZtoryAnimaticPanel::undoRedoTransition(int colA, int colB, int frames) {
   m_suppressTransitionUndo = false;
 }
 
+// ── Fit Last Panel to Out ────────────────────────────────────────────────────
+// Franco, 2026-12-03: trimming a shot from the Animatic also stretches (or
+// shortens) the LAST panel of its sub-scene, so the drawing reaches the Out
+// mark instead of leaving empty frames after it.  Only the tail of the
+// sub-scene moves: the last drawing row is held for the extra frames, and what
+// comes after it (the XD-out dissolve frames, stop frames) slides with the
+// keyframes after it — camera and pegbars included.
+// Shortening removes ONLY frames that are a pure hold of the last drawing with
+// no keyframe on them and no move running through them: animation is never cut.
+namespace {
+
+bool isPanelContentColumn(TXshColumn *c) {
+  return c && c->getCellColumn() && !c->getSoundColumn() &&
+         !c->getSoundTextColumn();
+}
+
+// Last row holding a drawing (not a stop frame), -1 if the sub-scene is empty.
+// Same scan as onMatchSubsceneDuration.
+int subContentLastRow(TXsheet *sub) {
+  int last = -1;
+  for (int c = 0; c < sub->getColumnCount(); c++) {
+    TXshColumn *column = sub->getColumn(c);
+    if (!isPanelContentColumn(column)) continue;
+    int r0 = 0, r1 = -1;
+    column->getRange(r0, r1, /*ignoreLastStop=*/true);
+    for (int r = r1; r >= r0 && r > last; r--) {
+      TXshCell cell = sub->getCell(r, c);
+      if (!cell.isEmpty() && !cell.getFrameId().isStopFrame()) {
+        last = r;
+        break;
+      }
+    }
+  }
+  return last;
+}
+
+// clearCells/setCell refuse a locked column: a locked background would stay
+// short while the rest of the panel grows.  Unlock for the edit only.
+struct PanelFitUnlock {
+  std::vector<TXshColumn *> m_relock;
+  PanelFitUnlock(TXsheet *sub, const std::vector<int> &cols) {
+    for (int c : cols) {
+      TXshColumn *column = sub->getColumn(c);
+      if (column && column->isLocked(false)) {
+        column->lock(false);
+        m_relock.push_back(column);
+      }
+    }
+  }
+  ~PanelFitUnlock() {
+    for (TXshColumn *column : m_relock) column->lock(true);
+  }
+};
+
+struct PanelFitCells {
+  int fromRow = 0, rowCount = 0;
+  std::vector<std::pair<int, std::vector<TXshCell>>> cols;
+};
+
+PanelFitCells capturePanelFitCells(TXsheet *sub, const std::vector<int> &cols,
+                                   int fromRow, int rowCount) {
+  PanelFitCells s;
+  s.fromRow  = fromRow;
+  s.rowCount = rowCount;
+  for (int c : cols) {
+    std::vector<TXshCell> cells(rowCount);
+    for (int i = 0; i < rowCount; i++) cells[i] = sub->getCell(fromRow + i, c);
+    s.cols.push_back({c, std::move(cells)});
+  }
+  return s;
+}
+
+void restorePanelFitCells(TXsheet *sub, const PanelFitCells &s) {
+  std::vector<int> cols;
+  for (auto &pc : s.cols) cols.push_back(pc.first);
+  PanelFitUnlock unlock(sub, cols);
+  for (auto &pc : s.cols) {
+    sub->clearCells(s.fromRow, pc.first, s.rowCount);
+    for (int i = 0; i < s.rowCount; i++)
+      if (!pc.second[i].isEmpty())
+        sub->setCell(s.fromRow + i, pc.first, pc.second[i]);
+  }
+  sub->updateFrameCount();
+}
+
+struct PanelFitKeys {
+  TStageObjectId id;
+  std::set<int> frames;  // where the keys were BEFORE the move
+};
+
+void movePanelFitKeys(TXsheet *sub, const std::vector<PanelFitKeys> &keys,
+                      int delta, bool forward) {
+  for (const PanelFitKeys &k : keys) {
+    TStageObject *obj = sub->getStageObject(k.id);
+    if (!obj) continue;
+    std::set<int> frames;
+    if (forward)
+      frames = k.frames;
+    else
+      for (int f : k.frames) frames.insert(f + delta);
+    obj->moveKeyframes(frames, forward ? delta : -delta);
+  }
+}
+
+class UndoFitLastPanel final : public TUndo {
+  TXshLevelP m_level;  // keeps the sub-scene alive as long as the undo
+  PanelFitCells m_before, m_after;
+  std::vector<PanelFitKeys> m_keys;
+  int m_delta;
+
+  TXsheet *sub() const {
+    TXshChildLevel *cl = m_level ? m_level->getChildLevel() : nullptr;
+    return cl ? cl->getXsheet() : nullptr;
+  }
+
+public:
+  UndoFitLastPanel(TXshChildLevel *cl, PanelFitCells before,
+                   PanelFitCells after, std::vector<PanelFitKeys> keys,
+                   int delta)
+      : m_level(cl)
+      , m_before(std::move(before))
+      , m_after(std::move(after))
+      , m_keys(std::move(keys))
+      , m_delta(delta) {}
+  void undo() const override {
+    if (TXsheet *s = sub()) {
+      restorePanelFitCells(s, m_before);
+      movePanelFitKeys(s, m_keys, m_delta, false);
+    }
+    TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  }
+  void redo() const override {
+    if (TXsheet *s = sub()) {
+      restorePanelFitCells(s, m_after);
+      movePanelFitKeys(s, m_keys, m_delta, true);
+    }
+    TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  }
+  int getSize() const override {
+    return sizeof(*this) + (m_before.rowCount + m_after.rowCount) *
+                               (int)m_before.cols.size() * sizeof(TXshCell);
+  }
+  QString getHistoryString() override {
+    return QObject::tr("Fit Last Panel to Out Mark");
+  }
+};
+
+// Makes the sub-scene's content end on its Out mark for a shot of netDuration
+// frames.  Returns the undo of what it did, nullptr if nothing changed.
+TUndo *fitLastPanel(TXshChildLevel *cl, int netDuration) {
+  TXsheet *sub = cl ? cl->getXsheet() : nullptr;
+  if (!sub || netDuration <= 0) return nullptr;
+  const int head    = ZtoryShotOps::xdInHeadOffset(sub);
+  const int tail    = ZtoryShotOps::xdOutTailCount(sub);
+  const int lastRow = subContentLastRow(sub);
+  if (lastRow < 0) return nullptr;
+  // First row after the last panel: the XD-out frames are content too, but
+  // they belong to the dissolve and must stay at the very end.
+  const int insertRow = lastRow + 1 - tail;
+  if (insertRow <= head) return nullptr;
+  int delta = (head + netDuration + tail - 1) - lastRow;
+  if (delta == 0) return nullptr;
+
+  std::vector<int> cols;
+  for (int c = 0; c < sub->getColumnCount(); c++)
+    if (isPanelContentColumn(sub->getColumn(c))) cols.push_back(c);
+  if (cols.empty()) return nullptr;
+
+  TStageObjectTree *tree = sub->getStageObjectTree();
+  if (delta < 0) {
+    // How many trailing rows are a pure hold of the last row?
+    const int ref = insertRow - 1;
+    auto sameAsRef = [&](int r) {
+      for (int c : cols)
+        if (!(sub->getCell(r, c) == sub->getCell(ref, c))) return false;
+      return true;
+    };
+    int s = ref;  // first row of the hold
+    while (s - 1 >= head && sameAsRef(s - 1)) s--;
+    // A keyframe inside the hold ends what may be removed; a move running
+    // from before the hold to after it means the hold is not still at all.
+    for (int i = 0; i < tree->getStageObjectCount(); i++) {
+      TStageObject::KeyframeMap km;
+      tree->getStageObject(i)->getKeyframes(km);
+      bool before = false, after = false;
+      for (auto &kv : km) {
+        if (kv.first < insertRow) {
+          before = true;
+          if (kv.first > s) s = kv.first;
+        } else
+          after = true;
+      }
+      if (before && after) s = ref;
+    }
+    delta = -std::min(-delta, ref - s);
+    if (delta == 0) return nullptr;
+  }
+
+  // Rows [insertRow, end) slide by delta; the gap (delta > 0) holds the last
+  // drawing of each column.
+  const int end  = std::max(sub->getFrameCount(), lastRow + 1);
+  const int from = std::min(insertRow, insertRow + delta);
+  const int span = end + std::max(delta, 0) - from;
+  PanelFitCells before = capturePanelFitCells(sub, cols, from, span);
+  {
+    PanelFitUnlock unlock(sub, cols);
+    for (int c : cols) {
+      std::vector<TXshCell> moved;
+      for (int r = insertRow; r < end; r++) moved.push_back(sub->getCell(r, c));
+      const TXshCell hold = sub->getCell(insertRow - 1, c);
+      sub->clearCells(from, c, span);
+      for (int i = 0; i < (int)moved.size(); i++)
+        if (!moved[i].isEmpty()) sub->setCell(insertRow + delta + i, c, moved[i]);
+      if (delta > 0 && !hold.isEmpty() && !hold.getFrameId().isStopFrame())
+        for (int r = insertRow; r < insertRow + delta; r++)
+          sub->setCell(r, c, hold);
+    }
+  }
+
+  // Keyframes after the panel move with it (camera, pegbars, columns).  Not
+  // TXsheet::insertCells/removeCells: with "Keyframes follow exposure" on they
+  // would move the column keys a second time.
+  std::vector<PanelFitKeys> keys;
+  for (int i = 0; i < tree->getStageObjectCount(); i++) {
+    TStageObject *obj = tree->getStageObject(i);
+    TStageObject::KeyframeMap km;
+    obj->getKeyframes(km);
+    PanelFitKeys k;
+    k.id = obj->getId();
+    for (auto &kv : km)
+      if (kv.first >= insertRow) k.frames.insert(kv.first);
+    if (k.frames.empty()) continue;
+    std::set<int> frames = k.frames;
+    if (obj->moveKeyframes(frames, delta)) keys.push_back(std::move(k));
+  }
+  sub->updateFrameCount();
+  PanelFitCells after = capturePanelFitCells(sub, cols, from, span);
+  return new UndoFitLastPanel(cl, std::move(before), std::move(after),
+                              std::move(keys), delta);
+}
+
+TXshChildLevel *mainColumnChildLevel(TXsheet *mainXsh, int col) {
+  TXshColumn *column = mainXsh ? mainXsh->getColumn(col) : nullptr;
+  if (!column || column->isEmpty()) return nullptr;
+  int r0 = 0, r1 = -1;
+  column->getRange(r0, r1);
+  for (int r = r0; r <= r1; r++) {
+    TXshCell cell = mainXsh->getCell(r, col);
+    if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
+      return cell.m_level->getChildLevel();
+  }
+  return nullptr;
+}
+
+// The XD-out notes mark the last tail rows of the editing range, which a fit
+// has just moved.  Same re-anchor as onShotDurationChanged; nullptr if none.
+TUndo *reanchorXDOutNotes(int col, TXsheet *sub, int netDuration) {
+  const int tail = sub ? ZtoryShotOps::xdOutTailCount(sub) : 0;
+  if (tail <= 0) return nullptr;
+  const int out = ZtoryShotOps::xdInHeadOffset(sub) + netDuration + tail - 1;
+  const int oldStart = xdNoteStartRow(sub, kXDOutName);
+  const int newStart = out - tail + 1;
+  if (oldStart == newStart) return nullptr;
+  removeXDNoteCol(sub, kXDOutName);
+  addXDNoteCol(sub, newStart, tail, kXDOutName);
+  return new UndoXDOutNotes(col, oldStart, tail, newStart, tail);
+}
+
+}  // namespace
+
+// The shot shares its sub-scene with other columns (Copy = shared instance):
+// changing the panel would change them too.  Asks; false = cancelled.
+// On return *fit says whether to touch the panel at all.
+bool ZtoryAnimaticPanel::resolveSharedShotForFit(TXsheet *mainXsh, int col,
+                                                 bool *fit) {
+  *fit = true;
+  const std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  if (copies.empty()) return true;
+  QMessageBox box(this);
+  box.setIcon(QMessageBox::Warning);
+  box.setWindowTitle(tr("Shared Sub-Scene"));
+  box.setText(tr("This shot shares its sub-scene with %n other shot(s).", "",
+                 (int)copies.size()));
+  box.setInformativeText(
+      tr("Fitting the last panel to the new length changes the sub-scene, "
+         "and with it every copy.\n\nClone the sub-scene first to make this "
+         "shot independent, or change only the shot length."));
+  QPushButton *cloneBtn = box.addButton(tr("Clone and Fit"),
+                                        QMessageBox::AcceptRole);
+  QPushButton *onlyBtn  = box.addButton(tr("Shot Length Only"),
+                                        QMessageBox::DestructiveRole);
+  QPushButton *cancelBtn = box.addButton(QMessageBox::Cancel);
+  box.setDefaultButton(cloneBtn);
+  box.exec();
+  if (box.clickedButton() == cloneBtn)
+    return ZtoryShotOps::makeShotIndependent(mainXsh, col);
+  if (box.clickedButton() == onlyBtn) {
+    *fit = false;
+    return true;
+  }
+  (void)cancelBtn;
+  return false;
+}
+
 void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
   // Belt-and-suspenders: if newF1 somehow arrives < 0 the duration becomes
@@ -8800,6 +9217,15 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
 
   TXshColumn *column = mainXsh->getColumn(col);
   if (!column || column->isEmpty()) return;
+
+  // Fit the last panel too (toolbar switch, on by default).  The question about
+  // shared copies comes BEFORE anything is touched: Cancel must leave the
+  // scene exactly as it was (the teardown below already changes it).
+  bool fitPanel = m_fitLastPanel && !m_suppressPanelFit;
+  if (fitPanel && !resolveSharedShotForFit(mainXsh, col, &fitPanel)) {
+    m_track->refreshFromScene();  // the dragged block goes back
+    return;
+  }
 
   // newF1 comes from the track blocks, which are built on shotTrueSpan() —
   // i.e. NET durations, dissolve overlap excluded.  Strip any exposed overlap
@@ -8846,6 +9272,11 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   } else if (newDuration < currentDuration) {
     mainXsh->removeCells(r0 + newDuration, col, currentDuration - newDuration);
   }
+
+  // The sub-scene follows the new length: the last panel ends on the Out mark.
+  TUndo *fitUndo = nullptr;
+  if (fitPanel)
+    fitUndo = fitLastPanel(typeCell.m_level->getChildLevel(), newDuration);
 
   // Audio shift for subsequent shots is handled entirely by resequenceXsheet()
   // (audio-linked variant records deltas before/after and applies them).
@@ -8910,6 +9341,7 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   // duration, the XD-out step puts the dissolve notes back where they were.
   // Without the block a single Ctrl+Z would undo only half of it.
   TUndoScopedBlock undoBlock;
+  if (fitUndo) TUndoManager::manager()->add(fitUndo);
   if (xdOldStart != xdNewStart)
     TUndoManager::manager()->add(new UndoXDOutNotes(
         col, xdOldStart, xdOutTail, xdNewStart, xdOutTail));
@@ -9035,6 +9467,88 @@ void ZtoryAnimaticPanel::resequenceXsheet() {
     int shotCol;
     int offset;
   };
+  // Shot di ancoraggio di un inizio visibile: l'ultimo il cui inizio (VECCHIO)
+  // e' <= di quel frame (decisione di Franco, vedi sopra).
+  auto anchorShotFor = [&oldPositions](int frame) -> const ShotPos * {
+    const ShotPos *best = &oldPositions.front();
+    for (const ShotPos &op : oldPositions)
+      if (op.r0 <= frame && op.r0 >= best->r0) best = &op;
+    return best;
+  };
+
+  // 3. Ricompatta le colonne video. ZtoryModel::resequenceXsheet NON tocca le
+  //    colonne audio (ztorymodel.cpp, `if (!cl) continue;`): dopo questa
+  //    chiamata l'audio sta ancora nelle coordinate VECCHIE, e le ancore si
+  //    possono prendere qui, dopo aver saputo di quanto si e' mosso ogni shot.
+  ZtoryModel::instance()->resequenceXsheet();
+
+  std::map<int, int> newStart;
+  for (const ShotPos &op : oldPositions) {
+    int nts = 0, ntd = 0;
+    if (ZtoryShotOps::shotTrueSpan(xsh, op.col, nts, ntd) && ntd > 0) {
+      newStart[op.col] = nts;
+    } else if (TXshColumn *column = xsh->getColumn(op.col)) {
+      int nr0 = 0, nr1 = 0;
+      column->getRange(nr0, nr1);
+      newStart[op.col] = nr0;
+    }
+  }
+  auto shotDelta = [&newStart](const ShotPos &op, int &delta) {
+    auto it = newStart.find(op.col);
+    if (it == newStart.end()) return false;
+    delta = it->second - op.r0;
+    return true;
+  };
+
+  // 3b. TAGLIO SUL CONFINE (decisione di Franco, 2026-12-03).
+  //     Un segmento segue lo shot in cui COMINCIA. Se attraversa l'inizio di
+  //     uno shot che si sposta di una quantita' diversa, la parte dopo il
+  //     confine restava agganciata allo shot di prima: due tracce tagliate in
+  //     punti diversi attorno allo stesso confine finivano sfasate fra loro
+  //     (Altopascio, DOPPIAGGIO contro BRUSIO, 16 frame). Ora il segmento si
+  //     taglia sul confine e ogni parte segue il suo shot.
+  //     L'undo lo ridà intero: lo snapshot del Board copia i livelli per valore.
+  //
+  //     Le tracce bloccate restano ferme e intere; se avrebbero dovuto
+  //     seguire uno shot, a fine operazione si avvisa (lockedLeftBehind).
+  int lockedLeftBehind = 0;
+  if (!oldPositions.empty()) {
+    std::vector<const ShotPos *> byStart;
+    for (const ShotPos &op : oldPositions) byStart.push_back(&op);
+    std::sort(byStart.begin(), byStart.end(),
+              [](const ShotPos *a, const ShotPos *b) { return a->r0 < b->r0; });
+    for (auto *at : m_audioTracks) {
+      TXshColumn *ac      = xsh->getColumn(at->columnIndex());
+      TXshSoundColumn *sc = ac ? ac->getSoundColumn() : nullptr;
+      if (!sc) continue;
+      if (sc->isLocked()) {
+        for (int i = 0; i < sc->getColumnLevelCount(); i++) {
+          ColumnLevel *l = sc->getColumnLevel(i);
+          if (!l) continue;
+          int d = 0;
+          if (shotDelta(*anchorShotFor(l->getVisibleStartFrame()), d) && d != 0)
+            ++lockedLeftBehind;
+        }
+        continue;
+      }
+      for (const ShotPos *boundary : byStart) {
+        const int S     = boundary->r0;
+        ColumnLevel *l  = nullptr;  // getColumnLevelByFrame e' protetto
+        for (int i = 0; i < sc->getColumnLevelCount() && !l; i++) {
+          ColumnLevel *c = sc->getColumnLevel(i);
+          if (c && c->getVisibleStartFrame() < S && S <= c->getVisibleEndFrame())
+            l = c;
+        }
+        if (!l) continue;
+        int dLeft = 0, dRight = 0;
+        if (!shotDelta(*anchorShotFor(l->getVisibleStartFrame()), dLeft) ||
+            !shotDelta(*boundary, dRight) || dLeft == dRight)
+          continue;
+        sc->splitLevelAtFrame(S);
+      }
+    }
+  }
+
   std::vector<Anchor> anchors;
   if (!oldPositions.empty()) {
     for (auto *at : m_audioTracks) {
@@ -9045,17 +9559,12 @@ void ZtoryAnimaticPanel::resequenceXsheet() {
       for (int i = 0; i < sc->getColumnLevelCount(); i++) {
         ColumnLevel *l = sc->getColumnLevel(i);
         if (!l) continue;
-        const int vsf = l->getVisibleStartFrame();
-        const ShotPos *best = &oldPositions.front();
-        for (const ShotPos &op : oldPositions)
-          if (op.r0 <= vsf && op.r0 >= best->r0) best = &op;
+        const int vsf        = l->getVisibleStartFrame();
+        const ShotPos *best  = anchorShotFor(vsf);
         anchors.push_back({audioCol, l, best->col, vsf - best->r0});
       }
     }
   }
-
-  // 3. Run resequence on video columns.
-  ZtoryModel::instance()->resequenceXsheet();
 
   // 4. Ogni segmento torna al suo scarto dal nuovo inizio del suo shot.
   //    Misura VERA dell'inizio (shotTrueSpan), la stessa usata per le ancore:
@@ -9067,17 +9576,6 @@ void ZtoryAnimaticPanel::resequenceXsheet() {
   //    Una sovrapposizione taglia la coda del segmento precedente; l'undo lo
   //    ridà intero, perche' lo snapshot del Board copia i livelli per valore.
   {
-    std::map<int, int> newStart;
-    for (const ShotPos &op : oldPositions) {
-      int nts = 0, ntd = 0;
-      if (ZtoryShotOps::shotTrueSpan(xsh, op.col, nts, ntd) && ntd > 0) {
-        newStart[op.col] = nts;
-      } else if (TXshColumn *column = xsh->getColumn(op.col)) {
-        int nr0 = 0, nr1 = 0;
-        column->getRange(nr0, nr1);
-        newStart[op.col] = nr0;
-      }
-    }
     std::map<int, QList<QPair<ColumnLevel *, int>>> movesByCol;
     for (const Anchor &a : anchors) {
       auto it = newStart.find(a.shotCol);
@@ -9090,6 +9588,31 @@ void ZtoryAnimaticPanel::resequenceXsheet() {
       TXshColumn *ac      = xsh->getColumn(m.first);
       TXshSoundColumn *sc = ac ? ac->getSoundColumn() : nullptr;
       if (sc) sc->setLevelsVisibleStart(m.second);
+    }
+  }
+
+  // Avviso (decisione di Franco, 2026-12-03): con il link acceso una traccia
+  // bloccata non segue gli shot, e le altre si'. Era una delle due cause
+  // possibili dello sfasamento di Altopascio, e non lasciava traccia.
+  // Differito: qui siamo dentro un'operazione che non ha ancora chiuso l'undo.
+  if (lockedLeftBehind > 0) {
+    static bool s_silenced = false;
+    if (!s_silenced) {
+      QTimer::singleShot(0, this, [this, lockedLeftBehind]() {
+        if (s_silenced) return;
+        QMessageBox box(QMessageBox::Warning, tr("Locked Audio Did Not Follow"),
+                        tr("The audio-video link moved the audio, but %n "
+                           "segment(s) on locked audio tracks stayed where "
+                           "they were.\n\nIf they belong to the shots that "
+                           "moved, they are now out of sync: undo, unlock the "
+                           "track and repeat.",
+                           "", lockedLeftBehind),
+                        QMessageBox::Ok, this);
+        QCheckBox *cb = new QCheckBox(tr("Don't warn again in this session"));
+        box.setCheckBox(cb);
+        box.exec();
+        if (cb->isChecked()) s_silenced = true;
+      });
     }
   }
 
@@ -9189,7 +9712,64 @@ void ZtoryAnimaticPanel::onMatchSubsceneDuration(int col) {
   // double execution since onShotDurationChanged is also connected to
   // m_track::shotDurationChanged.  The track visuals are rebuilt by
   // resequenceXsheet() → refreshFromScene() inside onShotDurationChanged.
+  // The content already defines the length: nothing to fit, and no question
+  // about shared copies while drawing (this runs on every auto-match).
+  m_suppressPanelFit = true;
   onShotDurationChanged(col, newDuration - 1);
+  m_suppressPanelFit = false;
+}
+
+// «Fit Last Panel to Out Mark» (right-click on a shot): the length stays, the
+// last panel of each sub-scene is stretched or shortened to reach the Out mark.
+// Acts on the selected shots when the clicked one is among them.
+void ZtoryAnimaticPanel::onFitLastPanelToOut(int col) {
+  std::vector<int> cols;
+  const std::set<int> &sel = m_track->selectedCols();
+  if (sel.count(col))
+    cols.assign(sel.begin(), sel.end());
+  else
+    cols.push_back(col);
+  fitLastPanelToOut(cols);
+}
+
+// Also called by the Board's right-click menu, with the Board's selection.
+void ZtoryAnimaticPanel::fitLastPanelToOut(const std::vector<int> &cols) {
+  if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *mainXsh  = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  if (!mainXsh) return;
+
+  StoryboardPanel *board = findBoardPanel();
+  ZtoryBoardSnap before  = ztoryCaptureShotSnapshot();
+  std::vector<TUndo *> undos;
+  std::set<TXshChildLevel *> done;  // a shared sub-scene is fitted once
+  for (int c : cols) {
+    int ts = 0, netDuration = 0;
+    if (!ZtoryShotOps::shotTrueSpan(mainXsh, c, ts, netDuration) ||
+        netDuration <= 0)
+      continue;
+    bool fit = true;
+    if (!resolveSharedShotForFit(mainXsh, c, &fit)) break;  // Cancel: stop
+    if (!fit) continue;
+    TXshChildLevel *cl = mainColumnChildLevel(mainXsh, c);
+    if (!cl || done.count(cl)) continue;
+    done.insert(cl);
+    TXsheet *sub = cl->getXsheet();
+    TUndo *u     = fitLastPanel(cl, netDuration);
+    if (!u) continue;
+    undos.push_back(u);
+    if (TUndo *n = reanchorXDOutNotes(c, sub, netDuration)) undos.push_back(n);
+  }
+  // A clone made by «Clone and Fit» changed the shot columns even when the
+  // panel already fitted: the board snapshot below restores that too.
+  TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  m_track->refreshFromScene();
+  TUndoScopedBlock undoBlock;
+  for (TUndo *u : undos) TUndoManager::manager()->add(u);
+  auto after = ztoryCaptureShotSnapshot();
+  TUndoManager::manager()->add(new UndoBoardState(
+      board, tr("Fit Last Panel to Out Mark"), std::move(before),
+      std::move(after)));
 }
 
 void ZtoryAnimaticPanel::onFitAll() {

@@ -281,6 +281,7 @@ protected:
   void paintEvent(QPaintEvent *) override;
   void wheelEvent(QWheelEvent *e) override;
   void mousePressEvent(QMouseEvent *) override;
+  void contextMenuEvent(QContextMenuEvent *) override;
   void mouseMoveEvent(QMouseEvent *) override;
   void mouseReleaseEvent(QMouseEvent *) override;
   void mouseDoubleClickEvent(QMouseEvent *) override;
@@ -294,6 +295,7 @@ signals:
   void shotMoved(int col, int newStartFrame);
   void zoomChanged(double ppf);
   void matchSubsceneDuration(int col);
+  void fitLastPanelRequested(int col);
   void razorRequested(int col, int splitFrame);
   void mergeWithNextRequested(int col);
   void returnToMainRequested();
@@ -967,6 +969,8 @@ public slots:
   void onReturnToMain();
   void onMergeShots();
   void onAddShot();
+  // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
+  void fitLastPanelToOut(const std::vector<int> &cols);
 
 private slots:
   void onShotClicked(int col);
@@ -976,6 +980,7 @@ private slots:
   void onZoomChanged(double ppf);
   void onFitAll();
   void onMatchSubsceneDuration(int col);
+  void onFitLastPanelToOut(int col);
   void onFrameChanged(int frame);
   void onAudioRazorRequested(int col, int frame);
   void onSegmentDroppedOutside(int srcCol, int origR0, int origR1, int dragOffset, QPoint globalPos);
@@ -1017,12 +1022,18 @@ private:
   QToolButton *m_fitAllBtn      = nullptr;
   QToolButton *m_timecodeBtn    = nullptr;
   QToolButton *m_snapBtn        = nullptr;
+  QToolButton *m_fitPanelBtn    = nullptr;
   // Kept so the S/T/C shortcuts in keyPressEvent can just click them, instead
   // of duplicating the tool-switch logic that hangs off their clicked() slots.
   QToolButton *m_selectBtn      = nullptr;
   QToolButton *m_trimBtn        = nullptr;
   QToolButton *m_razorBtn       = nullptr;
   bool m_snapEnabled = true;   // magnet on by default
+  // Trim also fits the last panel of the sub-scene (toolbar switch).
+  bool m_fitLastPanel     = true;
+  bool m_suppressPanelFit = false;  // Match Subscene Duration
+  // Shared sub-scene: ask to clone first. false = cancelled.
+  bool resolveSharedShotForFit(TXsheet *mainXsh, int col, bool *fit);
   bool m_audioLinked = true;
   double m_ppf = 8.0;
   // ── Panning state (Space+drag or Middle-mouse drag) ───────────────────────

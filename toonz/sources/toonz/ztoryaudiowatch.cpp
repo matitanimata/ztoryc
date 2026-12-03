@@ -87,6 +87,13 @@ void ZtoryAudioWatch::start() {
           &ZtoryAudioWatch::onSceneSwitched);
   connect(app->getCurrentXsheet(), &TXsheetHandle::xsheetChanged, this,
           &ZtoryAudioWatch::onXsheetChanged);
+  // Also at the END of every operation, when its undo is registered.  The
+  // xsheetChanged alone came too early: with the audio-video link on, a trim
+  // notifies from ZtoryModel::resequenceXsheet() and moves the audio AFTER,
+  // so the shift was logged under the NEXT operation (an open shot, a fit —
+  // found on 2026-12-03 reading the Altopascio log).
+  connect(TUndoManager::manager(), &TUndoManager::historyChanged, this,
+          &ZtoryAudioWatch::onXsheetChanged);
   m_tracks = snapshot();
 }
 
@@ -116,9 +123,11 @@ std::vector<ZtoryAudioWatch::Track> ZtoryAudioWatch::snapshot() const {
 
 QString ZtoryAudioWatch::lastAction() const {
   TUndoManager *um = TUndoManager::manager();
-  int index        = um->getCurrentHistoryIndex();
-  TUndo *undo = index >= 0 && index < um->getHistoryCount() ? um->getUndoItem(index)
-                                                            : nullptr;
+  // The index counts DONE operations, from 1: getUndoItem(index) is the last
+  // one done (tundo.cpp, `at(index - 1)`) and checks its own bounds. The old
+  // `index < getHistoryCount()` threw away exactly that last operation, so
+  // 271 entries of 273 read «nothing in the history».
+  TUndo *undo = um->getUndoItem(um->getCurrentHistoryIndex());
   return undo ? undo->getHistoryString() : QString("(nothing in the history)");
 }
 

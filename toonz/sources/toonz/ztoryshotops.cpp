@@ -1,6 +1,7 @@
 #include "ztoryshotops.h"
 #include "ztorystoryboardlock.h"
 #include "columncommand.h"
+#include "subscenecommand.h"  // ztorySetShotRange
 #include "toonzqt/menubarcommand.h"
 
 #include "tapp.h"
@@ -34,6 +35,9 @@
 #include "tparamcontainer.h"
 #include "tdoubleparam.h"
 #include "tdoublekeyframe.h"
+
+#include <QApplication>
+#include <QMessageBox>
 
 #include <algorithm>
 #include <set>
@@ -196,10 +200,26 @@ void cloneChildToPosition(int srcCol, int dstCol) {
 
   // Inserisci colonna vuota alla posizione target
   xsh->insertColumn(dstCol);
+  TXshChildLevel *newChildLevel = cloneChildLevel(scene, childLevel);
 
-  // Crea nuovo child level clone
-  ChildStack *childStack = scene->getChildStack();
-  TXshChildLevel *newChildLevel = childStack->createChild(0, dstCol);
+  // Copia le celle originali sul clone
+  for (int r = r0; r <= r1; r++) {
+    TXshCell c = lcolumn->getCell(r);
+    if (c.isEmpty()) continue;
+    c.m_level = newChildLevel;
+    xsh->setCell(r, dstCol, c);
+  }
+
+  xsh->updateFrameCount();
+  app->getCurrentScene()->setDirtyFlag(true);
+  app->getCurrentXsheet()->notifyXsheetChanged();
+}
+
+TXshChildLevel *cloneChildLevel(ToonzScene *scene, TXshChildLevel *childLevel) {
+  TXsheet *childXsh = childLevel->getXsheet();
+  // Crea nuovo child level clone (come ChildStack::createChild, senza cella)
+  TXshChildLevel *newChildLevel =
+      scene->createNewLevel(CHILD_XSHLEVEL)->getChildLevel();
   TXsheet *newChildXsh = newChildLevel->getXsheet();
 
   // Copia contenuto colonne.  NON instradiamo la camera tramite
@@ -248,19 +268,47 @@ void cloneChildToPosition(int srcCol, int dstCol) {
   newChildXsh->getFxDag()->getXsheetFx()->getAttributes()->setDagNodePos(
       childXsh->getFxDag()->getXsheetFx()->getAttributes()->getDagNodePos());
   newChildXsh->updateFrameCount();
+  return newChildLevel;
+}
 
-  // Rimuovi cella creata da createChild e copia celle originali
-  xsh->removeCells(0, dstCol);
+// The child level a shot column exposes, or nullptr.
+static TXshChildLevel *shotChildLevel(TXsheet *mainXsh, int col) {
+  TXshColumn *column = mainXsh ? mainXsh->getColumn(col) : nullptr;
+  if (!column || !column->getLevelColumn()) return nullptr;
+  int r0 = 0, r1 = -1;
+  column->getRange(r0, r1);
   for (int r = r0; r <= r1; r++) {
-    TXshCell c = lcolumn->getCell(r);
-    if (c.isEmpty()) continue;
-    c.m_level = newChildLevel;
-    xsh->setCell(r, dstCol, c);
+    TXshCell cell = mainXsh->getCell(r, col);
+    if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
+      return cell.m_level->getChildLevel();
   }
+  return nullptr;
+}
 
-  xsh->updateFrameCount();
-  app->getCurrentScene()->setDirtyFlag(true);
-  app->getCurrentXsheet()->notifyXsheetChanged();
+std::vector<int> sharedCopiesOf(TXsheet *mainXsh, int col) {
+  std::vector<int> copies;
+  TXshChildLevel *cl = shotChildLevel(mainXsh, col);
+  if (!cl) return copies;
+  for (int c = 0; c < mainXsh->getColumnCount(); c++)
+    if (c != col && shotChildLevel(mainXsh, c) == cl) copies.push_back(c);
+  return copies;
+}
+
+bool makeShotIndependent(TXsheet *mainXsh, int col) {
+  TXshChildLevel *cl = shotChildLevel(mainXsh, col);
+  ToonzScene *scene  = TApp::instance()->getCurrentScene()->getScene();
+  if (!cl || !scene) return false;
+  TXshChildLevel *clone = cloneChildLevel(scene, cl);
+  int r0 = 0, r1 = -1;
+  mainXsh->getColumn(col)->getRange(r0, r1);
+  for (int r = r0; r <= r1; r++) {
+    TXshCell c = mainXsh->getCell(r, col);
+    if (c.isEmpty() || c.m_level.getPointer() != cl) continue;
+    c.m_level = clone;
+    mainXsh->setCell(r, col, c);
+  }
+  TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+  return true;
 }
 
 void returnUsedLevelsToCast(ToonzScene *scene) {
@@ -299,9 +347,21 @@ void returnUsedLevelsToCast(ToonzScene *scene) {
   }
 }
 
+static void stripCloneDissolves(TXsheet *mainXsh, int col, int net);
+static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col);
+
 void pasteSharedClip(const std::vector<ZtoryClipEntry> &clip, int insertCol,
                      TXsheet *xsh, ToonzScene *scene) {
   bool cutReinserted = false;
+  int copiesCloned   = 0;
+  // Clone srcCol into pos, without the source's cross-dissolve.
+  auto cloneClean = [&](int srcCol, int pos) {
+    // The source's NET length, measured before the clone shifts the columns.
+    int ts = 0, net = 0;
+    const bool hasNet = shotTrueSpan(xsh, srcCol, ts, net) && net > 0;
+    cloneChildToPosition(srcCol, pos);
+    if (hasNet) stripCloneDissolves(xsh, pos, net);
+  };
   for (int ci = 0; ci < (int)clip.size(); ci++) {
     int pos = insertCol + ci;
     const ZtoryClipEntry &ce = clip[ci];
@@ -325,11 +385,21 @@ void pasteSharedClip(const std::vector<ZtoryClipEntry> &clip, int insertCol,
       // Clone or deferred cut: clone from source column.
       int srcCol = ce.srcCol;
       for (int cj = 0; cj < ci; cj++) if (insertCol + cj <= srcCol) srcCol++;
-      cloneChildToPosition(srcCol, pos);
+      cloneClean(srcCol, pos);
     } else {
       // Copy: share the same TXshChildLevel (shared sub-scene).
       int srcCol = ce.srcCol;
       for (int cj = 0; cj < ci; cj++) if (insertCol + cj <= srcCol) srcCol++;
+      // ...unless the source has a cross-dissolve.  The dissolve lives IN the
+      // sub-scene (XD columns, extra frames), so a shared copy would inherit
+      // it, and stripping it would strip the original too.  Pasted as an
+      // independent clone instead (Franco, 2026-12-03).
+      TXsheet *srcSub = columnSubXsheet(xsh, srcCol);
+      if (srcSub && (xdInHeadOffset(srcSub) > 0 || xdOutTailCount(srcSub) > 0)) {
+        cloneClean(srcCol, pos);
+        copiesCloned++;
+        continue;
+      }
       TXshColumn *srcColumn = xsh->getColumn(srcCol);
       if (srcColumn) {
         int r0 = 0, r1 = 0;
@@ -343,6 +413,13 @@ void pasteSharedClip(const std::vector<ZtoryClipEntry> &clip, int insertCol,
     }
   }
   if (cutReinserted) returnUsedLevelsToCast(scene);
+  if (copiesCloned > 0)
+    QMessageBox::information(
+        QApplication::activeWindow(), QObject::tr("Paste Shot"),
+        QObject::tr("%n shot(s) with a cross-dissolve pasted as an "
+                    "independent clone.\n\nA shared copy would carry the "
+                    "dissolve of the original along with it.",
+                    "", copiesCloned));
 }
 
 int colDuration(TXsheet *xsh, int col) {
@@ -399,6 +476,59 @@ static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col) {
       return cell.m_level->getChildLevel()->getXsheet();
   }
   return nullptr;
+}
+
+// A clone is a NEW shot, with no neighbours of its own: the cross-dissolve of
+// its source does not belong to it (Franco, 2026-12-03 — the XD note columns
+// showed up inside the cloned shot).  Takes away what onTransitionChanged adds:
+// the XD-out tail frames, the XD-in head holds, the two note columns, and the
+// overlap exposed on the main column, whose frame ids start after the head.
+static void stripCloneDissolves(TXsheet *mainXsh, int col, int net) {
+  TXsheet *sub = columnSubXsheet(mainXsh, col);
+  if (!sub) return;
+  const int head = xdInHeadOffset(sub);
+  const int tail = xdOutTailCount(sub);
+  if (head == 0 && tail == 0) return;
+
+  std::vector<int> cols;
+  int last = -1;
+  for (int c = 0; c < sub->getColumnCount(); c++) {
+    TXshColumn *sc = sub->getColumn(c);
+    if (!sc || sc->isEmpty() || sc->getSoundColumn() ||
+        sc->getSoundTextColumn())
+      continue;
+    cols.push_back(c);
+    int sr0 = 0, sr1 = -1;
+    sc->getRange(sr0, sr1);
+    last = std::max(last, sr1);
+  }
+  // Tail first: its rows are counted before the head is taken away.
+  if (tail > 0 && last >= tail)
+    for (int c : cols) sub->clearCells(last - tail + 1, c, tail);
+  // Head: the hold copies inserted at row 0 (insertCells, so removeCells).
+  if (head > 0)
+    for (int c : cols) sub->removeCells(0, c, head);
+  for (int c = sub->getColumnCount() - 1; c >= 0; c--) {
+    TXshColumn *sc = sub->getColumn(c);
+    if (!sc || !sc->getSoundTextColumn()) continue;
+    const std::string name =
+        sub->getStageObject(sub->getColumnObjectId(c))->getName();
+    if (name == "XD-in" || name == "XD-out") sub->removeColumn(c);
+  }
+  sub->updateFrameCount();
+
+  // Main column: exactly the net length, frames 1..net of the clean clone.
+  TXshColumn *mc = mainXsh->getColumn(col);
+  int r0 = 0, r1 = -1;
+  if (!mc || !mc->getRange(r0, r1)) return;
+  TXshCell first = mainXsh->getCell(r0, col);
+  if (first.isEmpty() || !first.m_level) return;
+  TXshLevelP level = first.m_level;
+  mainXsh->clearCells(r0, col, r1 - r0 + 1);
+  for (int i = 0; i < net; i++)
+    mainXsh->setCell(r0 + i, col, TXshCell(level, TFrameId(i + 1)));
+  mainXsh->updateFrameCount();
+  ztorySetShotRange(col, 0, net - 1);
 }
 
 static std::vector<int> shotColumns(TXsheet *mainXsh);

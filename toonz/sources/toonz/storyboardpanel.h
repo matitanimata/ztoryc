@@ -154,6 +154,8 @@ signals:
                    double tailX, double tailY, double tipX, double tipY,
                    double depth, double spread);
   void lightRemoveRequested(int shotIndex, int panelIndex);
+  // Right-click on a panel (outside light edit mode): the shot menu.
+  void shotMenuRequested(int shotIndex, QPoint globalPos);
 protected:
   //! Draws the selection highlight. Kept out of the stylesheet on purpose:
   //! QWidget::setStyleSheet() reparses the CSS and re-polishes the widget AND
@@ -488,6 +490,7 @@ protected:
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   void onEditShot(int shotIdx);
   void onPanelClicked(int shotIdx, int panelIdx, Qt::KeyboardModifiers modifiers);
+  void onShotMenuRequested(int shotIdx, QPoint globalPos);
   void onDurationChanged(int shotIdx, int panelIdx, int frames);
   void onMoveShot(int fromShot, int toShot);
   void onColumnsChanged(int value);
