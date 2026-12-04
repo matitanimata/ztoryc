@@ -77,6 +77,10 @@ degli status).
   `MODELPACK/CH/lavorati/` (rana, orso, scimmia, gorilla, gufo, elefante, comparse_2) — fonemi dati
   a occhio, gruppi «da sistemare», rana pezzo 21 (bocca attaccata al corpo). Franco li sta guardando.
 - [ ] **macOS 26.7.3** da installare a mano (NON la 27: Ztoryc non provato).
+  3/12: Franco aggiorna DOPO la consegna del lavoro in corso. Gli dicono che GroundZero gira sulla 27:
+  buon segno ma non prova per Ztoryc (librerie Homebrew diverse). L'aggiornamento in sospeso si
+  prepara da solo e occupa spazio (istantanea `MSUPrepareUpdate`, Preboot 15 GB): probabile causa del
+  disco interno pieno del 2/12 che ha fermato Docker/Kitsu.
 - [ ] Collaudi gia' in lista piu' sotto, ancora aperti: chiavi Speed In/Out fra valori uguali
   (`0b6962162`), lucchetto lazyData all'apertura (27/11 notte), correzioni review del 27/11 (`5844ec8fd`),
   mesh `d7ea2643b` (20/11), personaggio aggiornato all'apertura (`f51ba9b2a`).
@@ -206,6 +210,37 @@ degli status).
 ## 🎬 Ztoryc — storyboard, animatic, thumbs
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
+
+### 🆕 Aperti il 03/12 (fit dell'ultimo panel, dissolvenze e copie)
+
+- [ ] **MOD — le dissolvenze vanno rese indipendenti dalla sottoscena** (deciso da Franco il 03/12).
+  Oggi una dissolvenza vive DENTRO la sottoscena dello shot: colonne di testo XD-in/XD-out, fotogrammi
+  di attesa in testa (insertCells a riga 0), fotogrammi extra in coda, e gli id delle celle del main
+  spostati di +head. Conseguenze: una **Copy** (sottoscena condivisa) non puo' avere una dissolvenza
+  diversa dall'originale, e ogni operazione sullo shot deve ricordarsi di contarla (trim, roll, fit,
+  clone, export). Direzione da progettare: la dissolvenza come proprieta' della **giunta** fra due shot,
+  nel `.ztoryc`, con il materiale extra calcolato al momento (come gia' il blend a render-time in
+  `scenefx.cpp`). Tocca il formato: va deciso prima del congelamento 1.0 o dichiarato 1.x.
+  Intanto (03/12, da committare): Copy di uno shot con dissolvenza = Clone con avviso; il Clone nasce
+  senza la dissolvenza della sorgente (`ztoryshotops.cpp`, `stripCloneDissolves`).
+- [ ] **Collaudo** (03/12, `f372ed23e`): «Fit Last Panel» — trim/Set Duration/Ripple End/roll
+  allungano o accorciano l'ultimo panel fino all'Out (interruttore nella barra dell'Animatic, acceso di
+  default); avviso sulle copie condivise con «Clone and Fit»; comando «Fit Last Panel to Out Mark» dal
+  tasto destro dell'Animatic, sulla selezione (dal Board TOLTO il 03/12, `b6796e865`: intralciava
+  l'incolla del copione nei panel). Togliere una dissolvenza in entrata ora
+  toglie le righe di testa da riga 0, non dalla prima cella di ogni colonna (una colonna che partiva
+  piu' tardi perdeva le sue prime celle vere).
+- [ ] **BUG (gia' esistente, non toccato)** — il roll mette l'Out mark a `newDur - 1` senza contare i
+  fotogrammi della dissolvenza (`onRollEdit`, `ztorySetShotRange(colA, 0, newDurA - 1)`); il trim li conta.
+- [ ] **Collaudo audio link** (03/12, `f372ed23e`): con il link acceso un segmento
+  audio che attraversa l'inizio di uno shot si TAGLIA sul confine e ogni parte segue il suo shot
+  (`resequenceXsheet`, «3b»). Confrontato con Resolve 21: fa lo stesso quando non c'e' un taglio audio
+  vicino; se ce n'e' uno entro qualche frame (10 si', 38 no) apre il buco li' e sfasa l'audio attorno
+  al confine — scorciatoia NON copiata. Avviso se una traccia bloccata resta ferma mentre gli shot si
+  muovono; menu «Unlock Shot Track» al tasto destro su uno shot con il lucchetto; la sentinella ora
+  scrive l'operazione giusta (prima «nothing in the history» in 271 voci su 273).
+  Prova: copia in `reference/test_audio_link/cs_test`, tagli DOPP/BRUSIO sfalsati attorno a un confine,
+  allungare lo shot prima, poi ⌘Z. Progetto Resolve «ZTORYC_ripple_test» da cancellare.
 
 ### 🆕 Aperti il 26-27/11 (chiavi Speed In/Out, Skeleton Id, lista senza nomi, crash)
 

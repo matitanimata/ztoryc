@@ -1,3 +1,53 @@
+## [2026-12-03 → 2026-12-04] — Audio agganciato sul confine, webcam Windows, room StopMotion, crash del tasto I
+
+### Added
+- **Animatic: Set Duration accetta il fotogramma di fine** e **Ripple End to Playhead** (`74a9da1d4`). Da provare.
+- **Fit Last Panel** nell'Animatic (`f372ed23e`). Da provare.
+
+### Modified
+- **Audio agganciato agli shot: taglio sul confine** (`f372ed23e`, decisione di Franco «1 taglia sul confine»):
+  quando uno shot cambia durata, un segmento audio che attraversa il confine viene tagliato all'inizio dello
+  shot, e le due meta' seguono ciascuna il proprio shot. Stessa regola di DaVinci Resolve (confrontato a
+  mano); Resolve, se c'e' gia' un taglio audio entro una decina di fotogrammi, apre il buco li' e sfasa
+  l'audio vicino al confine: quella parte NON e' copiata. Collaudo vero ancora da fare.
+- **Traccia audio bloccata** che non segue: avviso «Locked Audio Did Not Follow», con «non avvisare piu' in
+  questa sessione» (decisioni 2 e 3). **Traccia shot bloccata**: il tasto destro su un blocco offre
+  «Unlock Shot Track».
+- **Copia/Clona di uno shot** non si porta piu' dietro le dissolvenze (`f372ed23e`).
+- **Room StopMotion**: restano solo **Capture** (il layout attuale di Franco, Xsheet verticale) e **Shot
+  Manager** (`cbb8e49c1`, `e44f005c5`); il Stop Motion Controller ha gia' tutto nelle sue schede.
+- **Board**: tolto il menu «Fit Last Panel» dal tasto destro, si apriva mentre si incollava il copione nei
+  pannelli (`b6796e865`).
+
+### Fixed
+- **Stop motion su Windows: si apriva la webcam vicina** (Iriun al posto dell'integrata) e **la risoluzione
+  scelta non veniva chiesta** — mancava tutta la coda di `initWebcam` (MJPG, larghezza, altezza)
+  (`8da811341`, `87cc91175`). **Collaudato da Franco sulla Companion 2** il 4/12 con la portable della
+  preview `e44f005c5`.
+- **Crash premendo I mentre si scrive il nome di un asset** nel pannello Production (`0e1f8665a`,
+  `c75a4ea98`): `TApp` teneva il puntatore a un Xsheet viewer distrutto; e la tabella degli asset ora si
+  tiene le lettere invece di lasciarle alle scorciatoie. Diagnosi dal crash log e dal codice, non riprodotto
+  sotto lldb.
+- **Sentinella audio**: `lastAction()` leggeva l'indice della storia sbagliato (e' a base 1): 271 voci su
+  273 dicevano «niente».
+
+### Upstream candidates
+- Le scorciatoie che agiscono sulla timeline «corrente» crashano dopo che quella timeline e' stata distrutta
+  (`xsheetviewer.cpp` distruttore, `xshcolumnviewer.cpp` refresh). Scritto in UPSTREAM_PR_CANDIDATES.md.
+  Non verificato su Tahoma2D stock.
+
+### Notes
+- **Kitsu, Altopascio**: 35 anteprime «broken» — ZioSam si era staccato e rimontato (il disco Romeo
+  sovraccarica il dock), il bind mount di Kitsu era morto. `docker restart kitsu`, Franco ha ripushato, le
+  35 rotte sono state cancellate. Lo stesso distacco ha appeso Ztoryc (200% CPU, pagine di codice
+  illeggibili): non recuperabile, va chiuso forzatamente.
+- **Preview** `e44f005c5` pubblicata (Windows: installer e portable).
+- Companion 2 che si surriscalda e si spegne: sospetto l'alimentatore non originale (a batteria non scalda).
+- Il progetto di prova «ZTORYC_ripple_test» in Resolve e' da cancellare (Franco).
+
+### Review
+- `ztoryc-reviewer`: nessun bloccante, 6 minori rimandati (Cancel a meta' del Roll Edit lascia un clone senza undo; clone orfano dopo ⌘Z; `s_silenced` globale; Space non fa piu' Play sulla tabella asset; il fit non sposta le chiavi fx/plastic; CoInitializeEx come in stock). `license-guard`: OK con riserve — SCANOSS non eseguito (OSSKB «at capacity»), nessun bloccante.
+
 ## [2026-12-02 → 2026-12-03] — Copione da .doc, secondo ⌘Q della coda, Altopascio, MCP
 
 ### Added
