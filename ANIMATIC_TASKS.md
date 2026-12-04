@@ -211,6 +211,23 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 04/12 (crash del render di sh550 B, crash su Windows di Montegiorgio)
+
+- [ ] **CRASH su Windows all'apertura di `chDario.tnz` (Montegiorgio)** — 04/12, portable della preview
+  `e44f005c5` su un portatile non di Franco (niente crash log: era in
+  `%LOCALAPPDATA%\Ztoryc\Ztoryc\crash\` di quel PC). Progetto copiato intero sul desktop; una scena nuova
+  nella sandbox funzionava; `chDario.tnz` crashava SUBITO all'apertura, ogni volta. La scena: 10 livelli
+  PSD a gruppi da `extras/chDario/CH_DARIO_piccolo.psd` (nomi con spazi e `@`: `Gruppo 1`, `pupilla fsx`,
+  `01@1`) + mesh Plastic `sub..mesh` (`sub.0010`/`sub.0011`). Sul Mac si apre. Sospetti: lettura dei
+  gruppi PSD su Windows, oppure mesh/scheletro. Da fare: prova di Franco sulla Companion (crash log), o
+  riprodurre sul Dell sotto debugger con una COPIA del progetto (chiedere prima se il Dell e' libero).
+- [ ] **Da osservare — crash del render di sh550 B** (04/12 19:49, 0.20.1, render da Ztoryc con una
+  seconda camera): `TRaster::getBounds` su raster nullo da `TRasterFx::applyAffine` ←
+  `TLevelColumnFx::doCompute`. Un pezzo di livello piu' sottile di un pixel si arrotonda a un rettangolo
+  vuoto, `extract()` da' un raster nullo. Guardia aggiunta in `tcolumnfx.cpp` (04/12). NON riprodotto:
+  tcomposer sulla stessa scena (130 fotogrammi) e il rilancio da Ztoryc sono andati a buon fine. Codice
+  stock: in UPSTREAM_PR_CANDIDATES. Se ricapita, guardare se il crash report e' nello stesso punto.
+
 ### 🆕 Aperti il 03/12 (fit dell'ultimo panel, dissolvenze e copie)
 
 - [ ] **MOD — le dissolvenze vanno rese indipendenti dalla sottoscena** (deciso da Franco il 03/12).

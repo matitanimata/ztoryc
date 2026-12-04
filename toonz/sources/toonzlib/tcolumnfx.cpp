@@ -1335,8 +1335,13 @@ void TLevelColumnFx::doCompute(TTile &tile, double frame,
       // Output that intersection in the requested tile
       TRect inTileRect(tround(inTileRectD.x0), tround(inTileRectD.y0),
                        tround(inTileRectD.x1) - 1, tround(inTileRectD.y1) - 1);
+      // A sliver thinner than a pixel survives the check above but rounds to
+      // an empty rect, and extract() then returns a null raster that
+      // applyAffine() dereferences (crash rendering sh550 B, 2026-12-04).
+      if (inTileRect.isEmpty()) return;
       TTile inTile(ras->extract(inTileRect),
                    inTileRectD.getP00() + TPointD(-lx_2, -ly_2));
+      if (!inTile.getRaster()) return;
 
       // Observe that inTile is in the standard reference, ie image's minus the
       // center coordinates

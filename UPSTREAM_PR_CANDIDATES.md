@@ -665,6 +665,24 @@ not portable.
 **Commit:** `9d97abc0e`.
 **Verified on stock:** no. Diagnosed from a Ztoryc crash report (2026-11-06); the same unchecked calls are in Tahoma2D `upstream/master` (`0ca33cb8a`). OpenToonz not checked.
 
+### The same shortcuts crash once the "current" timeline has been destroyed
+
+**Symptom:** pressing I (Set Start Marker) after an Xsheet/Timeline panel was closed or rebuilt: SIGSEGV in `QWidget::update()` from `updateCurrentXsheetViewer()` (`xsheetcmd.cpp`). It is the twin of the entry above: there the pointer is null, here it points to freed memory, so the null checks don't help.
+**Where:** `toonz/sources/toonz/xsheetviewer.cpp`, `XsheetViewer::~XsheetViewer()`; the pointer is set in `XsheetViewer::enterEvent`.
+**Root cause:** `TApp::m_xsheetViewer` is a raw pointer that nothing clears when that viewer is destroyed.
+**Fix:** the destructor sets it back to null if it points to itself. The two column-header combos that read colours from it unchecked (`ChangeObjectParent::refresh`, `ChangeObjectHandle::refresh` in `xshcolumnviewer.cpp`) now return early when it is null: before, they only worked because the freed memory was still readable.
+**Commit:** `0e1f8665a` (2026-12-03, local; pushed with the next push).
+**Verified on stock:** no. Diagnosed from a Ztoryc crash report (2026-12-03); the destructor is the same in Tahoma2D `upstream/master`. OpenToonz not checked.
+
+### Render crash: a sub-pixel sliver of a level rounds to an empty tile
+
+**Symptom:** SIGSEGV in `TRaster::getBounds()` (address 0x14) on a render worker thread, from `TRasterFx::applyAffine()` called by `TLevelColumnFx::doCompute()`. Seen once rendering a scene from the app with a second camera (Ztoryc 0.20.1, 2026-12-04); the same render from the app and from `tcomposer` then completed fine, so it is intermittent.
+**Where:** `toonz/sources/toonzlib/tcolumnfx.cpp`, `TLevelColumnFx::doCompute()`, after "Should the intersection be void, return".
+**Root cause:** the emptiness check is done on the floating-point intersection, but the tile is then built from the rounded rect `tround(x0) .. tround(x1) - 1`. An intersection thinner than about a pixel passes the check and rounds to an empty rect; `TRaster::extract()` returns a null raster for it, and `applyAffine()` reads its bounds.
+**Fix:** return when the rounded rect is empty, and when `extract()` gives no raster. Nothing would have been drawn there anyway, so the image does not change.
+**Commit:** not yet committed (2026-12-04).
+**Verified on stock:** no, and not reproduced on Ztoryc either: diagnosed from the crash report and the code. The same lines are in Tahoma2D `upstream/master`. In Ztoryc it is probably more frequent because of the non-translation branch added above it (inverse affine plus 2 px margin), which gives fractional tile edges. OpenToonz not checked.
+
 ### Create Mesh has no undo, and wipes the whole undo history
 
 **Symptom:** after Create Mesh (Plastic), ⌘Z / Ctrl+Z does nothing — and every earlier step is gone from the history too.

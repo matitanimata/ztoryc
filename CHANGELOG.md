@@ -1,3 +1,35 @@
+## [2026-12-04 sera] — Montaggio dei render di Cascina in Resolve, crash del render di sh550 B, crash su Windows di Montegiorgio
+
+### Fixed
+- **Crash del render con un pezzo di livello sottile meno di un pixel** (`tcolumnfx.cpp`,
+  `TLevelColumnFx::doCompute`): l'intersezione fra riquadro e immagine passava il controllo «vuota» in
+  decimali, ma arrotondata ai pixel diventava vuota; `extract()` dava un raster nullo e `applyAffine`
+  lo leggeva. Due guardie. Visto una volta renderizzando sh550 B (seconda camera) dalla 0.20.1; NON
+  riprodotto (tcomposer sulla stessa scena e il rilancio da Ztoryc: a buon fine). Da osservare.
+
+### Upstream candidates
+- «Render crash: a sub-pixel sliver of a level rounds to an empty tile» — stesse righe in Tahoma2D
+  `upstream/master`; non verificato su stock, non riprodotto.
+
+### Notes
+- **Cascina montata in Resolve** (progetto `CS2605_CASCINA_UGC`, timeline `CS2605_CASCINA_ANIM_V03`):
+  i 69 render `CS26_26_SHxxx_ANIM` alle posizioni dell'animatic, ognuno col suo audio su A1, voci su A2,
+  effetti su A3; le 7 dissolvenze come tagli. FCP7 XML fatto con lo skill resolve-montaggio dall'export
+  dell'animatic (`/Volumes/miniVip/CARTOONSCHOOL/CS2605_CASCINA_OUTPUT/`). L'FCPXML con l'audio dei
+  clip (V02) Resolve lo ha importato SENZA audio: per l'audio collegato serve l'FCP7 XML. Render diversi
+  dall'animatic: sh510 −12 fotogrammi (manca la coda della dissolvenza), sh680 +21, sh690 +45.
+  V01/V02 da cancellare (Franco).
+- **tcomposer lanciato dal bundle appare nel Dock come Ztoryc**: finche' gira, aprire Ztoryc porta a
+  lui e la finestra non compare. Prove headless: avvisare Franco, o `open -n` per aprire l'app.
+- **Crash su Windows all'apertura di `chDario.tnz` (Montegiorgio)**, preview `e44f005c5` su un PC non
+  di Franco, niente log. Aperto in ANIMATIC_TASKS: Companion o Dell.
+
+### Review
+- `ztoryc-reviewer`: nessun bloccante; le due guardie coprono anche il savebox fuori dai bounds. Minori
+  rimandati: diagnostica quando scattano, `ti` non controllato nel ramo CM32, stesso schema senza
+  controllo in `trasterfx.cpp` (`applyAffine` senza guardia sul raster nullo: candidato upstream).
+  `license-guard`: OK con riserve (SCANOSS ha rifiutato la richiesta).
+
 ## [2026-12-03 → 2026-12-04] — Audio agganciato sul confine, webcam Windows, room StopMotion, crash del tasto I
 
 ### Added
