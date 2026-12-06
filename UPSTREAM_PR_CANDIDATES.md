@@ -674,6 +674,23 @@ not portable.
 **Commit:** `0e1f8665a` (2026-12-03, local; pushed with the next push).
 **Verified on stock:** no. Diagnosed from a Ztoryc crash report (2026-12-03); the destructor is the same in Tahoma2D `upstream/master`. OpenToonz not checked.
 
+### Quitting with an unsaved task list: Cancel in the Save dialog still quits
+
+- **Symptom:** quitting with a modified task list asks «Do you want to save your changes?». Choosing Save opens the file dialog; cancelling it quits anyway and the list is lost. Closing the question box (Esc) also quits, as if Discard had been chosen. Seen by Franco in Ztoryc on 2026-12-06; he reports the same behaviour in Tahoma2D.
+- **File:** `toonz/sources/toonz/batches.cpp`, `BatchesController::onExit` (`ret = true; if (answer == 3) ret = false; else if (answer == 1) save();`).
+- **Root cause:** `save()` → `saveas()` → `SaveTaskListPopup::exec()` returns nothing, and `onExit` never checks whether the save happened. `MsgBox` returns 0 when the box is closed, and 0 falls through to "quit".
+- **Fix:** after `save()`, keep the app open if the list is still dirty; treat 0 like Cancel.
+- **Status:** fixed in Ztoryc (uncommitted at the time of writing, session 2026-12-06). Which «Cancel» Franco pressed is deduced, not observed. Not yet verified on stock Tahoma2D by reading or running its code.
+
+### A closed Tasks panel stays registered with the render queue: crash at the next notify
+
+**Symptom:** SIGSEGV in `notifyObserver()` (batches.cpp) called from `BatchesController::notify()`. In Ztoryc it happened at «Render, Then Quit» (2026-12-06, sh040): `MainWindow::closeEvent()` -> `askAboutRenderQueue()` -> `BatchesController::startQueued()` -> `notify()`.
+**Where:** `toonz/sources/toonz/tasksviewer.cpp`, `TasksViewer::TasksViewer()` calls `BatchesController::instance()->attach(this)`; `TasksViewer::~TasksViewer()` is empty.
+**Root cause:** the observer is never detached. Once a Tasks panel is destroyed (a floating one closed, a room removed), `m_observers` keeps a pointer to freed memory, and any later `notify()` calls a virtual on it.
+**Fix:** `BatchesController::instance()->detach(this);` in the destructor.
+**Commit:** not yet committed (2026-12-06).
+**Verified on stock:** no, read from Tahoma2D `upstream/master` (destructor `{}`, no `detach` anywhere in the file). In stock the crash needs a `notify()` after a Tasks panel was closed (another Tasks panel, or a render task added); in Ztoryc the render queue at quit makes it much more likely. Crash diagnosed from the crash report, aligned against the rebuilt binary (offsets shifted; the only alignment where both frames make sense puts frame 0 in `notifyObserver` and frame 1 right after the observer call in `startQueued`), not yet reproduced under lldb. OpenToonz not checked.
+
 ### Render crash: a sub-pixel sliver of a level rounds to an empty tile
 
 **Symptom:** SIGSEGV in `TRaster::getBounds()` (address 0x14) on a render worker thread, from `TRasterFx::applyAffine()` called by `TLevelColumnFx::doCompute()`. Seen once rendering a scene from the app with a second camera (Ztoryc 0.20.1, 2026-12-04); the same render from the app and from `tcomposer` then completed fine, so it is intermittent.
@@ -682,6 +699,25 @@ not portable.
 **Fix:** return when the rounded rect is empty, and when `extract()` gives no raster. Nothing would have been drawn there anyway, so the image does not change.
 **Commit:** not yet committed (2026-12-04).
 **Verified on stock:** no, and not reproduced on Ztoryc either: diagnosed from the crash report and the code. The same lines are in Tahoma2D `upstream/master`. In Ztoryc it is probably more frequent because of the non-translation branch added above it (inverse affine plus 2 px margin), which gives fractional tile edges. OpenToonz not checked.
+
+### First save of a named scene asks to overwrite each of its PSD group levels with itself
+
+**Symptom:** a scene created and named in the Startup popup, project with scene subfolders, a PSD already in `extras/<scene>/` imported as groups: at the first save, one "File …/extras/<scene>/X#<group>#group.psd already exists. Do you want to overwrite it?" dialog per group.
+**Where:** `toonz/sources/toonz/iocommand.cpp`, `IoCmd::takeCareSceneFolderItemsOnSaveSceneAs()`, the `changedFolderLevels` loop.
+**Root cause:** the popup gives the scene its path before it is ever saved, so the first save goes through the "save as" branch with old name == new name. The destination computed for each level is the level's own file; `doesExistFileOrLevel()` finds it and asks. (A first diagnosis here — "the first group copies the file, the next ones find the copy" — was wrong: measured with a probe linked to the real libraries.)
+**Fix:** `if (fp == scene->decodeFilePath(level->getPath())) continue;` before the existence check. "Don't Overwrite" used to skip copying Ztoryc's mouth map as well.
+**Side finding, not fixed:** `TSystem::copyFileOrLevel()` on a `X#group#group.psd` path fails (it copies the literal name), so when the copy is really needed (Save As to another scene name) a grouped PSD is not copied. Measured with the same probe; not tried in the app.
+**Commit:** not yet committed (2026-12-05).
+**Verified on stock:** no; the loop and the popup order are the same in Tahoma2D `upstream/master`. OpenToonz not checked.
+
+### Startup popup: cancelling "save changes?" renames the open scene instead of creating a new one
+
+**Symptom:** with a modified scene open, create a scene from the Startup popup and answer Cancel to "save the changes?": no new scene is created, and the open scene takes the new name, so its next save writes it under that name.
+**Where:** `toonz/sources/toonz/startuppopup.cpp`, `StartupPopup::onCreateButton()`: `CommandManager::instance()->execute(MI_NewScene);` then `getScene()->setScenePath(scenePath);`.
+**Root cause:** `IoCmd::newScene()` returns in silence when `saveSceneIfNeeded()` is cancelled, and the popup goes on to rename whatever scene is open.
+**Fix:** remember the open scene before `newScene()` and stop if it is still the same one afterwards.
+**Commit:** not yet committed (2026-12-05). Found because in Ztoryc a storyboard ended up saved as a new character scene: the log shows no new scene was ever created, so this cancelled (or failed) save is the likely path. Ztoryc also has a Ztoryc-only variant (the Startup popup reopened in DefaultMode, from the standalone Production room or Windows > Startup Popup, renamed the open scene without asking); fixed together, not upstream.
+**Verified on stock:** no, read from Tahoma2D `upstream/master`. OpenToonz not checked.
 
 ### Create Mesh has no undo, and wipes the whole undo history
 

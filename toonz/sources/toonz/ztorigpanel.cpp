@@ -821,9 +821,17 @@ ZtoRigPanel::ZtoRigPanel(QWidget *parent) : TPanel(parent) {
     updateBt->setToolTip(
         tr("Bring into this copy of the character the poses and correctives\n"
            "its library got after the import."));
+    auto *versionBt = new QPushButton(tr("New Version…"), posesTab);
+    versionBt->setToolTip(
+        tr("Save this copy of the character as a new version of it, with\n"
+           "its mouths, poses and clips — after changing its skeleton.\n"
+           "The other scenes with the character offer it when opened."));
     libRow->addWidget(publishBt);
     libRow->addWidget(updateBt);
+    libRow->addWidget(versionBt);
     lay->addLayout(libRow);
+    connect(versionBt, &QPushButton::clicked, this,
+            [this]() { ZtoRigLibrary::showNewVersionDialog(this); });
     connect(publishBt, &QPushButton::clicked, this,
             [this]() { ZtoRigLibrary::showPublishDialog(this); });
     connect(updateBt, &QPushButton::clicked, this, [this]() {

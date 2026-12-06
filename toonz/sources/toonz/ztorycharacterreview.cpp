@@ -14,9 +14,15 @@
 #include "toonz/txsheethandle.h"
 #include "toonz/toonzscene.h"
 #include "toonz/txsheet.h"
+#include "toonz/sceneproperties.h"
+#include "toonz/tproject.h"
+#include "toutputproperties.h"
 #include "toonzqt/dvdialog.h"
+#include "toonzqt/gutil.h"
 #include "toonzqt/icongenerator.h"
 #include "tfilepath.h"
+#include "tlevel_io.h"
+#include "trasterimage.h"
 
 #include <algorithm>
 #include <QDateTime>
@@ -25,6 +31,9 @@
 #include <QFileInfo>
 #include <QMainWindow>
 #include <QObject>
+#include <QApplication>
+#include <QFontMetrics>
+#include <QPainter>
 #include <QPixmap>
 #include <QProgressDialog>
 #include <QRegularExpression>
@@ -44,23 +53,75 @@
 
 namespace {
 
-// The current frame of the scene's top xsheet, 1280 wide on the camera's
-// aspect, saved in <project>/previews/ (the scene's folder without a
-// project). Returns the file, or empty on failure.
+// The frames sent for approval: the scene's In/Out markers (Franco,
+// 2026-12-05: a short turnaround clip instead of one frame). Without markers,
+// the current frame of the top xsheet as before — from inside a sub-scene the
+// current row belongs to the child, so the first frame. Rows are 0-based.
+bool previewRows(ToonzScene *scene, int &r0, int &r1) {
+  TXsheet *top     = scene->getTopXsheet();
+  const int frames = top->getFrameCount();
+  int step         = 1;
+  scene->getProperties()->getPreviewProperties()->getRange(r0, r1, step);
+  if (r0 <= r1 && r0 >= 0 && r0 < frames) {
+    r1 = qMin(r1, frames - 1);
+    return r1 > r0;  // one marked frame is a still, not a clip
+  }
+  TApp *app = TApp::instance();
+  r0 = app->getCurrentXsheet()->getXsheet() == top
+           ? app->getCurrentFrame()->getFrame()
+           : 0;
+  if (r0 < 0 || r0 >= frames) r0 = 0;
+  r1 = r0;
+  return false;
+}
+
+// One frame on a mid grey, whatever the scene's background: the rig is
+// judged on its shapes, and white hides the white parts of a character. The
+// production data is burnt in only here — the scene itself is not touched.
+QImage previewFrame(ToonzScene *scene, int row, const QSize &size,
+                    const QStringList &topLeft, const QString &bottomLeft,
+                    const QString &bottomRight) {
+  TSceneProperties *props = scene->getProperties();
+  const TPixel32 bg       = props->getBgColor();
+  props->setBgColor(TPixel32(128, 128, 128, 255));
+  const QPixmap px = IconGenerator::renderXsheetFrame(
+      scene->getTopXsheet(), row, TDimension(size.width(), size.height()));
+  props->setBgColor(bg);
+  if (px.isNull()) return QImage();
+
+  QImage img = px.toImage().convertToFormat(QImage::Format_ARGB32);
+  QPainter p(&img);
+  p.setRenderHint(QPainter::TextAntialiasing);
+  QFont font = p.font();
+  font.setPixelSize(qMax(12, size.height() / 32));
+  p.setFont(font);
+  const int pad  = font.pixelSize();
+  const int line = QFontMetrics(font).height();
+  auto text = [&](int x, int y, int flags, const QString &s) {
+    const QRect r(x, y, size.width() - 2 * pad, line);
+    p.setPen(QColor(0, 0, 0, 160));  // a shadow keeps it readable on any line
+    p.drawText(r.translated(1, 1), flags, s);
+    p.setPen(Qt::white);
+    p.drawText(r, flags, s);
+  };
+  for (int i = 0; i < topLeft.size(); i++)
+    text(pad, pad + i * line, Qt::AlignLeft, topLeft.at(i));
+  text(pad, size.height() - pad - line, Qt::AlignLeft, bottomLeft);
+  text(pad, size.height() - pad - line, Qt::AlignRight, bottomRight);
+  return img;
+}
+
+// Renders the preview — an mp4 of the In/Out markers, or a png of one frame —
+// 1280 wide on the camera's aspect, in <project>/previews/ (the scene's folder
+// without a project). Returns the file, or empty on failure or cancel.
 QString renderPreview(ToonzScene *scene, const Asset &a, const QString &task) {
   TXsheet *top = scene->getTopXsheet();
-  // The frame on screen, if it is the top xsheet's; from inside a sub-scene
-  // the current row belongs to the child, so the first frame is used.
-  TApp *app = TApp::instance();
-  int row   = app->getCurrentXsheet()->getXsheet() == top
-                  ? app->getCurrentFrame()->getFrame()
-                  : 0;
-  if (row < 0 || row >= top->getFrameCount()) row = 0;
-  const int w   = 1280;
+  int r0, r1;
+  const bool clip = previewRows(scene, r0, r1);
+  const int w     = 1280;
+  // Even: H.264 refuses odd sizes.
   const int h =
-      qMax(1, qRound(w / ZtoryShotOps::xsheetCameraAspect(top)));
-  const QPixmap px = IconGenerator::renderXsheetFrame(top, row, TDimension(w, h));
-  if (px.isNull()) return QString();
+      qMax(2, qRound(w / ZtoryShotOps::xsheetCameraAspect(top)) / 2 * 2);
 
   const QString db = ZtoryModel::instance()->projectDbPath();
   const QString base =
@@ -76,10 +137,67 @@ QString renderPreview(ToonzScene *scene, const Asset &a, const QString &task) {
   auto safe = [](QString n) {
     return n.replace(QRegularExpression("[^A-Za-z0-9_-]"), "_");
   };
-  const QString file =
-      dir + "/" + safe(a.name) + "_" + safe(task) + "_" +
-      QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss") + ".png";
-  return px.save(file, "PNG") ? file : QString();
+  const QString stamp = QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
+  const QString file  = dir + "/" + safe(a.name) + "_" + safe(task) + "_" +
+                       stamp + (clip ? ".mp4" : ".png");
+
+  QString project = ZtoryModel::instance()->kitsuProjectName();
+  if (project.isEmpty())
+    project = QString::fromStdWString(TProjectManager::instance()
+                                          ->getCurrentProject()
+                                          ->getName()
+                                          .getWideString());
+  const QStringList topLeft = {
+      project, a.name + " — " + task,
+      QString::fromStdWString(scene->getScenePath().getWideName())};
+  const QString date =
+      QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm");
+  const QSize size(w, h);
+
+  if (!clip) {
+    const QImage img = previewFrame(scene, r0, size, topLeft, date,
+                                    QObject::tr("frame %1").arg(r0 + 1));
+    return !img.isNull() && img.save(file, "PNG") ? file : QString();
+  }
+
+  const int count = r1 - r0 + 1;
+  QProgressDialog progress(
+      QObject::tr("Rendering the preview of %1…").arg(a.name),
+      QObject::tr("Cancel"), 0, count);
+  progress.setWindowModality(Qt::ApplicationModal);
+  progress.setMinimumDuration(0);
+  bool ok = true;
+  try {
+    TLevelWriterP lw(TFilePath(file.toStdWString()));
+    lw->setFrameRate(
+        scene->getProperties()->getOutputProperties()->getFrameRate());
+    for (int i = 0; i < count && ok; i++) {
+      progress.setValue(i);
+      QApplication::processEvents();
+      if (progress.wasCanceled()) {
+        ok = false;
+        break;
+      }
+      const QImage img = previewFrame(
+          scene, r0 + i, size, topLeft, date,
+          QObject::tr("frame %1  (%2/%3)").arg(r0 + i + 1).arg(i + 1).arg(count));
+      if (img.isNull()) {
+        ok = false;
+        break;
+      }
+      TRasterImageP ri(rasterFromQImage(img));
+      lw->getFrameWriter(TFrameId(i + 1))->save(ri);
+    }
+    // The writer encodes when released, here at the end of the scope.
+  } catch (...) {
+    ok = false;
+  }
+  progress.close();
+  if (!ok || !QFileInfo(file).isFile() || QFileInfo(file).size() == 0) {
+    QFile::remove(file);
+    return QString();
+  }
+  return file;
 }
 
 // Uploads `png` to the asset's Kitsu task, in a comment that sets WFA there.
@@ -174,13 +292,23 @@ void offerWfaOnClose(bool changesDiscarded) {
                       task) != TaskStatus::Wip)
     return;
 
+  // Says what will be sent: a clip of the In/Out markers or one frame, and
+  // how to get the clip, so the markers are not a hidden rule.
+  int r0, r1;
+  const QString what =
+      previewRows(scene, r0, r1)
+          ? QObject::tr("a clip of frames %1-%2 (the In/Out markers)")
+                .arg(r0 + 1)
+                .arg(r1 + 1)
+          : QObject::tr("a preview of frame %1 (set the In/Out markers to "
+                        "send a clip)")
+                .arg(r0 + 1);
   // «Not now» is the default: Enter pressed without reading must not send
   // anything anywhere.
   const int answer = DVGui::MsgBox(
       QObject::tr("%1 — %2 is in progress (WIP).\n\n"
-                  "Send it for approval (WFA), with a preview of the "
-                  "current frame?")
-          .arg(a.name, task),
+                  "Send it for approval (WFA), with %3?")
+          .arg(a.name, task, what),
       QObject::tr("Send for approval"), QObject::tr("Not now"), 1);
   if (answer != 1) return;
 
@@ -393,6 +521,7 @@ void renderCompleted(const TFilePath &rendered) {
 // B1). Unattended, nothing asks: the outcome goes to the queue report.
 static bool g_unattended = false;
 void setUnattended(bool on) { g_unattended = on; }
+bool isUnattended() { return g_unattended; }
 
 bool ensureConnected() {
   KitsuClient *kc = KitsuClient::instance();
@@ -486,6 +615,10 @@ void uploadShotRender(const QString &file, const QString &shotUuid,
                                   TaskStatus::Wfa);
         ZtoryTaskFlow::applyFromServer(ZtoryTaskFlow::Entity::Shot, uuid,
                                        task, TaskStatus::Wfa);
+        // An animation in review means the layout is finished, even if
+        // nobody closed it (Franco, 2026-12-06: it stayed in WIP).
+        if (ZtoryTaskFlow::earlierTasksDone(uuid, task))
+          ZtoryModel::instance()->saveAndNotifyTasks();
         finishUploadBox(box, true, QObject::tr("On Kitsu, waiting for approval"),
                         what);
       });

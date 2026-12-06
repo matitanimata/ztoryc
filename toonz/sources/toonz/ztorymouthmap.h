@@ -213,6 +213,12 @@ bool load(const TFilePath &ownerPath, const QString &subScene, MouthMap &out,
 bool save(const TFilePath &ownerPath, const QString &subScene,
           const MouthMap &map, QString *error = nullptr);
 
+//! Ztoryc: goes up at every save() and saveColumnTags(). A mark changes no
+//! level name, so ZtoRig > Mouths, which rebuilds its list only when the
+//! scene's levels change, kept showing the list from before the mark
+//! (Franco, 2026-12-05: the marked mouth sub-scene never appeared).
+int revision();
+
 //! The marked mouth columns in the `.zmouth` of \p ownerPath (a scene).
 void loadColumnTags(const TFilePath &ownerPath, QVector<MouthColumnTag> *out);
 

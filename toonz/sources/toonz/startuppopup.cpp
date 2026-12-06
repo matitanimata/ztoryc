@@ -1402,8 +1402,23 @@ void StartupPopup::onCreateButton() {
   }
   // For CreateMode (File > New Scene), create the blank scene now — we
   // intentionally deferred this so Cancel doesn't destroy the open scene.
-  // For DefaultMode the blank scene was already created by TApp init.
-  if (m_mode == CreateMode) IoCmd::newScene();
+  // DefaultMode used to trust that the blank scene from TApp init was still
+  // the open one. True at cold start, false when the popup is reopened (the
+  // standalone Production room, Windows > Startup Popup): the open scene was
+  // then just renamed. Any scene that is not that blank one is now replaced
+  // first. The Altopascio storyboard was saved as the new character scene
+  // SCIMMIA (Franco, 2026-12-05) with no new scene in the log, i.e. through
+  // the cancelled-save case handled just below.
+  {
+    TSceneHandle *sh  = TApp::instance()->getCurrentScene();
+    ToonzScene *before = sh->getScene();
+    if (m_mode == CreateMode || !before->isUntitled() || sh->getDirtyFlag()) {
+      IoCmd::newScene();
+      // newScene() gives up in silence, keeping the open scene, when "save the
+      // changes?" is cancelled. Going on would rename that scene: stop here.
+      if (sh->getScene() == before) return;
+    }
+  }
 
   TApp *app2    = TApp::instance();
   ToonzScene *s = app2->getCurrentScene()->getScene();

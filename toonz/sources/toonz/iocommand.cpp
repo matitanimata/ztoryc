@@ -3443,6 +3443,12 @@ bool IoCmd::takeCareSceneFolderItemsOnSaveSceneAs(
       fp = fp.getParentDir().getParentDir() + TFilePath(newSceneName) +
            fp.withoutParentDir();
       fp = TFilePath(newSceneFolder.getParentDir()) + fp;
+      // Ztoryc: a scene named in the Startup popup and saved for the first
+      // time keeps its levels in extras/<name>/ already: the "new" place IS
+      // the file itself. Asking to overwrite it with itself showed one dialog
+      // per PSD group, and "Don't Overwrite" skipped the mouth map copy too
+      // (Franco, 2026-12-05: "mi da noia dal 2006").
+      if (fp == scene->decodeFilePath(level->getPath())) continue;
       // check the level existence
       if (TSystem::doesExistFileOrLevel(fp)) {
         bool overwrite = (policy == YES_FOR_ALL);

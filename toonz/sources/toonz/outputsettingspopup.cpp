@@ -1268,13 +1268,30 @@ void OutputSettingsPopup::onSaveAndQueueClicked() {
   // The queue renders the scene FILE: what is not saved is not rendered.
   if (!IoCmd::saveAll()) return;
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
-  if (!scene || scene->isUntitled()) return;
+  // ⚠️ In a popup, not DVGui::info(): that one only reaches the message
+  // centre, so «added to the queue» was never seen and nobody knew whether
+  // the scene had gone in (Franco, 2026-12-06). The failures were silent too.
+  if (!scene || scene->isUntitled()) {
+    DVGui::MsgBoxInPopup(DVGui::WARNING,
+                         tr("Save the scene with a name first: the render "
+                            "queue renders the scene file."));
+    return;
+  }
   const TFilePath scenePath = scene->decodeFilePath(scene->getScenePath());
-  if (!ZtoryRenderQueue::addScene(scenePath)) return;
-  DVGui::info(tr("%1 added to the render queue (%2 waiting).\nThe queue starts "
-                 "from the Tasks panel, or when you quit Ztoryc.")
-                  .arg(QString::fromStdWString(scenePath.getWideName()))
-                  .arg(ZtoryRenderQueue::queuedCount()));
+  if (!ZtoryRenderQueue::addScene(scenePath)) {
+    DVGui::MsgBoxInPopup(DVGui::WARNING,
+                         tr("%1 could not be added to the render queue: the "
+                            "Tasks panel, which holds the queue, did not open.")
+                             .arg(QString::fromStdWString(
+                                 scenePath.getWideName())));
+    return;
+  }
+  DVGui::MsgBoxInPopup(
+      DVGui::INFORMATION,
+      tr("%1 added to the render queue (%2 waiting).\nThe queue starts "
+         "from the Tasks panel, or when you quit Ztoryc.")
+          .arg(QString::fromStdWString(scenePath.getWideName()))
+          .arg(ZtoryRenderQueue::queuedCount()));
 }
 
 //-----------------------------------------------------------------------------

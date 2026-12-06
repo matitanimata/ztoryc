@@ -1,3 +1,55 @@
+## [2026-12-05/07] — Altopascio: bocche e scheletri, coda dei render, crash del pannello Tasks, layout → Done, Shot Board congelato
+
+### Fixed
+- **Crash a «Render, Then Quit»** (`tasksviewer.cpp`): il pannello Tasks chiuso restava osservatore di
+  `BatchesController` e il `notify` successivo leggeva un oggetto distrutto (`notifyObserver`, sh040).
+  Riprodotto sotto lldb, corretto con `detach` nel distruttore, verificato. C'e' anche in Tahoma stock.
+- **Coda dei render** (`batches.cpp`, `outputsettingspopup.cpp`): «aggiunto alla coda» ora e' un
+  popup vero (prima finiva nel centro messaggi e Franco non sapeva se la scena era stata presa);
+  avviso se la scena non ha nome o la coda non si apre; il rapporto non perde piu' un render fallito
+  prima della chiusura (dedotto, non osservato); il rapporto si scrive SOLO in «Render, Then Quit»;
+  il riquadro «Done» sparisce da solo dopo 8 s (un «Failed» resta).
+- **Chiusura con la lista dei task da salvare** (`batches.cpp`, `onExit`): «Save» con la finestra del
+  file annullata, o la domanda chiusa con Esc, chiudevano l'app perdendo la lista. Ora resta aperta.
+- **Layout che restava in WIP con l'animazione gia' in WFA** (`ztorytaskflow.cpp` `earlierTasksDone`,
+  chiamata da `kitsuclient.cpp` e da `ztorycharacterreview.cpp` `uploadShotRender`): i compiti
+  precedenti ancora Todo/Ready/WIP vanno a Done. La prima versione copriva solo il caricamento da
+  cartella; Franco carica dal render. Solo per i caricamenti futuri.
+- **Shot Board che cambiava muovendo la camera dello shot** (`storyboardpanel.cpp`
+  `writeStoryboardPanels`, `ztoryanimatic.cpp` `loadExportedShot`): all'export lo shot riceve un PNG
+  per pannello, com'e' nel Board, in `extras/<shot>/storyboard/panel_NN.png`; lo Shot Board mostra
+  quelli. Gli shot esportati prima restano col vecchio comportamento (deciso da Franco: non serve).
+- **Tendina dei livelli bocca** (`ztorigmouths.cpp`): mostrava bocche di altri personaggi (cache non
+  ricostruita entrando nella sotto-scena) e la stessa sotto-scena tre volte (`sub_2` ripetuti).
+- **Popup «Done:» ripetuto** per lo stesso set di bocche (`ztorymouthlibrary.cpp`, coppie doppie).
+- **`.zmouth` non copiato** caricando un personaggio come sotto-scena e salvando
+  (`toonzlib/sceneresources.cpp`, `SceneLevel::save`: i livelli PSD a gruppi perdevano la mappa).
+- Dalle sessioni del 05/12: popup di avvio che rinominava la scena aperta (SCIMMIA salvata sopra lo
+  storyboard), «already exists» per ogni gruppo PSD, chiavi dello scheletro un fotogramma avanti,
+  scheletri collegati (`exposedAt`), audio udito durante l'export degli shot, clip turnaround per la
+  review dei personaggi, domande ZtoRig ripetute negli shot, campi T: del Board.
+
+### Upstream candidates
+- «A closed Tasks panel stays registered with the render queue: crash at the next notify».
+- «Quitting with an unsaved task list: Cancel in the Save dialog still quits» — non verificato su stock.
+
+### Notes
+- **Altopascio**: in `SCIMMIA.tnz` e in sh040/160/180/280/310 restano livelli inutilizzati
+  «occhio 0» (errore di caricamento in sh040): li toglie Franco a mano.
+- **Errore mio, 06/12 alle 17:17**: un controllo di sintassi ha preso la riga di LINK di ninja e ha
+  copiato le dylib dentro l'app aperta. Rifatta la build; memoria aggiornata (filtro `-c` obbligatorio).
+- **Da collaudare** (su progetto di prova): dedupe `sub_2`, `.zmouth` copiato, layout → Done, scena
+  senza nome in coda, rapporto dopo un render fallito con «Render, Then Quit», PNG dello Shot Board.
+
+### Review
+- `ztoryc-reviewer`: nessun bloccante. Corretto subito: copia del `.zmouth` in `SceneLevel::save` dentro un
+  try/catch (non puo' piu' far fallire il salvataggio). Rimandati: PNG dello Shot Board stantii se si
+  ridisegna senza riesportare (domanda a Franco), PNG nel progetto sorgente con export in cartella
+  esterna, `processEvents` nel render della clip turnaround durante la chiusura, firma della cache
+  bocche con l'indirizzo dell'xsheet, `saveDeclined` senza controllo dell'esito.
+- `license-guard`: OK con riserve — SCANOSS non completato (OSSKB 504 «at capacity»); 59
+  `bad_request-*.txt` non tracciati nella radice, da non committare (proposta: `.gitignore`).
+
 ## [2026-12-04 sera] — Montaggio dei render di Cascina in Resolve, crash del render di sh550 B, crash su Windows di Montegiorgio
 
 ### Fixed

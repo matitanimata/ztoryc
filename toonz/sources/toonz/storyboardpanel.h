@@ -97,6 +97,9 @@ public:
   explicit PanelWidget(QWidget *parent = nullptr);
   void setShotIndex(int si);
   void setPanelIndex(int pi, int total);
+  // T: takes arrows and typing only on the first panel, and not while the
+  // animatic's video track is locked.
+  void updateTotalEditable();
   void setFps(int fps);
   void setDuration(int frames);
   void setTotalDuration(int frames);
@@ -204,7 +207,7 @@ class StoryboardPanel final : public TPanel {
   void rebuildFollowSpans();
   int  timelineFrameOfPanel(int shotIdx, int panelIdx);
   void setFollowMarker(int shotIdx, int panelIdx, bool scroll);
-  void onFollowFrameChanged();
+  void onFollowFrameChanged(bool scroll = true);
 QToolButton *m_numberingBtn;   // ⚙ Numbering config button
 QToolButton *m_lockBoardBtn = nullptr;  // Lock Storyboard (approved)
   QTimer      *m_panelDetectTimer;
@@ -423,6 +426,8 @@ public:
   // Empty pixmap if the Board hasn't rendered it yet (rendering is lazy).
   QPixmap firstPanelThumbnail(int shotIdx) const;
   void refreshFromScene();
+  // The animatic's video lock changed: the T: fields follow it.
+  void refreshDurationLock();
   ZtoryBoardSnap captureSnapshot();
   void restoreFromSnapshot(const ZtoryBoardSnap &snap);
 

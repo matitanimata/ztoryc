@@ -42,6 +42,7 @@
 #include <QProgressBar>
 #include <QLabel>
 #include <QFrame>
+#include <QTimer>
 #include <QPointer>
 #include <QHostInfo>
 
@@ -175,6 +176,16 @@ void RenderProgressMessage::onDeliver() {
   g_progressBox->move(mw->width() - g_progressBox->width() - 16, 60);
   g_progressBox->show();
   g_progressBox->raise();
+  // A finished render needs no answer: the box goes away by itself, unless
+  // another render has started meanwhile (Franco, 2026-12-06: the last
+  // «Done» stayed on screen after its upload had already gone to Kitsu).
+  // A failure stays, to be read.
+  static int generation = 0;
+  const int mine        = ++generation;
+  if (m_phase == Done)
+    QTimer::singleShot(8000, g_progressBox, [mine]() {
+      if (mine == generation && g_progressBox) g_progressBox->hide();
+    });
 }
 
 //! Ztoryc: one line of the queue report shown when Ztoryc next opens
@@ -207,6 +218,7 @@ public:
                (m_attempts > 1 ? QObject::tr(", also at the second attempt")
                                : QString());
     ZtoryRenderQueue::noteRender(m_name, m_output, result);
+    g_doneInFlight--;
   }
 
   TThread::Message *clone() const override {
@@ -523,10 +535,16 @@ commandline += " -id " + task->m_id;*/
     task->m_status      = Aborted;
     task->m_failedSteps = task->m_to - task->m_from + 1;
   }
-  if (top)
+  // Counted until written, as RenderDoneMessage is: the task is already
+  // Completed/Aborted, so without this the automatic quit could close before
+  // the main thread notes the outcome — and a failed render left no report
+  // at all (only successes were counted; Franco, 2026-12-06).
+  if (top) {
+    g_doneInFlight++;
     QueueReportMessage(task->m_name, task->m_outputPath, statusOK, attempts,
                        computed, total, failure)
         .send();
+  }
 
   task->m_completionDate = QDateTime::currentDateTime();
 
@@ -1094,10 +1112,15 @@ void BatchesController::onExit(bool &ret) {
                       tr("Save"), tr("Discard"), tr("Cancel"), 1);
 
   ret = true;
-  if (answer == 3)
+  // Ztoryc (Franco, 2026-12-06): Cancel, or the box closed (0), keeps the app
+  // open; so does Save when its file dialog is cancelled — the list is still
+  // unsaved, and quitting would drop it after the user chose to keep it.
+  if (answer == 3 || (m_dirtyFlag && answer == 0))
     ret = false;
-  else if (answer == 1)
+  else if (answer == 1) {
     save();
+    if (m_dirtyFlag) ret = false;
+  }
 }
 
 //------------------------------------------------------------------------------
@@ -1596,6 +1619,10 @@ static const char *kReportGroup = "ZtorycRenderQueueReport";
 
 void noteRender(const QString &name, const QString &output,
                 const QString &result) {
+  // Only for «Render, Then Quit»: with Ztoryc open the render box and the
+  // upload box already said how it went (Franco, 2026-12-06: the report came
+  // up at the next launch for renders he had watched).
+  if (!ZtoryShotReview::isUnattended()) return;
   QSettings s;
   s.beginGroup(kReportGroup);
   const QString key = QString::number(s.childGroups().size() + 1).rightJustified(4, '0');

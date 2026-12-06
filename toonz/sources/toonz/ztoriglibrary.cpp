@@ -25,6 +25,7 @@
 #include "tundo.h"
 
 #include <QCheckBox>
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -149,6 +150,50 @@ bool loadLibrary(const TFilePath &charScene, Library *lib) {
   return !rx.hasError();
 }
 
+static void writePose(QXmlStreamWriter &w, const LibPose &p) {
+  w.writeStartElement("pose");
+  w.writeAttribute("name", p.name);
+  w.writeAttribute("mode", QString::number(p.mode));
+  if (p.isBase) w.writeAttribute("base", "1");
+  for (const PosePart &pp : p.parts) {
+    w.writeStartElement("part");
+    w.writeAttribute("column", pp.column);
+    QStringList skels;
+    for (int s : pp.skelIds) skels << QString::number(s);
+    if (!skels.isEmpty()) w.writeAttribute("skels", skels.join(' '));
+    for (const auto &d : pp.deltas) {
+      w.writeStartElement("d");
+      w.writeAttribute("v", d.first);
+      QStringList vals;
+      for (double x : d.second) vals << QString::number(x, 'g', 12);
+      w.writeAttribute("values", vals.join(' '));
+      w.writeEndElement();
+    }
+    w.writeEndElement();
+  }
+  w.writeEndElement();
+}
+
+static void writeCorrective(QXmlStreamWriter &w, const LibCorrective &lc) {
+  w.writeStartElement("corrective");
+  w.writeAttribute("name", lc.c.m_name);
+  w.writeAttribute("column", lc.column);
+  w.writeAttribute("mesh", lc.meshPrint);
+  w.writeAttribute("driver", lc.c.m_driverVertexName);
+  w.writeAttribute("rest", QString::number(lc.c.m_restAngle, 'g', 12));
+  w.writeAttribute("full", QString::number(lc.c.m_fullAngle, 'g', 12));
+  for (const auto &m : lc.c.m_deltas)
+    for (const auto &v : m.second) {
+      w.writeStartElement("o");
+      w.writeAttribute("m", QString::number(m.first));
+      w.writeAttribute("v", QString::number(v.first));
+      w.writeAttribute("x", QString::number(v.second.x, 'g', 12));
+      w.writeAttribute("y", QString::number(v.second.y, 'g', 12));
+      w.writeEndElement();
+    }
+  w.writeEndElement();
+}
+
 bool saveLibrary(const TFilePath &charScene, const Library &lib,
                  QString *why) {
   const QString path = libraryFile(charScene).getQString();
@@ -165,48 +210,8 @@ bool saveLibrary(const TFilePath &charScene, const Library &lib,
   w.writeStartDocument();
   w.writeStartElement("ztorig-library");
   w.writeAttribute("version", "1");
-  for (const LibPose &p : lib.poses) {
-    w.writeStartElement("pose");
-    w.writeAttribute("name", p.name);
-    w.writeAttribute("mode", QString::number(p.mode));
-    if (p.isBase) w.writeAttribute("base", "1");
-    for (const PosePart &pp : p.parts) {
-      w.writeStartElement("part");
-      w.writeAttribute("column", pp.column);
-      QStringList skels;
-      for (int s : pp.skelIds) skels << QString::number(s);
-      if (!skels.isEmpty()) w.writeAttribute("skels", skels.join(' '));
-      for (const auto &d : pp.deltas) {
-        w.writeStartElement("d");
-        w.writeAttribute("v", d.first);
-        QStringList vals;
-        for (double x : d.second) vals << QString::number(x, 'g', 12);
-        w.writeAttribute("values", vals.join(' '));
-        w.writeEndElement();
-      }
-      w.writeEndElement();
-    }
-    w.writeEndElement();
-  }
-  for (const LibCorrective &lc : lib.correctives) {
-    w.writeStartElement("corrective");
-    w.writeAttribute("name", lc.c.m_name);
-    w.writeAttribute("column", lc.column);
-    w.writeAttribute("mesh", lc.meshPrint);
-    w.writeAttribute("driver", lc.c.m_driverVertexName);
-    w.writeAttribute("rest", QString::number(lc.c.m_restAngle, 'g', 12));
-    w.writeAttribute("full", QString::number(lc.c.m_fullAngle, 'g', 12));
-    for (const auto &m : lc.c.m_deltas)
-      for (const auto &v : m.second) {
-        w.writeStartElement("o");
-        w.writeAttribute("m", QString::number(m.first));
-        w.writeAttribute("v", QString::number(v.first));
-        w.writeAttribute("x", QString::number(v.second.x, 'g', 12));
-        w.writeAttribute("y", QString::number(v.second.y, 'g', 12));
-        w.writeEndElement();
-      }
-    w.writeEndElement();
-  }
+  for (const LibPose &p : lib.poses) writePose(w, p);
+  for (const LibCorrective &lc : lib.correctives) writeCorrective(w, lc);
   w.writeEndElement();
   w.writeEndDocument();
   if (!f.commit()) {
@@ -214,6 +219,71 @@ bool saveLibrary(const TFilePath &charScene, const Library &lib,
     return false;
   }
   return true;
+}
+
+// ── What a scene said NO to ──────────────────────────────────────────────
+// Once the user has decided, opening the scene asks nothing more (Franco,
+// 2026-12-05: in the Cascina shots the same questions came back at every
+// opening). Only the NOs are kept: a yes changes the scene, and once it is
+// saved there is nothing left to ask. Most of the repeats were not even a
+// no: a pose that differs comes unticked, and OK with it unticked left
+// everything as it was — the same dialog the next time.
+// Beside the scene, «sh280.zrigdecisions»: it goes with the scene on Drive
+// and holds on every machine. A pose is remembered by its CONTENT: published
+// again, changed, it is asked about again.
+struct Declined {
+  QHash<QString, int> versions;  // version base (lower case) -> highest refused
+  QSet<QString> items;           // character + '|' + itemPrint
+};
+
+TFilePath declinedFile(const TFilePath &scene) {
+  return scene.withType("zrigdecisions");
+}
+
+void loadDeclined(const TFilePath &scene, Declined *d) {
+  QFile f(declinedFile(scene).getQString());
+  if (!f.open(QIODevice::ReadOnly)) return;
+  QXmlStreamReader rx(&f);
+  while (!rx.atEnd()) {
+    if (rx.readNext() != QXmlStreamReader::StartElement) continue;
+    const QXmlStreamAttributes a = rx.attributes();
+    if (rx.name() == QLatin1String("version"))
+      d->versions[a.value("base").toString()] =
+          std::max(d->versions.value(a.value("base").toString()),
+                   a.value("declined").toInt());
+    else if (rx.name() == QLatin1String("item"))
+      d->items.insert(a.value("key").toString());
+  }
+}
+
+void saveDeclined(const TFilePath &scene, const Declined &d) {
+  QSaveFile f(declinedFile(scene).getQString());
+  if (!f.open(QIODevice::WriteOnly)) return;
+  QXmlStreamWriter w(&f);
+  w.setAutoFormatting(true);
+  w.writeStartDocument();
+  w.writeStartElement("ztorig-decisions");
+  w.writeAttribute("version", "1");
+  for (auto it = d.versions.constBegin(); it != d.versions.constEnd(); ++it) {
+    w.writeStartElement("version");
+    w.writeAttribute("base", it.key());
+    w.writeAttribute("declined", QString::number(it.value()));
+    w.writeEndElement();
+  }
+  for (const QString &k : d.items) {
+    w.writeStartElement("item");
+    w.writeAttribute("key", k);
+    w.writeEndElement();
+  }
+  w.writeEndElement();
+  w.writeEndDocument();
+  f.commit();
+}
+
+TFilePath currentScenePath() {
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  if (!scene || scene->isUntitled()) return TFilePath();
+  return scene->decodeFilePath(scene->getScenePath());
 }
 
 // Two stored numbers are the same value when they differ by less than a
@@ -555,6 +625,22 @@ struct Offer {
   QString how;     // for a changed one: WHAT differs, said to the user
 };
 
+// A library item by its content: the same serialization as the .zrig, hashed.
+QString itemKey(const QString &character, const Library &lib,
+                const Offer &o) {
+  QBuffer buf;
+  buf.open(QIODevice::WriteOnly);
+  QXmlStreamWriter w(&buf);
+  if (o.kind == Offer::Pose)
+    writePose(w, lib.poses[o.index]);
+  else
+    writeCorrective(w, lib.correctives[o.index]);
+  return character + '|' +
+         QString::fromLatin1(
+             QCryptographicHash::hash(buf.data(), QCryptographicHash::Md5)
+                 .toHex());
+}
+
 // What differs between two correctives of the same name and column.
 QString correctiveDifference(const LibCorrective &a, const LibCorrective &b) {
   if (a.meshPrint != b.meshPrint) return QObject::tr("mesh");
@@ -799,6 +885,35 @@ void merge(Library *dst, const Library &src, const QVector<Offer> &chosen) {
   }
 }
 
+// What travels with a character scene besides the .tnz: the mouths (the
+// scene's .zmouth: mouth columns and their maps, by sub-scene name) and the
+// clips folder. The levels' own .zmouth follow by themselves: the new version
+// uses the same level files. Nothing already there is overwritten (Franco,
+// 2026-12-05: Giuliano's skeleton edited in sh030, «con tutti i suoi file
+// annessi»).
+// NOT the .zrig: the new version's poses are already IN its scene, and the
+// old .zrig wins over them on a name (effectiveLibrary) — v1's poses would be
+// offered as «differs» at every opening of v2, and taken, would undo the ones
+// redone on the new skeleton.
+static void copyAttachedFiles(const TFilePath &from, const TFilePath &to) {
+  const QString srcMouth = from.withType("zmouth").getQString();
+  const QString dstMouth = to.withType("zmouth").getQString();
+  if (QFileInfo::exists(srcMouth) && !QFileInfo::exists(dstMouth))
+    QFile::copy(srcMouth, dstMouth);
+  // Same rule as clipsFolder() in ztorigclips.cpp: «<scene>_clips» beside it.
+  auto clipsOf = [](const TFilePath &s) {
+    return (s.getParentDir() + TFilePath(s.getWideName() + L"_clips"))
+        .getQString();
+  };
+  const QDir srcClips(clipsOf(from));
+  if (!srcClips.exists()) return;
+  const QString dstClips = clipsOf(to);
+  QDir().mkpath(dstClips);
+  for (const QString &f : srcClips.entryList(QDir::Files))
+    if (!QFileInfo::exists(dstClips + "/" + f))
+      QFile::copy(srcClips.filePath(f), dstClips + "/" + f);
+}
+
 // A v2 of the character from the copy being worked on: this sub-scene saved
 // as a scene of its own beside the original, with its asset in the tracker.
 // Its library starts with what is being published.
@@ -858,6 +973,7 @@ bool createVersion2(const Context &ctx, TFilePath *newScene, QString *why) {
     return false;
   }
   ZtoryCharacter::setRole(newScene->getQString(), "character");
+  copyAttachedFiles(ctx.libScene, *newScene);
   ZtoryModel *m = ZtoryModel::instance();
   QString type;
   for (const Asset &a : m->assets())
@@ -1045,6 +1161,65 @@ void ZtoRigLibrary::showPublishDialog(QWidget *parent, bool onSave) {
                           "and corrective of this scene."));
 }
 
+bool ZtoRigLibrary::isDeclined(const QString &key) {
+  const TFilePath scene = currentScenePath();
+  if (scene.isEmpty()) return false;
+  Declined d;
+  loadDeclined(scene, &d);
+  return d.items.contains(key);
+}
+
+void ZtoRigLibrary::setDeclined(const QStringList &declined,
+                                const QStringList &taken) {
+  const TFilePath scene = currentScenePath();
+  if (scene.isEmpty() || (declined.isEmpty() && taken.isEmpty())) return;
+  Declined d;
+  loadDeclined(scene, &d);
+  for (const QString &k : taken) d.items.remove(k);
+  for (const QString &k : declined) d.items.insert(k);
+  saveDeclined(scene, d);
+}
+
+void ZtoRigLibrary::showNewVersionDialog(QWidget *parent) {
+  const QString title = QObject::tr("New version of the character");
+  Context ctx;
+  if (!currentContext(&ctx)) {
+    // At the top of a shot: fine when there is only one character to mean.
+    const QVector<Context> ctxs = allContexts();
+    if (ctxs.size() != 1) {
+      QMessageBox::information(
+          parent, title,
+          ctxs.isEmpty()
+              ? QObject::tr("No character here. Open the character's scene, "
+                            "or a shot with the character in it.")
+              : QObject::tr("More than one character here: enter the "
+                            "sub-scene of the one to make a new version of."));
+      return;
+    }
+    ctx = ctxs.first();
+  }
+  QString why;
+  TFilePath created;
+  if (!createVersion2(ctx, &created, &why)) {
+    if (!why.isEmpty()) QMessageBox::warning(parent, title, why);
+    return;
+  }
+  const QString name = QString::fromStdWString(created.getWideName());
+  QMessageBox::information(
+      parent, title,
+      QObject::tr("%1 saved beside %2, with its poses, mouths and clips.")
+              .arg(name)
+              .arg(QString::fromStdWString(ctx.libScene.getWideName())) +
+          (ctx.isLibraryScene
+               ? QString()
+               : QObject::tr("\n\nThis shot now uses %1: save the scene to "
+                             "keep it.")
+                     .arg(name)) +
+          QObject::tr("\n\nThe other scenes with %1 will offer the new "
+                      "version when they are opened.")
+              .arg(ctx.character));
+}
+
 static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
                       bool ask = true) {
   const QString title = QObject::tr("Update poses from the library");
@@ -1085,6 +1260,17 @@ static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
     fitting = asked;
   }
   if (!ask) fitting.clear();  // only the automatic part, no question
+  // At opening, what this scene already said no to is not asked again.
+  const TFilePath scenePath = currentScenePath();
+  Declined declined;
+  if (onOpen && !scenePath.isEmpty()) {
+    loadDeclined(scenePath, &declined);
+    QVector<Offer> still;
+    for (const Offer &o : fitting)
+      if (!declined.items.contains(itemKey(ctx.character, lib, o))) still << o;
+    fitting = still;
+  }
+  const QVector<Offer> askedNow = fitting;
   if (!fitting.isEmpty() &&
       !choose(parent, title,
               ctx.isLibraryScene
@@ -1101,6 +1287,23 @@ static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
               QObject::tr("Don't ask again when opening a scene (the Update "
                           "button in ZtoRig stays)")))
     fitting.clear();
+  // What was asked and not taken — unticked at OK, or «Not now» — is this
+  // scene's answer: remembered (the Update button offers it again).
+  if (!scenePath.isEmpty() && !askedNow.isEmpty()) {
+    QSet<QString> taken;
+    for (const Offer &o : fitting) taken << itemKey(ctx.character, lib, o);
+    const int before = declined.items.size();
+    if (!onOpen) loadDeclined(scenePath, &declined);
+    for (const Offer &o : askedNow) {
+      const QString k = itemKey(ctx.character, lib, o);
+      if (taken.contains(k))
+        declined.items.remove(k);
+      else
+        declined.items.insert(k);
+    }
+    if (declined.items.size() != before || !onOpen)
+      saveDeclined(scenePath, declined);
+  }
   fitting += automatic;
   if (fitting.isEmpty()) return true;
   auto *undo = new RigLibraryUndo();
@@ -1113,6 +1316,21 @@ static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
   }
   undo->capture(parts, true);
   TUndoManager::manager()->add(undo);
+  // What was applied must now be the same as the library's: if not, the
+  // question would come back at every opening however it is answered.
+  {
+    const QVector<Offer> left = differences(lib, collect(parts));
+    for (const Offer &o : fitting)
+      for (const Offer &l : left)
+        if (l.kind == o.kind && l.index == o.index)
+          qWarning("[ZTORIG] %s «%s» still differs after the update: %s",
+                   o.kind == Offer::Pose ? "pose" : "corrective",
+                   (o.kind == Offer::Pose ? lib.poses[o.index].name
+                                          : lib.correctives[o.index].c.m_name)
+                       .toUtf8()
+                       .constData(),
+                   l.how.toUtf8().constData());
+  }
   TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   // Said, not silent: what came in from the library, and how to take it back.
@@ -1130,9 +1348,12 @@ static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
   return true;
 }
 
+static bool offerNewerVersions(QWidget *parent, bool onOpen = true);
+
 void ZtoRigLibrary::showUpdateDialog(QWidget *parent, bool onOpen) {
+  // From the button, a newer version too, even one said no to at opening.
+  bool any = !onOpen && offerNewerVersions(parent, false);
   const QVector<Context> ctxs = allContexts();
-  bool any = false;
   for (const Context &ctx : ctxs) any |= updateFor(ctx, parent, onOpen);
   if (!any && !onOpen)
     QMessageBox::information(
@@ -1227,7 +1448,9 @@ static TXshLevel *childLevelOf(ToonzScene *scene, TXsheet *xsh) {
 }
 
 // Returns true when the scene was changed.
-static bool offerNewerVersions(QWidget *parent) {
+// `onOpen`: a version this scene said no to is not offered again; from the
+// Update button it is.
+static bool offerNewerVersions(QWidget *parent, bool onOpen) {
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
   if (!scene || scene->isUntitled()) return false;
   // The loading works on the CURRENT xsheet: only at the top of the scene.
@@ -1246,6 +1469,9 @@ static bool offerNewerVersions(QWidget *parent) {
       ZtoryMouthLibrary::characterScenesByName();
   bool changed = false;
   QSet<QString> asked;
+  const TFilePath scenePath = currentScenePath();
+  Declined declined;
+  loadDeclined(scenePath, &declined);
   for (const Context &ctx : ctxs) {
     const QString base = versionBase(fileKey(ctx.libScene));
     if (asked.contains(base)) continue;
@@ -1263,6 +1489,7 @@ static bool offerNewerVersions(QWidget *parent) {
       }
     }
     if (newest.isEmpty() || present.contains(fileKey(newestScene))) continue;
+    if (onOpen && best <= declined.versions.value(base)) continue;
     TXshLevel *oldLevel = childLevelOf(scene, ctx.xsh);
     if (!oldLevel) continue;
 
@@ -1271,19 +1498,30 @@ static bool offerNewerVersions(QWidget *parent) {
     box.setWindowTitle(title);
     box.setIcon(QMessageBox::Question);
     box.setText(QObject::tr("This scene uses %1, and %2 is newer.\n\nLoad %2 "
-                            "in its place?")
+                            "in its place?\n\nKeeping %1, this scene will not "
+                            "ask again: «Update from Library…» in ZtoRig, at "
+                            "the top of the scene, offers %2 any time.")
                     .arg(ctx.character, newest));
     QPushButton *replace = box.addButton(
         QObject::tr("Load %1, discard previous version").arg(newest),
         QMessageBox::AcceptRole);
     QPushButton *both = box.addButton(
         QObject::tr("Load %1, keep both").arg(newest), QMessageBox::ActionRole);
-    box.addButton(QObject::tr("Not now"), QMessageBox::RejectRole);
+    box.addButton(QObject::tr("Keep %1").arg(ctx.character),
+                  QMessageBox::RejectRole);
     // Enter keeps both: discarding has no undo (Franco, 2026-11-27).
     box.setDefaultButton(both);
     box.exec();
     const bool discard = box.clickedButton() == replace;
-    if (!discard && box.clickedButton() != both) continue;
+    if (!discard && box.clickedButton() != both) {
+      // A no, said once (Franco, 2026-12-05). Esc counts too: closing the
+      // question is an answer, or it is the same question at every opening.
+      if (!scenePath.isEmpty()) {
+        declined.versions[base] = best;
+        saveDeclined(scenePath, declined);
+      }
+      continue;
+    }
     // The dialog runs its own event loop: the scene may have changed meanwhile.
     if (TApp::instance()->getCurrentScene()->getScene() != scene ||
         childLevelOf(scene, ctx.xsh) != oldLevel)

@@ -198,8 +198,12 @@ static void writeColumnTags(QXmlStreamWriter &xml,
   }
 }
 
+static int s_revision = 0;
+int ZtoryMouthMap::revision() { return s_revision; }
+
 bool ZtoryMouthMap::save(const TFilePath &ownerPath, const QString &subScene,
                          const MouthMap &map, QString *error) {
+  ++s_revision;
   auto fail = [&](const QString &msg) {
     if (error) *error = msg;
     return false;
@@ -397,6 +401,7 @@ void ZtoryMouthMap::loadColumnTags(const TFilePath &ownerPath,
 bool ZtoryMouthMap::saveColumnTags(const TFilePath &ownerPath,
                                    const QVector<MouthColumnTag> &tags,
                                    QString *error) {
+  ++s_revision;
   if (error) error->clear();
   const TFilePath p = pathFor(ownerPath);
   if (p.isEmpty()) {

@@ -160,6 +160,11 @@ void TasksViewer::update() {
 }
 
 TasksViewer::~TasksViewer() {
+  // Attached in the constructor, never detached: a Tasks panel opened and
+  // closed left a dangling observer, and the next notify() called into freed
+  // memory — Ztoryc crashed at «Render, Then Quit» (startQueued -> notify ->
+  // notifyObserver, sh040, Franco 2026-12-06). Stock Tahoma has the same gap.
+  BatchesController::instance()->detach(this);
   // m_treeView (child widget) is deleted by Qt here, which also deletes its
   // TaskTreeModel child. Clear the pointer in BatchesController so the next
   // TasksViewer instance creates a fresh model instead of using a dangling ptr.

@@ -231,6 +231,26 @@ void SceneLevel::save() {
           TXshSimpleLevel::copyFiles(actualFp, oldActualPath);
         } catch (...) {
         }
+        // Ztoryc: a PSD layer level's mouths are «name#group#mode.zmouth», but
+        // copyFiles() got the PSD's own path (restorePsdPath took the group
+        // off), so it looked for «name.zmouth» and the map stayed behind. A
+        // character loaded as a sub-scene reached the shot without its mouths
+        // (sh040, SCIMMIA: Franco, 2026-12-06). Not over a map the shot has
+        // already: that one may be a variant made there.
+        if (oldActualPath != m_oldActualPath) {
+          const TFilePath srcMouths =
+              TXshSimpleLevel::findMouthMap(m_oldActualPath);
+          const TFilePath dstMouths =
+              m_scene->decodeFilePath(fp).withType("zmouth");
+          if (!srcMouths.isEmpty() && srcMouths != dstMouths &&
+              !TFileStatus(dstMouths).doesExist()) {
+            // An accessory file: failing to copy it must not fail the save.
+            try {
+              TSystem::copyFile(dstMouths, srcMouths, false);
+            } catch (...) {
+            }
+          }
+        }
         // Must NOT KEEP FRAMES, it generate a level frames bind necessary to
         // imageBuilder path refresh.
         m_sl->setPath(fp, false);

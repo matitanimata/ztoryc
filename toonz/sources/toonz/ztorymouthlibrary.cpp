@@ -16,6 +16,7 @@
 #include "toonz/txshsimplelevel.h"
 
 #include <QCheckBox>
+#include <QCryptographicHash>
 #include <QInputDialog>
 #include <QMenu>
 #include <QUuid>
@@ -46,6 +47,17 @@ const char *kAskOnSaveKey = "Ztoryc/MouthLibrary/askOnSave";
 const char *kAskOnOpenKey = "Ztoryc/MouthLibrary/askOnOpen";
 
 // Everything that makes two sets the same set.
+QString signatureOf(const MouthSet &s);
+
+// A set the scene may have said no to: by its content (ZtoRigLibrary::
+// isDeclined). Changed again in the library, it is asked about again.
+QString declineKey(const MouthLibraryItem &it, const MouthSet &s) {
+  return QStringLiteral("mouth|") + it.character + '|' + it.libSubScene + '|' +
+         QString::fromLatin1(QCryptographicHash::hash(signatureOf(s).toUtf8(),
+                                                      QCryptographicHash::Md5)
+                                 .toHex());
+}
+
 QString signatureOf(const MouthSet &s) {
   QStringList parts{s.name, s.view, s.expression, s.variant};
   for (int i = 0; i < 10; i++) {
@@ -409,6 +421,10 @@ QVector<LevelPair> levelPairs(const QVector<TFilePath> &levels,
                               const QHash<QString, Library> &libs) {
   QVector<LevelPair> out;
   QHash<QString, QStringList> libPsds;  // character -> its PSDs, read once
+  // The same pair can come more than once: the cast holds the same file under
+  // several levels, or two library scenes share the PSD. Once is enough —
+  // sh040 announced «SCIMMIA ▸ bocche profilo» three times (Franco, 2026-12-06).
+  QSet<QString> seenPairs;
   for (const TFilePath &shotLevel : levels) {
     const QString psdName = physicalPsdName(shotLevel);
     for (auto it = libs.constBegin(); it != libs.constEnd(); ++it) {
@@ -422,6 +438,9 @@ QVector<LevelPair> levelPairs(const QVector<TFilePath> &levels,
             TFilePath(QFileInfo(p).absolutePath().toStdWString()) +
             shotLevel.withoutParentDir();
         if (libLevel.getQString() == shotLevel.getQString()) continue;
+        const QString key = shotLevel.getQString() + '\n' + libLevel.getQString();
+        if (seenPairs.contains(key)) continue;
+        seenPairs.insert(key);
         out.push_back({it.value().character, shotLevel, libLevel});
       }
     }
@@ -870,25 +889,43 @@ void ZtoryMouthLibrary::offerOnOpen() {
           failed << QObject::tr("%1: %2").arg(it.label, why);
       }
       if (!it.changed.isEmpty() && ask) {
+        // What this scene already said no to is not asked again.
         MouthLibraryItem c = it;
         c.added.clear();
-        changedOnly << c;
+        c.changed.clear();
+        for (const MouthSet &s : it.changed)
+          if (!ZtoRigLibrary::isDeclined(declineKey(it, s))) c.changed << s;
+        if (!c.changed.isEmpty()) changedOnly << c;
       }
     }
     if (!done.isEmpty() || !failed.isEmpty())
       report(dialogParent(), title, done, failed);
     if (changedOnly.isEmpty()) return;
     QVector<QVector<MouthSet>> chosen;
-    if (!chooseSets(dialogParent(), title,
-                    QObject::tr("These mouth sets differ between the "
-                                "character's library and this scene. Yours "
-                                "may be a variant made on purpose for this "
-                                "scene: tick the ones to replace."),
-                    changedOnly, kAskOnOpenKey,
-                    QObject::tr("Don't ask again when opening a scene (new "
-                                "sets still come in by themselves)"),
-                    &chosen))
-      return;
+    const bool ok = chooseSets(
+        dialogParent(), title,
+        QObject::tr("These mouth sets differ between the "
+                    "character's library and this scene. Yours "
+                    "may be a variant made on purpose for this "
+                    "scene: tick the ones to replace."),
+        changedOnly, kAskOnOpenKey,
+        QObject::tr("Don't ask again when opening a scene (new "
+                    "sets still come in by themselves)"),
+        &chosen);
+    // The answer is this scene's: what was not ticked — or the whole dialog
+    // put away — is not asked again at the next opening (Franco, 2026-12-05).
+    {
+      QStringList declined, taken;
+      for (int i = 0; i < changedOnly.size(); i++)
+        for (const MouthSet &s : changedOnly[i].changed) {
+          bool picked = false;
+          if (ok)
+            for (const MouthSet &c : chosen[i]) picked |= c.name == s.name;
+          (picked ? taken : declined) << declineKey(changedOnly[i], s);
+        }
+      ZtoRigLibrary::setDeclined(declined, taken);
+    }
+    if (!ok) return;
     QStringList done2, failed2;
     for (int i = 0; i < changedOnly.size(); i++) {
       if (chosen[i].isEmpty()) continue;

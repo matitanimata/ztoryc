@@ -2465,6 +2465,7 @@ TSoundTrack *TXsheet::makeSound(SoundProperties *properties, int col) {
 static int s_scrubAudioFrame = -1;
 
 void TXsheet::scrub(int frame, bool isPreview) {
+  if (TXsheet::isAudioSuppressed()) return;  // Ztoryc: an export is walking the shots
   // Native per-frame scrub audio.  Plays THIS xsheet's own soundtrack.
   // Yield only when the ZtoryAnimaticController owns the audio: that is when
   // the Main Audio toggle is ON *and* we are inside a sub-scene — there the
@@ -2542,6 +2543,10 @@ void TXsheet::setMasterVolume(double v) {
 static bool s_mainAudioEnabled = false;
 
 void TXsheet::setMainAudioEnabled(bool on) { s_mainAudioEnabled = on; }
+
+static bool s_audioSuppressed = false;
+void TXsheet::setAudioSuppressed(bool on) { s_audioSuppressed = on; }
+bool TXsheet::isAudioSuppressed() { return s_audioSuppressed; }
 bool TXsheet::isMainAudioEnabled() { return s_mainAudioEnabled; }
 
 //-----------------------------------------------------------------------------

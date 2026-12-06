@@ -632,6 +632,12 @@ in TXsheetImp.
   static void setMainAudioEnabled(bool on);
   static bool isMainAudioEnabled();
 
+  // Ztoryc: no scrub audio at all while set — an export walking through the
+  // shots switches frames, and every switch played a piece of the
+  // soundtrack (Franco, 2026-12-05).
+  static void setAudioSuppressed(bool on);
+  static bool isAudioSuppressed();
+
   /*! Returns microseconds of audio played since the last play() call,
    *  as reported by the hardware DAC clock (TSoundOutputDevice::processedUsecs).
    *  Returns 0 if no audio device is active.  Use this as the master clock

@@ -44,6 +44,18 @@ bool currentCharacter(QString *name, TFilePath *scene, TXsheet **xsh);
 void showPublishDialog(QWidget *parent, bool onSave = false);
 void showUpdateDialog(QWidget *parent, bool onOpen = false);
 
+// The character's copy being worked in becomes a new version of it
+// («lib_x_v2» beside «lib_x»), with its mouths, poses and clips; this shot
+// uses it from now on, the other scenes offer it when opened. For a skeleton
+// changed in a shot (Franco, 2026-12-05).
+void showNewVersionDialog(QWidget *parent);
+
+// What the CURRENT scene said no to at opening, by a key that names the
+// content (beside the scene, «<scene>.zrigdecisions»): once decided, opening
+// asks no more. The mouth library keeps its no's here too.
+bool isDeclined(const QString &key);
+void setDeclined(const QStringList &declined, const QStringList &taken);
+
 // After a save by the user / after a scene is opened.
 void offerOnSave();
 void offerOnOpen();

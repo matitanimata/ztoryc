@@ -211,6 +211,43 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 05/12 — durata dei singoli panel (DOPO la consegna di Altopascio)
+
+- **D: modificabile, T: in sola lettura** (Board, e poi anche la timeline). Oggi D: e' calcolata
+  dalla sotto-scena e T: allunga/accorcia in CODA (con «Fit last panel» si allunga l'ultimo panel).
+  Decisioni di Franco (05/12):
+  - cambiare D del panel N inserisce/toglie frame ALLA FINE di quel panel, su tutte le colonne della
+    sotto-scena; i panel dopo scivolano con le loro chiavi; lo shot e T: seguono;
+  - accorciare un panel che contiene animazione ne toglie gli ultimi frame: accettato, con ⌘Z;
+  - shot condivisi (Copy): chiedere conferma (clona / cambia tutte le copie / annulla);
+  - con la traccia VIDEO bloccata D: e T: disabilitati; con il solo audio bloccato le durate si cambiano
+    e l'audio bloccato resta fermo (avviso «Locked Audio Did Not Follow»).
+  Rinviata da Franco per non avere build instabili prima della consegna. Base gia' pronta: `fitLastPanel`
+  (ztoryanimatic.cpp) fa la stessa cosa per l'ultimo panel, undo compreso; generalizzarla a un panel N
+  passando la riga di fine panel. Il Board deve passare dall'Animatic (`onShotDurationChanged` con
+  `m_suppressPanelFit`) perche' e' li' che l'audio segue gli shot. Digitare nel campo: usare
+  `setKeyboardTracking(false)`, o «12» passa da 1 e distrugge il panel.
+
+- [ ] **FIX — «File … already exists. Overwrite?» falso al primo salvataggio di una scena con un PSD a
+  gruppi** (05/12, Altopascio, scena nuova `SCIMMIA`) — **CORRETTO il 05/12, DA COLLAUDARE** (Franco
+  l'ha chiesto subito: «mi da noia dal 2006»). La diagnosi scritta prima qui (il primo gruppo copia,
+  i seguenti trovano la copia) era SBAGLIATA. La causa vera, misurata con una sonda sulle librerie
+  vere: la scena nominata nella Startup popup e salvata la prima volta tiene gia' i livelli in
+  `extras/SCIMMIA/`, e la «nuova» destinazione calcolata in
+  `IoCmd::takeCareSceneFolderItemsOnSaveSceneAs` (iocommand.cpp, ramo «scene subfolders») E' il file
+  stesso: chiedeva di sovrascrivere il PSD con se stesso, una volta per gruppo. «Don't Overwrite» saltava
+  anche la copia del `.zmouth`. Correzione: `if (fp == origine) continue;` prima del controllo di
+  esistenza. Collaudo: scena nuova da New Scene, import di un PSD a gruppi da `extras/<nome>/`, ⌘S:
+  nessun dialogo, bocche ancora mappate. Nota a margine (sonda): `TSystem::copyFileOrLevel` su un
+  percorso `X#gruppo#group.psd` FALLISCE (copia il nome letterale): quando la copia serve davvero
+  (Save As in un'altra scena) un PSD a gruppi non viene copiato. Non toccato, da verificare.
+- [ ] **SESSIONE DEDICATA — ogni scena importata deve avere il suo materiale** (05/12, decisione di
+  principio di Franco): «se scelgo import ogni scena deve avere il suo materiale in modo che sia
+  autonoma». Oggi Save As verso un altro nome e l'import di scene come sotto-scene «creano un po' di
+  confusione con i file». Da verificare nell'app, partendo dal fatto misurato con la sonda:
+  `TSystem::copyFileOrLevel` su `X#gruppo#group.psd` copia il nome letterale e fallisce, quindi un PSD a
+  gruppi non segue la scena (vedi la voce qui sopra). Quando: lo decide Franco («prima o poi»).
+
 ### 🆕 Aperti il 04/12 (crash del render di sh550 B, crash su Windows di Montegiorgio)
 
 - [ ] **CRASH su Windows all'apertura di `chDario.tnz` (Montegiorgio)** — 04/12, portable della preview

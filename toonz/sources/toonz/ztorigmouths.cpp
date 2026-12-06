@@ -422,6 +422,9 @@ ZtoRigMouthsTab::ZtoRigMouthsTab(QWidget *parent) : QWidget(parent) {
           &ZtoRigMouthsTab::onXsheetChanged);
   connect(TApp::instance()->getCurrentScene(), &TSceneHandle::castChanged,
           this, &ZtoRigMouthsTab::onXsheetChanged);
+  // Entering or leaving a sub-scene: xsheetChanged does not fire.
+  connect(TApp::instance()->getCurrentXsheet(), &TXsheetHandle::xsheetSwitched,
+          this, &ZtoRigMouthsTab::onXsheetChanged);
 
   connect(ZtoryModel::instance(), &ZtoryModel::sceneSaved, this,
           &ZtoRigMouthsTab::onSceneSaved);
@@ -585,6 +588,12 @@ void ZtoRigMouthsTab::refreshLevelCombo() {
   // mentre e' solo la cache che non sa di doverlo considerare.
   sig += (m_onlyMapped && m_onlyMapped->isChecked()) ? "|mapped" : "|all";
   sig += "|who:" + m_characterKey;
+  // The characters are found from the xsheet the user is IN (workingXsheet):
+  // entering a sub-scene changes them without touching the cast, and the list
+  // stayed the one built elsewhere (Franco, 2026-12-06: other characters'
+  // mouths in a character's sub-scene, gone after a later rebuild).
+  sig += "|in:" + QString::number(quintptr(ZtoryMouthApply::workingXsheet()));
+  sig += "|marks:" + QString::number(ZtoryMouthMap::revision());
   if (sig == m_levelsSignature && m_levelCombo->count() > 0) return;
   // Cambiati i livelli, cio' che si sapeva dei loro file non vale piu'.
   if (sig != m_levelsSignature) m_mapCache.clear();
@@ -679,9 +688,29 @@ void ZtoRigMouthsTab::refreshLevelCombo() {
     }
 
     TLevelSet *ls = scene->getLevelSet();
+    // Sub-scenes with the SAME name are one entry: a character's column can
+    // use several copies of its sub-scene (sh160: three «sub_2»), and a
+    // sub-scene's mouths are saved by NAME, so mapping one maps them all.
+    // Listed three times they looked like three levels (Franco, 2026-12-06).
+    // The copy kept is one with cells, if there is one.
+    QHash<QString, TXshLevel *> oneSubPerName;
+    for (int i = 0; i < ls->getLevelCount(); i++) {
+      TXshLevel *lv = ls->getLevel(i);
+      if (!lv || !lv->getChildLevel() || !inChosenCharacter(lv)) continue;
+      const QString key = m_characters.groupOf.value(lv, QString()) + '|' +
+                          QString::fromStdWString(lv->getName());
+      TXshLevel *kept = oneSubPerName.value(key, nullptr);
+      if (!kept || (!exposed.contains(kept) && exposed.contains(lv)))
+        oneSubPerName.insert(key, lv);
+    }
     for (int i = 0; i < ls->getLevelCount(); i++) {
       TXshLevel *lv = ls->getLevel(i);
       if (!lv) continue;
+      if (lv->getChildLevel() &&
+          oneSubPerName.value(m_characters.groupOf.value(lv, QString()) + '|' +
+                                  QString::fromStdWString(lv->getName()),
+                              nullptr) != lv)
+        continue;
       // Livelli semplici E SOTTO-SCENE: un labiale costruito con piu' livelli
       // sta in una sotto-scena, ed e' un modo di lavorare, non un caso strano.
       TXshSimpleLevel *sl = lv->getSimpleLevel();

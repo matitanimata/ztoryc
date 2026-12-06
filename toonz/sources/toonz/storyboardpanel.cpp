@@ -601,6 +601,26 @@ static QString ztoryShotBreakdownHtml(const QString &shotUuid, int *count) {
              : items.join("<br>");
 }
 
+namespace {
+// The Board scrolls with the wheel over hundreds of panels, and a QSpinBox
+// takes the wheel even without focus: passing over a shot's T: box changed its
+// duration in silence (Franco, 2026-12-05). The box now turns only after a
+// click in it; otherwise the wheel goes on to the Board.
+class BoardSpinBox final : public QSpinBox {
+public:
+  BoardSpinBox() { setFocusPolicy(Qt::StrongFocus); }
+
+protected:
+  void wheelEvent(QWheelEvent *e) override {
+    if (!hasFocus()) {
+      e->ignore();
+      return;
+    }
+    QSpinBox::wheelEvent(e);
+  }
+};
+}  // namespace
+
 PanelWidget::PanelWidget(QWidget *parent)
     : QFrame(parent)
     , m_shotIndex(0)
@@ -673,7 +693,7 @@ PanelWidget::PanelWidget(QWidget *parent)
           [this]() { emit panelNavRequested(m_shotIndex, +1); });
 
   // D: durata parziale panel — read-only, derivata dalla subscene
-  m_durationSpin = new QSpinBox();
+  m_durationSpin = new BoardSpinBox();
   m_durationSpin->setRange(1, 99999);
   m_durationSpin->setValue(24);
   m_durationSpin->setFixedWidth(52);
@@ -689,7 +709,7 @@ PanelWidget::PanelWidget(QWidget *parent)
   m_totalLabel->setStyleSheet("color:#aaffaa; font-size:10px;");
 
   // T: durata totale shot — editabile solo nel panel 0
-  m_totalSpin = new QSpinBox();
+  m_totalSpin = new BoardSpinBox();
   m_totalSpin->setRange(1, 99999);
   m_totalSpin->setValue(24);
   m_totalSpin->setFixedWidth(52);
@@ -1017,10 +1037,20 @@ void PanelWidget::setPanelIndex(int pi, int total) {
   m_panelIndex = pi;
   m_panelCount = total;
   m_panelLabel->setText(QString("%1/%2").arg(pi + 1).arg(total));
-  // T: editabile solo nel primo panel
-  m_totalSpin->setReadOnly(pi != 0);
-  m_totalSpin->setButtonSymbols(pi == 0 ? QAbstractSpinBox::UpDownArrows : QAbstractSpinBox::NoButtons);
-  m_totalSpin->setStyleSheet(pi == 0
+  updateTotalEditable();
+}
+
+void PanelWidget::updateTotalEditable() {
+  // With the video track locked the change was already refused, but the
+  // arrows still turned the number (Franco, 2026-12-05): now they are gone
+  // until the track is unlocked.
+  const bool editable =
+      m_panelIndex == 0 &&
+      !ZtoryModel::instance()->shotDocumentState().animaticVideoLocked;
+  m_totalSpin->setReadOnly(!editable);
+  m_totalSpin->setButtonSymbols(editable ? QAbstractSpinBox::UpDownArrows
+                                         : QAbstractSpinBox::NoButtons);
+  m_totalSpin->setStyleSheet(editable
     ? "QSpinBox{background:#222;color:#aaffaa;border:1px solid #555;font-size:10px;padding:1px;}"
     : "QSpinBox{background:#333;color:#666;border:1px solid #444;font-size:10px;padding:1px;}");
 }
@@ -2448,9 +2478,13 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
             if (!ZtoryAnimaticController::instance()->frameHandle()->isPlaying())
               onFollowFrameChanged();
           });
+  // A timeline change re-marks the panel but does not scroll to it: typing
+  // or pasting the script into a panel renames its column, and the Board
+  // jumped to the playhead's panel at every keystroke (Franco, 2026-12-05).
   auto followTimelineChanged = [this]() {
     m_followSpansDirty = true;
-    QTimer::singleShot(0, this, [this]() { onFollowFrameChanged(); });
+    QTimer::singleShot(0, this,
+                       [this]() { onFollowFrameChanged(/*scroll=*/false); });
   };
   connect(TApp::instance()->getCurrentXsheet(), &TXsheetHandle::xsheetChanged,
           this, followTimelineChanged);
@@ -3015,6 +3049,12 @@ void StoryboardPanel::clearShots() {
   m_followSpansDirty = true;
 }
 
+void StoryboardPanel::refreshDurationLock() {
+  for (Shot &shot : m_shots)
+    for (PanelWidget *pw : shot.panels)
+      if (pw) pw->updateTotalEditable();
+}
+
 void StoryboardPanel::resequenceXsheet() {
   ZtoryModel::instance()->resequenceXsheet();
 }
@@ -3488,8 +3528,11 @@ void StoryboardPanel::updateColumnName(int si) {
   // codebase has already paid for three times (the "pegbar zombie" crashes).
   if (col < 0 || col >= xsh->getColumnCount()) return;
   TStageObject *obj = xsh->getStageObjectTree()->getStageObject(TStageObjectId::ColumnId(col), false);
-  if (obj) {
-    obj->setName(m_shots[si].data->label().toStdString());
+  const std::string name = m_shots[si].data->label().toStdString();
+  // Called at every keystroke in the panel's fields: notify only a real
+  // rename, or the whole app hears «xsheet changed» while you type.
+  if (obj && obj->getName() != name) {
+    obj->setName(name);
     app->getCurrentXsheet()->notifyXsheetChanged();
   }
 }
@@ -6761,7 +6804,7 @@ void StoryboardPanel::setFollowMarker(int si, int pi, bool scroll) {
   if (scroll && m_scrollArea) m_scrollArea->ensureWidgetVisible(pw, 8, 8);
 }
 
-void StoryboardPanel::onFollowFrameChanged() {
+void StoryboardPanel::onFollowFrameChanged(bool scroll) {
   if (!ZtoryModel::instance()->followEnabled()) return;
   if (m_shots.empty()) return;
   if (m_followSpansDirty || m_followSpans.size() != m_shots.size())
@@ -6791,7 +6834,7 @@ void StoryboardPanel::onFollowFrameChanged() {
   // testina fosse sempre visibile» — la prima scelta era «in play segna e non
   // scorre»). ensureWidgetVisible() non muove niente se il pannello si vede
   // gia', quindi chiamarlo a ogni frame costa poco.
-  setFollowMarker(si, pi, /*scroll=*/true);
+  setFollowMarker(si, pi, scroll);
 }
 
 void StoryboardPanel::onDurationChanged(int shotIdx, int panelIdx, int frames) {
@@ -7723,6 +7766,60 @@ static bool ztoryConfirmShotAssets(QWidget *parent, const QStringList &uuids,
   return dlg.exec() == QDialog::Accepted;
 }
 
+// The storyboard as the Board shows it, one image per panel, written beside
+// the shot when it is exported (Franco, 2026-12-06): the Shot Board shows
+// these, so moving or animating the shot's camera no longer reframes the
+// storyboard. Rendered BEFORE the export adds anything to the sub-scene
+// (assets, audio, lip sync). Returns the files written, coded as
+// «+extras/<shot>/storyboard/panel_NN.png», with their absolute paths.
+static QList<QPair<TFilePath, TFilePath>> writeStoryboardPanels(
+    ToonzScene *scene, TXsheet *childXsh, const std::vector<PanelData> &panels,
+    const TFilePath &shotScene, const QString &baseName) {
+  QList<QPair<TFilePath, TFilePath>> written;
+  if (!scene || !childXsh || panels.empty()) return written;
+  ToonzScene shot;
+  shot.setProject(scene->getProject());
+  shot.setScenePath(shotScene);
+  const double aspect = ZtoryShotOps::xsheetCameraAspect(childXsh);
+  const int w = 1280, h = qMax(1, qRound(w / aspect));
+  const bool showCamLabel =
+      QSettings().value("Ztoryc/ShowCamMoveType", true).toBool();
+  const bool showLight =
+      QSettings().value("Ztoryc/ShowLightDirection", true).toBool();
+  int moveOrdinal = 0;
+  for (int k = 0; k < (int)panels.size(); k++) {
+    const PanelData &pd = panels[k];
+    // No cache name: a fresh render of the sub-scene as it is now.
+    QPixmap px = ztoryRenderPanelPreview(childXsh, pd, w, h, moveOrdinal,
+                                         showCamLabel, 0, QString());
+    if (pd.cameraMoveType != PanelData::CamNone) moveOrdinal++;
+    if (px.isNull()) continue;
+    if (showLight) ztoryApplyLightOverlay(px, pd);
+    const TFilePath coded =
+        TFilePath("+extras") + shot.getSavePath() + TFilePath("storyboard") +
+        TFilePath(QString("panel_%1.png")
+                      .arg(k + 1, 2, 10, QChar('0'))
+                      .toStdWString());
+    const TFilePath abs = shot.decodeFilePath(coded);
+    try {
+      TSystem::touchParentDir(abs);
+    } catch (...) {
+    }
+    if (px.save(abs.getQString(), "PNG"))
+      written.append(qMakePair(coded, abs));
+    else
+      exportLog(QString("[%1] storyboard panel %2 NOT written: %3")
+                    .arg(baseName)
+                    .arg(k + 1)
+                    .arg(abs.getQString()));
+  }
+  exportLog(QString("[%1] storyboard: %2 of %3 panel image(s) written")
+                .arg(baseName)
+                .arg(written.size())
+                .arg(panels.size()));
+  return written;
+}
+
 static void removeExportColumns(TXsheet *childXsh, QList<int> cols) {
   std::sort(cols.begin(), cols.end(), std::greater<int>());
   for (int c : cols)
@@ -8078,6 +8175,14 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     QHash<QString, QList<QPair<TFilePath, TFilePath>>> *assetCopies) {
   const bool writeLink = opts.writeLink;
   QList<TFilePath> exported;
+  // Opening each shot switches frames, and every switch scrubbed a piece of
+  // the soundtrack: the export was heard (Franco, 2026-12-05). Silent for
+  // the whole walk, however it ends.
+  struct SilentExport {
+    bool was = TXsheet::isAudioSuppressed();
+    SilentExport() { TXsheet::setAudioSuppressed(true); }
+    ~SilentExport() { TXsheet::setAudioSuppressed(was); }
+  } silentExport;
   ZtoryModel *model = ZtoryModel::instance();
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
   if (!scene) return exported;
@@ -8151,6 +8256,11 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     if (scene->getChildStack()->getAncestorCount() == 0) { fail++; continue; }
 
     TXsheet *childXsh = TApp::instance()->getCurrentXsheet()->getXsheet();
+
+    // First, before anything is added to the sub-scene: the storyboard's
+    // panels as images, for the shot's Shot Board.
+    const QList<QPair<TFilePath, TFilePath>> boardPanels =
+        writeStoryboardPanels(scene, childXsh, sd.panels, shotScene, baseName);
 
     QList<int> injectedCols;
     QList<TXshLevel *> injectedLevels;
@@ -8320,6 +8430,9 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
       }
       if (assetCopies && !list.isEmpty()) assetCopies->insert(baseName, list);
     }
+    // The storyboard images travel with the shot to the new project too.
+    if (saved && assetCopies && !boardPanels.isEmpty())
+      (*assetCopies)[baseName] += boardPanels;
     // Back to the storyboard's own files, now that the saved paths have been
     // read: the sub-scene is the storyboard's.
     for (const auto &r : relocated) {

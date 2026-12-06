@@ -248,6 +248,26 @@ void shotOpened(const QString &shotUuid, const QString &technique) {
   }
 }
 
+bool earlierTasksDone(const QString &shotUuid, const QString &taskType) {
+  ZtoryModel *m = ZtoryModel::instance();
+  const int ent = static_cast<int>(Entity::Shot);
+  const QStringList chain = chainOf(Entity::Shot, shotUuid);
+  int upTo = -1;
+  for (int i = 0; i < chain.size() && upTo < 0; i++)
+    if (chain[i].compare(taskType, Qt::CaseInsensitive) == 0) upTo = i;
+  // Not in this shot's chain (another workflow): nothing is "before" it.
+  bool changed = false;
+  for (int i = 0; i < upTo; i++) {
+    bool found = false;
+    const TaskStatus s = m->taskStatusOf(ent, shotUuid, chain[i], &found);
+    if (found && (s == TaskStatus::Todo || s == TaskStatus::Ready ||
+                  s == TaskStatus::Wip))
+      changed |= setStatus(Entity::Shot, shotUuid, chain[i], TaskStatus::Done,
+                           Origin::App, /*batch=*/true);
+  }
+  return changed;
+}
+
 QString characterSceneTask(const QString &assetUuid) {
   // The character scene is where the rig is built. The name is matched
   // without case: projects pulled from Kitsu spell it «rigging».

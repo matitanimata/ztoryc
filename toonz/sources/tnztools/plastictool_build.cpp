@@ -11,6 +11,11 @@
 #include "toonz/txshsimplelevel.h"
 #include "toonz/txsheethandle.h"
 #include "toonz/stage.h"
+#include "toonz/stageobjectutil.h"
+#include "toonz/preferences.h"
+#include "toonz/tobjecthandle.h"
+
+#include <set>
 
 // tcg includes
 #include "tcg/tcg_point_ops.h"
@@ -694,6 +699,116 @@ void PlasticTool::moveVertex_build(const std::vector<TPointD> &origVxsPos,
 
 //------------------------------------------------------------------------
 
+// Ztoryc: a joint added to a skeleton that already has pose keys joins those
+// keys, at its rest values — which is what it shows there anyway. Without
+// this, every full pose key turned partial the moment a joint was drawn
+// (Franco, 2026-12-05). Only a brand-new deformation is keyed: one already
+// carrying keys belongs to a vertex of the same name in another skeleton,
+// and undoing the add would not take those keys away.
+static void keyNewJointLikeTheOthers(const SkDP &sd, SkVD *fresh) {
+  if (!sd || !fresh) return;
+  for (int p = 0; p < SkVD::PIN; ++p)
+    if (fresh->m_params[p] && fresh->m_params[p]->getKeyframeCount() > 0)
+      return;
+
+  std::set<double> frames;
+  auto collect = [&frames](const TDoubleParamP &param) {
+    if (!param) return;
+    for (int k = 0; k < param->getKeyframeCount(); ++k)
+      frames.insert(param->getKeyframe(k).m_frame);
+  };
+  collect(sd->skeletonIdsParam());
+  SkD::vd_iterator vdt, vdEnd;
+  sd->vertexDeformations(vdt, vdEnd);
+  for (; vdt != vdEnd; ++vdt)
+    for (int p = 0; p < SkVD::PIN; ++p) collect((*vdt).second->m_params[p]);
+
+  for (double f : frames) {
+    bool othersFull = true;
+    sd->vertexDeformations(vdt, vdEnd);
+    for (; vdt != vdEnd && othersFull; ++vdt)
+      if ((*vdt).second != fresh && !(*vdt).second->isFullKeyframe(f))
+        othersFull = false;
+    if (othersFull) ::setKeyframe(fresh, f);
+  }
+}
+
+// Ztoryc: the pose keys of one row, undoable — the plastic half of
+// UndoSetKeyFrame, for when the transform must not be keyed.
+class PoseKeyUndo final : public TUndo {
+  int m_col, m_row;
+  SkDKey m_before;
+
+public:
+  PoseKeyUndo(int col, int row) : m_col(col), m_row(row) {
+    if (TStageObject *obj = object())
+      if (const SkDP &sd = obj->getPlasticSkeletonDeformation())
+        sd->getKeyframeAt(obj->paramsTime(m_row), m_before);
+  }
+  TStageObject *object() const {
+    TXsheet *xsh = TTool::getApplication()->getCurrentXsheet()->getXsheet();
+    return xsh ? xsh->getStageObject(TStageObjectId::ColumnId(m_col)) : 0;
+  }
+  void redo() const override {
+    if (TStageObject *obj = object()) obj->setPlasticPoseKeyframe(m_row);
+    TTool::getApplication()->getCurrentXsheet()->notifyXsheetChanged();
+  }
+  void undo() const override {
+    if (TStageObject *obj = object()) {
+      obj->removePlasticPoseKeyframe(m_row);
+      if (const SkDP &sd = obj->getPlasticSkeletonDeformation())
+        sd->setKeyframe(m_before);
+    }
+    TTool::getApplication()->getCurrentXsheet()->notifyXsheetChanged();
+  }
+  int getSize() const override { return sizeof(*this) + (10 << 10); }
+};
+
+// Ztoryc: a global key at `row`, as the Key scope says: «All» transform and
+// pose (UndoSetKeyFrame does both), «Stage» the transform only (same undo,
+// it reads the scope), «Plastic» the pose only.
+static void globalKeyAt(int col, int row) {
+  TTool::Application *app = TTool::getApplication();
+  TUndoManager *manager   = TUndoManager::manager();
+  if (Preferences::instance()->getIntValue(GlobalKeyScope) == 1) {
+    PoseKeyUndo *undo = new PoseKeyUndo(col, row);
+    undo->redo();
+    manager->add(undo);
+    return;
+  }
+  UndoSetKeyFrame *undo = new UndoSetKeyFrame(TStageObjectId::ColumnId(col),
+                                              row, app->getCurrentXsheet());
+  undo->setObjectHandle(app->getCurrentObject());
+  undo->redo();
+  manager->add(undo);
+}
+
+// Whether the frame before the current one shows a skeleton with joints:
+// asked BEFORE a new skeleton is added.
+static bool previousFrameHasSkeleton(const SkDP &sd) {
+  if (!sd || int(::frame()) <= 0) return false;
+  const PlasticSkeletonP skel = sd->skeleton(sd->skeletonId(::frame() - 1));
+  return skel && !skel->empty();
+}
+
+// Ztoryc: a skeleton added on a later frame — the profile, pasted from the
+// front — shares the front's joints by name. Unkeyed, the front took the
+// profile's pose (Franco, 2026-12-05). So: a global key on the previous frame,
+// with the old skeleton, and one on this frame, with the new one — both as
+// the Key scope says, both in the creation's undo block. A first skeleton
+// has nothing before it to hold: only the key on this frame.
+static void keyNewSkeleton(bool previousSkeleton) {
+  const int col = ::column();
+  // ::frame(), 0-based like every key: ::row() counts from 1 and put both
+  // keys one frame late (Franco's test in COMPARSE 2, 2026-12-05).
+  const int row = int(::frame());
+  if (col < 0) return;
+  if (previousSkeleton) globalKeyAt(col, row - 1);
+  globalKeyAt(col, row);
+}
+
+//------------------------------------------------------------------------
+
 void PlasticTool::addVertex(const PlasticSkeletonVertex &vx) {
   touchSkeleton();
   const PlasticSkeletonP &skeleton = this->skeleton();
@@ -705,7 +820,9 @@ void PlasticTool::addVertex(const PlasticSkeletonVertex &vx) {
       m_svSel.isEmpty() ||
       m_svSel
           .hasSingleObject());  // Could there be no parent (inserting the root)
-  setSkeletonSelection(skeleton->addVertex(vx, m_svSel));
+  const int added = skeleton->addVertex(vx, m_svSel);
+  setSkeletonSelection(added);
+  keyNewJointLikeTheOthers(m_sd, m_sd->vertexDeformation(::skeletonId(), added));
 
   l_suspendParamsObservation = false;
   onChange();  // Update once after add
@@ -732,7 +849,10 @@ void PlasticTool::insertVertex(const PlasticSkeletonVertex &vx, int parent,
   l_suspendParamsObservation =
       true;  // Some vertex parameters change during insert.
 
-  setSkeletonSelection(skeleton->insertVertex(vx, parent, children));
+  const int inserted = skeleton->insertVertex(vx, parent, children);
+  setSkeletonSelection(inserted);
+  keyNewJointLikeTheOthers(m_sd,
+                           m_sd->vertexDeformation(::skeletonId(), inserted));
 
   l_suspendParamsObservation = false;
   onChange();  // Update once after insertion
@@ -878,6 +998,8 @@ int PlasticTool::addSkeleton_undo(const PlasticSkeletonP &skeleton) {
   TUndoManager *manager = TUndoManager::manager();
   manager->beginBlock();
   {
+    const bool previous =
+        previousFrameHasSkeleton(l_plasticTool.deformation());
     skelId = l_plasticTool.addSkeleton(skeleton);
     assert(l_plasticTool.deformation());
 
@@ -889,6 +1011,7 @@ int PlasticTool::addSkeleton_undo(const PlasticSkeletonP &skeleton) {
     manager->add(setIdUndo);
 
     setIdUndo->redo();
+    keyNewSkeleton(previous);
   }
   manager->endBlock();
 
@@ -902,6 +1025,8 @@ void PlasticTool::addSkeleton_undo(int skelId, const PlasticSkeletonP &skeleton)
   TUndoManager *manager = TUndoManager::manager();
   manager->beginBlock();
   {
+    const bool previous =
+        previousFrameHasSkeleton(l_plasticTool.deformation());
     l_plasticTool.addSkeleton(skelId, skeleton);
     assert(l_plasticTool.deformation());
 
@@ -913,6 +1038,7 @@ void PlasticTool::addSkeleton_undo(int skelId, const PlasticSkeletonP &skeleton)
     manager->add(setIdUndo);
 
     setIdUndo->redo();
+    keyNewSkeleton(previous);
   }
   manager->endBlock();
 

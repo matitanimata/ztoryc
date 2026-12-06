@@ -142,6 +142,18 @@ void ZtoryAudioWatch::write(const QString &text) const {
 
 void ZtoryAudioWatch::onSceneSwitched() { m_tracks = snapshot(); }
 
+void ZtoryAudioWatch::note(const QString &what) const {
+  if (!m_started) return;  // same rule as start(): only where audio_watch.on is
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  write(QString("%1  %2\n  %3\n  last action in the history: %4\n"
+                "  called by:\n%5\n\n")
+            .arg(QDateTime::currentDateTime().toString(Qt::ISODate))
+            .arg(scene ? QString::fromStdWString(scene->getSceneName()) : "?")
+            .arg(what)
+            .arg(lastAction())
+            .arg(callStack()));
+}
+
 void ZtoryAudioWatch::onXsheetChanged() {
   std::vector<Track> now = snapshot();
   QStringList changes;

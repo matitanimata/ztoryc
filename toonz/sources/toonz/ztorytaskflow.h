@@ -116,6 +116,12 @@ bool applyFromServer(Entity entity, const QString &uuid,
 // (Storyboard excluded) goes to WIP if it is Ready or Retake.
 void shotOpened(const QString &shotUuid, const QString &technique);
 
+//! Work on `taskType` was sent for review: the tasks before it in the shot's
+//! chain are finished. Those still Todo, Ready or WIP become Done (an
+//! animation uploaded with the layout still WIP, Franco 2026-12-06). WFA and
+//! Retake stay: they are a reviewer's call. Does not persist: the caller saves. True if something changed.
+bool earlierTasksDone(const QString &shotUuid, const QString &taskType);
+
 // The task a character scene is for: the asset type's «Rigging», matched
 // without case. Empty if the chain has none.
 QString characterSceneTask(const QString &assetUuid);

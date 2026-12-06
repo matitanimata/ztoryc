@@ -11,6 +11,7 @@
 #include "ztorydialoguecompleter.h"
 #include "ztorywordtag.h"
 #include "ztoryshotops.h"
+#include "ztoryaudiowatch.h"
 #include "toonz/tcolumnhandle.h"
 #include "subscenecommand.h"
 #include "toonzqt/menubarcommand.h"
@@ -624,6 +625,7 @@ void ZtoryAnimaticController::onNativeFrameSwitched() {
   if (s0 >= totalSamples) return;
 
   if (!TXsheet::isMainAudioEnabled()) return;
+  if (TXsheet::isAudioSuppressed()) return;  // an export is walking the shots
   if (!TSoundOutputDevice::installed()) return;
 
   // Per-frame audio: each sub-frame plays one frame of its mapped main-
@@ -4974,7 +4976,30 @@ bool ZtoryPanelNavigator::loadExportedShot() {
 
   QStringList panelFiles;  // one image per panel, or empty
   QVector<ExtPanelCam> panelCams;
-  if (framesLevel) {
+  // First choice: the images the export wrote, the storyboard as the Board
+  // showed it (Franco, 2026-12-06). Already framed: the shot's camera, moved
+  // or animated later, does not touch them. Only when there is one for every
+  // panel — otherwise the storyboard changed since, and the level is read.
+  if (!panels.empty()) {
+    const TFilePath boardDir =
+        scene->decodeFilePath(TFilePath("+extras") + scene->getSavePath() +
+                              TFilePath("storyboard"));
+    QStringList files;
+    for (int k = 0; k < (int)panels.size(); k++) {
+      const QString f =
+          (boardDir + TFilePath(QString("panel_%1.png")
+                                    .arg(k + 1, 2, 10, QChar('0'))
+                                    .toStdWString()))
+              .getQString();
+      if (!QFileInfo::exists(f)) { files.clear(); break; }
+      files << f;
+    }
+    if (!files.isEmpty()) {
+      panelFiles = files;
+      panelCams  = QVector<ExtPanelCam>(files.size());  // no framing: as is
+    }
+  }
+  if (panelFiles.isEmpty() && framesLevel) {
     const TFilePath decoded = scene->decodeFilePath(framesLevel->getPath());
     std::vector<TFrameId> fids;
     framesLevel->getFids(fids);
@@ -6220,6 +6245,7 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
     if (locked == on) return;
     locked = on;
     TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+    if (StoryboardPanel *board = findBoardPanel()) board->refreshDurationLock();
   });
 
   // Toolbar
@@ -9596,6 +9622,10 @@ void ZtoryAnimaticPanel::resequenceXsheet() {
   // possibili dello sfasamento di Altopascio, e non lasciava traccia.
   // Differito: qui siamo dentro un'operazione che non ha ancora chiuso l'undo.
   if (lockedLeftBehind > 0) {
+    // Franco sees this warning while only scrolling the Board (2026-12-05):
+    // write down who asked for the resequence before guessing why.
+    ZtoryAudioWatch::instance()->note(
+        QString("locked audio left behind: %1 segment(s)").arg(lockedLeftBehind));
     static bool s_silenced = false;
     if (!s_silenced) {
       QTimer::singleShot(0, this, [this, lockedLeftBehind]() {

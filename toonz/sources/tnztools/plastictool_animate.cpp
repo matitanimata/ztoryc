@@ -27,6 +27,22 @@
 #include <queue>
 #include <set>
 #include <vector>
+#include "toonz/txshcolumn.h"
+#include "toonz/txshcell.h"
+
+// A connected column with nothing exposed at this frame is not part of the
+// character there: a limb drawn on its own level in the profile, empty in
+// the front view where the body is one drawing. Its skeleton is neither drawn
+// nor picked (Franco, 2026-12-06: the profile's arm skeleton over the front
+// view). It still counts for the structure — an empty parent still moves its
+// children — so connectedSkeletons_animate() keeps returning it.
+static bool exposedAt(int col, int row) {
+  TXsheet *xsh = TTool::getApplication()->getCurrentXsheet()->getXsheet();
+  if (!xsh || xsh->getCell(row, col).isEmpty()) return false;
+  TXshColumn *column = xsh->getColumn(col);
+  return column && column->isCamstandVisible();
+}
+
 
 using namespace PlasticToolLocals;
 
@@ -460,6 +476,7 @@ void PlasticTool::leftButtonDown_animate(const TPointD &pos,
     double best        = pickR;
     int bestCol = -1, bestV = -1;
     for (const ConnectedSkel &cs : connectedSkeletons_animate()) {
+      if (!exposedAt(cs.columnIndex, int(::frame()))) continue;
       double dLocal;
       int v = cs.skel.closestVertex(cs.toCur.inv() * pos, &dLocal);
       if (v < 0) continue;
@@ -5383,6 +5400,7 @@ void PlasticTool::draw_animate() {
     // via its own affine into the current tool's draw space.
     const std::vector<ConnectedSkel> connSkels = connectedSkeletons_animate();
     for (const ConnectedSkel &cs : connSkels) {
+      if (!exposedAt(cs.columnIndex, int(::frame()))) continue;
       glPushMatrix();
       tglMultMatrix(cs.toCur);
       drawSkeleton(cs.skel, pixelSize, 90);

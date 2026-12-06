@@ -22,6 +22,10 @@ class ZtoryAudioWatch final : public QObject {
 public:
   static ZtoryAudioWatch *instance();
   void start();
+  // One line of evidence in audio_watch.log, with who called. Like the rest of
+  // the sentinel, only where audio_watch.on exists (locked-audio warning,
+  // 2026-12-05).
+  void note(const QString &what) const;
 
 private:
   struct Clip {

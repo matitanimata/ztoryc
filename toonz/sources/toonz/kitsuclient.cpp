@@ -3017,6 +3017,9 @@ void KitsuClient::mirrorUploadedWfa(const QVector<KitsuPreviewUpload> &uploads) 
       dirty = true;
     if (m->setTaskSynced(shot, u.uuid, u.taskType, TaskStatus::Wfa))
       dirty = true;
+    // An animation in review means the layout is finished, even if nobody
+    // closed it: the earlier tasks go Done (and to Kitsu, if pushing is on).
+    if (ZtoryTaskFlow::earlierTasksDone(u.uuid, u.taskType)) dirty = true;
   }
   if (dirty) m->saveAndNotifyTasks();
 }
