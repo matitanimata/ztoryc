@@ -1829,6 +1829,13 @@ void TXshSimpleLevel::saveSimpleLevel(const TFilePath &decodedFp,
   getFids(fids);
 
   bool isLevelModified   = getProperties()->getDirtyFlag();
+  // Ztoryc: a level whose file is not on disk is written from memory whole,
+  // dirty or not. Writing only «modified» levels and frames skipped it in
+  // silence: the scene kept pointing at a file that was never written, and
+  // a character's mesh was lost (COMPARSE 1 and 2: Franco, 2026-12-07).
+  const bool fileMissing =
+      !fids.empty() && !TSystem::doesExistFileOrLevel(decodedFp);
+  if (fileMissing) isLevelModified = true;
   bool isPaletteModified = false;
   if (getPalette()) isPaletteModified = getPalette()->getDirtyFlag();
 
@@ -1837,7 +1844,7 @@ void TXshSimpleLevel::saveSimpleLevel(const TFilePath &decodedFp,
     // Dobbiamo
     // ripensarci con piu' calma. Per ora cerco di fare meno danno possibile).
     TDimension oldRes(0, 0);
-    bool fileOrLevelRemoved = false;
+    bool fileOrLevelRemoved = fileMissing;
 
     if (TSystem::doesExistFileOrLevel(decodedFp)) {
       TLevelReaderP lr(decodedFp);

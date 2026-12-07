@@ -583,7 +583,10 @@ StartupPopup::StartupPopup(Mode mode)
         hide();
       });
 
-      connect(m_characterCB, QOverload<int>::of(&QComboBox::currentIndexChanged),
+      // «activated», non currentIndexChanged: quando «aggiungi» e' l'unica
+      // voce e' gia' quella scelta, sceglierla di nuovo non cambia l'indice e
+      // il comando non partiva (Franco, 2026-12-07).
+      connect(m_characterCB, QOverload<int>::of(&QComboBox::activated),
               this, [this](int idx) {
                 // L'ultima voce e' «aggiungi»: chiede il nome e REGISTRA
                 // l'asset nel tracker, cosi' un personaggio nuovo non nasce
@@ -1215,7 +1218,12 @@ void StartupPopup::refreshCharacterChoices() {
       // seconda scena dello stesso personaggio ruberebbe il collegamento alla
       // prima (Franco, 2026-09-25). Conta il file vero, non il solo legame:
       // se la scena e' stata cancellata il personaggio torna disponibile.
-      if (!a.filePath.isEmpty() && QFile::exists(a.filePath)) continue;
+      // Solo una SCENA conta: il file collegato puo' essere anche il PSD
+      // del model sheet, e quel personaggio la scena non ce l'ha ancora
+      // (ELEFANTE, GORILLA, COMPARSE 3: Franco, 2026-12-07).
+      if (a.filePath.endsWith(".tnz", Qt::CaseInsensitive) &&
+          QFile::exists(a.filePath))
+        continue;
       m_characterCB->addItem(a.name, a.uuid);
     }
   // Sempre in fondo: l'indice dell'ultima voce e' cio' che lo slot riconosce.

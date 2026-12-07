@@ -2706,6 +2706,21 @@ bool IoCmd::loadSubScene(const TFilePath &scenePath) {
   return false;
 }
 
+// Ztoryc: make col0 an empty column for the next PSD column, so an imported
+// PSD never writes into a column already in use.  Stock code wrote the
+// sub-xsheet straight into the current column (overwriting its first frames,
+// or silently failing on a text or sound column), and advanced col0 onto the
+// NEXT EXISTING column after each layer, interleaving the PSD's columns with
+// the scene's (A, layer1, B, layer2, C).  The first column goes next to the
+// current one, as beforeCellsInsert() does; the following ones go right after
+// the previous PSD column.
+static void makeRoomForPsdColumn(TXsheet *xsh, int &col0, bool firstColumn) {
+  if (col0 < 0) col0 = 0;
+  if (xsh->isColumnEmpty(col0)) return;
+  if (firstColumn) ++col0;
+  xsh->insertColumn(col0);
+}
+
 std::vector<int>
     loadedPsdLevelIndex;  // memorizza gli indici dei livelli già caricati
                           // serve per identificare i subfolder caricati
@@ -2731,6 +2746,7 @@ static int createSubXSheetFromPSDFolder(IoCmd::LoadResourceArguments &args,
   assert(childLevel);
 
   TXsheet *childXsh = childLevel->getXsheet();
+  bool firstColumn  = args.loadedLevels.empty();  // Ztoryc
 
   int count = 0, subCol0 = 0;
   for (int i = 0; i < popup->getFramesCount(psdLevelIndex); ++i) {
@@ -2763,6 +2779,7 @@ static int createSubXSheetFromPSDFolder(IoCmd::LoadResourceArguments &args,
   if (childXsh) {
     int rowCount = childXsh->getFrameCount();
     int r;
+    makeRoomForPsdColumn(xsh, col0, firstColumn);  // Ztoryc
     for (r = 0; r < rowCount; r++)
       xsh->setCell(r, col0, TXshCell(cl, TFrameId(r + 1)));
     col0++;
@@ -2785,6 +2802,8 @@ static int loadPSDResource(IoCmd::LoadResourceArguments &args,
   TXsheet *xsh         = scene->getXsheet();
   if (row0 == -1) row0 = app->getCurrentFrame()->getFrameIndex();
   if (col0 == -1) col0 = app->getCurrentColumn()->getColumnIndex();
+
+  bool firstColumn = args.loadedLevels.empty();  // Ztoryc
 
   TXshLevel *cl     = 0;
   TXsheet *childXsh = 0;
@@ -2813,6 +2832,9 @@ static int loadPSDResource(IoCmd::LoadResourceArguments &args,
       TFilePath psdpath = popup->getPsdPath(i);
       TXshLevel *xl     = 0;
 
+      if (!popup->subxsheet())  // Ztoryc
+        makeRoomForPsdColumn(xsh, col0, args.loadedLevels.empty());
+
       try {
         xl = ::loadResource(scene, psdpath, args.castFolder, row0, col0, row1,
                             col1, !popup->subxsheet());
@@ -2839,6 +2861,7 @@ static int loadPSDResource(IoCmd::LoadResourceArguments &args,
   if (childXsh) {
     int rowCount = childXsh->getFrameCount();
     int r;
+    makeRoomForPsdColumn(xsh, col0, firstColumn);  // Ztoryc
     for (r = 0; r < rowCount; r++)
       xsh->setCell(row0 + r, col0, TXshCell(cl, TFrameId(r + 1)));
     // move the current column to the right, as the non-subxsheet branch above

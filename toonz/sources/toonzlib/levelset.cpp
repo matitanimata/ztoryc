@@ -9,6 +9,7 @@
 #include "toonz/toonzscene.h"
 
 #include "toonz/levelset.h"
+#include <algorithm>
 #include <functional>
 
 //=============================================================================
@@ -57,7 +58,14 @@ void TLevelSet::removeLevel(TXshLevel *level, bool deleteIt) {
 
   m_levels.erase(std::remove(m_levels.begin(), m_levels.end(), level),
                  m_levels.end());
-  m_levelTable.erase(level->getName());
+  // Ztoryc: erase the name entry only if it is this level's.  Two levels can
+  // share a name (re-importing a PSD makes a twin), and erasing by name alone
+  // took the twin's entry away: the twin stayed in m_levels with no entry, and
+  // the next level given that name was then half-inserted (see insertLevel).
+  std::map<std::wstring, TXshLevel *>::iterator entry =
+      m_levelTable.find(level->getName());
+  if (entry != m_levelTable.end() && entry->second == level)
+    m_levelTable.erase(entry);
   if (deleteIt) level->release();
 
   m_folderTable.erase(level);
@@ -139,8 +147,14 @@ void TLevelSet::listLevels(std::vector<TXshLevel *> &levels) const {
 bool TLevelSet::insertLevel(TXshLevel *xl) {
   std::map<std::wstring, TXshLevel *>::const_iterator it;
   it = m_levelTable.find(xl->getName());
-  if (it != m_levelTable.end() && it->second == xl)
-    return it->second == xl;
+  // Ztoryc: the name table alone does not prove the level is in the set.
+  // TXshSimpleLevel::setPath() renames a PSD level through renameLevel()
+  // BEFORE ToonzScene::loadLevel() inserts it, which writes it in the table
+  // only; returning here then left it out of m_levels with no reference, and
+  // the first temporary owner freed it (crash re-importing a PSD after undo).
+  if (it != m_levelTable.end() && it->second == xl &&
+      std::find(m_levels.begin(), m_levels.end(), xl) != m_levels.end())
+    return true;
   else {
     xl->addRef();
     m_levelTable[xl->getName()] = xl;
