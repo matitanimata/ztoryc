@@ -141,3 +141,6 @@ thirdparty/superlu/SuperLU_4.1/TESTING/
 
 # build directory of the tnzflash target (FLA import); toonz/sources/flash is source
 /flash/
+
+# Residui delle scansioni SCANOSS fallite (pre-push): diagnostica, mai nel repo
+bad_request-*.txt
