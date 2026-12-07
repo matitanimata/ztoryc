@@ -334,12 +334,20 @@ DvDirTreeView::DvDirTreeView(QWidget *parent)
 
   // Connect all possible changes that can alter the
   // bottom horizontal scrollbar to resize contents...
+  //
+  // Ztoryc: QUEUED, not direct. QTreeViewPrivate::expand()/collapse() emit
+  // the signal with a REFERENCE into viewItems; resizeColumnToContents() runs
+  // sizeHintForColumn(), which copies viewItems and, through itemHeight(),
+  // writes a row height into it: the write detaches, the copy dies with the
+  // old buffer, and onCollapsed()/onExpanded(), the next slots, read freed
+  // memory (crash in DvDirModelNode::getChildCount closing a folder in the
+  // File Browser: Franco, 2026-12-07). Run after the emission is over.
   bool ret = true;
   ret      = ret && connect(this, SIGNAL(expanded(const QModelIndex &)), this,
-                            SLOT(resizeToConts()));
+                            SLOT(resizeToConts()), Qt::QueuedConnection);
 
   ret = ret && connect(this, SIGNAL(collapsed(const QModelIndex &)), this,
-                       SLOT(resizeToConts()));
+                       SLOT(resizeToConts()), Qt::QueuedConnection);
 
   ret = ret && connect(this->model(), SIGNAL(layoutChanged()), this,
                        SLOT(resizeToConts()));
