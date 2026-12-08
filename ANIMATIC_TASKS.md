@@ -211,6 +211,31 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 07/12 — lip sync su una colonna audio scelta
+
+- [ ] **Da verificare — review del 08/12 sui commit 2dbfefd64 / 2e1840383** (minori, nessun bloccante):
+  ⌘Z dopo un import PSD a colonne: le colonne vuote inserite da `makeRoomForPsdColumn`
+  (iocommand.cpp ~2707) sono fuori dall'undo? se restano colonne vuote, includerle. Save Level As di un
+  livello con file sorgente mancante (vettoriale e TLV) dopo la correzione di `fileMissing`
+  (txshsimplelevel.cpp ~1837). In `dvdirtreeview.cpp` resta diretta la connessione `layoutChanged`.
+- [ ] **Lip sync: scegliere la colonna audio** (07/12, richiesta di Franco, scena 200 di Altopascio).
+  Oggi il lip sync mescola SEMPRE tutte le colonne sonore (`ztoryExtractShotAudio`,
+  ztorylipsync.cpp ~158: «chi parla lo dice il copione»). Con le scene che non vengono da uno
+  storyboard (`ownScene`, il dialogo si scrive a mano nella finestra) questo non basta: se il testo
+  ha solo le battute di un personaggio (Luciano) e nell'audio c'e' anche il narratore, l'allineamento
+  spalma le parole sulla voce sbagliata. Spostare la voce su una colonna a parte oggi non serve a
+  niente. Per ora Franco prova scrivendo il copione completo (`NARRATORE:` + `LUCIANO:`, le colonne
+  del narratore poi si cancellano).
+  Da fare:
+  - nella finestra del lip sync (ztorylipsyncdialog.cpp), una tendina «Audio: tutte le colonne /
+    colonna N (nome)», passata a `ztoryPrepareLipSync` → `ztoryExtractShotAudio` (che mixa solo
+    quella);
+  - rigenerando con una colonna scelta, sostituire **solo le colonne di quel personaggio**: oggi
+    `ztoryFindLipSyncColumns` + `removeColumn` (ztorylipsyncdialog.cpp ~406) cancellano tutte le
+    colonne del lip sync dello shot, quindi una passata per personaggio cancellerebbe le altre;
+  - decidere con Franco se la scelta si ricorda per scena (la stessa colonna = lo stesso personaggio).
+  L'export di massa (storyboardpanel.cpp ~7952, ~8309) resta sul mix: li' c'e' il copione dei pannelli.
+
 ### 🆕 Aperti il 05/12 — durata dei singoli panel (DOPO la consegna di Altopascio)
 
 - **D: modificabile, T: in sola lettura** (Board, e poi anche la timeline). Oggi D: e' calcolata

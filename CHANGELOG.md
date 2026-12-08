@@ -1,3 +1,55 @@
+## [2026-12-07/08] — Altopascio: PSD reimportato, colonne del PSD, lista personaggi, mesh perse, crash del File Browser, bufera di neve
+
+### Fixed
+- **Crash reimportando un PSD dopo un ⌘Z** (`toonzlib/levelset.cpp`): due livelli con lo stesso nome; `removeLevel`
+  toglieva la voce del gemello e il livello nuovo restava a meta' (nella tabella dei nomi, non in `m_levels`),
+  liberato mentre l'xsheet lo usava. Riprodotto a comando sotto lldb, corretto, verificato. Stock.
+- **PSD importato a colonne che sovrascriveva o mescolava le colonne della scena** (`toonz/iocommand.cpp`): ogni
+  gruppo ora ha una colonna vuota, in fila. Collaudato da Franco («le colonne ora vanno in fila»).
+- **Lista dei personaggi** (`toonz/startuppopup.cpp`): i personaggi col solo PSD collegato (ELEFANTE, GORILLA,
+  COMPARSE 3) mancavano; «Add character» non rispondeva quando era l'unica voce. Collaudato da Franco.
+- **Mesh persa al salvataggio** (`toonzlib/txshsimplelevel.cpp`): un livello senza file su disco e non «sporco»
+  veniva saltato da Save All in silenzio, e la scena puntava a una mesh mai scritta (COMPARSE 1 e 2). Ora si
+  riscrive intero dalla memoria. Riprodotto e corretto sul progetto di prova.
+- **Crash chiudendo una cartella nel File Browser** (`toonz/dvdirtreeview.cpp`): il ricalcolo della larghezza
+  della colonna, collegato prima dell'altro slot, poteva far buttare a Qt la lista interna mentre il secondo slot
+  leggeva il riferimento alla riga. Ora `Qt::QueuedConnection`. Causa trovata dal crash log, NON riprodotta a
+  comando (dipende dal tempismo, dopo un aggiornamento dell'albero da disco).
+
+### Upstream candidates
+- Crash re-importing a PSD after undo (half-inserted level) — `levelset.cpp`.
+- PSD imported as columns overwrites/interleaves existing columns — `iocommand.cpp`.
+- Save All silently skips a level whose file is missing — `txshsimplelevel.cpp`.
+- File Browser crash collapsing a folder (Qt signal reference freed) — `dvdirtreeview.cpp`.
+  Tutti gia' scritti in UPSTREAM_PR_CANDIDATES; nessuno verificato su Tahoma stock.
+
+### Decisioni di Franco
+- **Rigging gia' Done**: creando la scena di un personaggio col Rigging in Done, Ztoryc NON chiede di riaprirlo
+  e quindi non propone la clip per l'approvazione (07/12: «no, va bene così»). Per riaverla: Rigging in WIP a mano.
+- **Lip sync su una colonna audio scelta**: da fare (scene che non vengono da uno storyboard); voce aperta in
+  ANIMATIC_TASKS. Per sh200 Franco prova prima col copione completo (NARRATORE + LUCIANO).
+
+### Notes
+- **Bufera di neve per Altopascio** (sh200/210/220/230): scena `scenes/NEVE_BUFERA.tnz` nel progetto (solo file
+  nuovi: la scena, il suo `.ztoryc` role=plain, `extras/NEVE_BUFERA/fiocchi.0001-0003.png` dai tre fiocchi di
+  `snowflakes.psd`). Tre Particles (fondo, medio, primo piano), da destra a sinistra, raffiche come chiavi sul
+  vento, 385 fotogrammi con pre-roll. Sandbox e script in `reference/nevicata_altopascio/`. Si usa come
+  sotto-scena sopra tutto; per sh200 (neve dal fotogramma ~300): Starting Frame = 1 nei tre fx e sotto-scena dalla riga 300.
+- **Trappola tcomposer: il dialogo «Reopen» di macOS.** Un tcomposer ucciso con kill -9 viene preso per Ztoryc
+  crashata: al lancio seguente macOS mostra «Reopen / Don't Reopen» e tcomposer resta fermo a 0% di CPU.
+  Impostato, col si' di Franco, `defaults write io.github.ztoryc.Ztoryc ApplePersistenceIgnoreState -bool YES`
+  (si toglie con `defaults delete io.github.ztoryc.Ztoryc ApplePersistenceIgnoreState`). Memoria aggiornata.
+- **Cross Dissolve (fx `blendFx`)**: spiegato a Franco — Value 0 = Source2, 100 = Source1, va animato con due
+  chiavi; le colonne non devono andare anche direttamente all'XSheet.
+
+### Review
+- `ztoryc-reviewer` (2dbfefd64, 2e1840383): nessun bloccante. Il dubbio sul Save As (`fileMissing` vero per ogni
+  livello copiato) e' stato verificato da Claude e non regge: `TXshSimpleLevel::save` copia il sorgente nella
+  destinazione prima di `saveSimpleLevel`. Rimandati: Undo dopo un import PSD a colonne (le colonne vuote
+  inserite fuori dall'undo?), connessione `layoutChanged` ancora diretta in `dvdirtreeview.cpp`, `.endsWith(".tnz")`
+  a mano in `startuppopup.cpp`.
+- `license-guard`: vedi `reviews/2026-12-08_license.md`.
+
 ## [2026-12-05/07] — Altopascio: bocche e scheletri, coda dei render, crash del pannello Tasks, layout → Done, Shot Board congelato
 
 ### Fixed
