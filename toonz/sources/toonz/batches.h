@@ -32,11 +32,13 @@ public:
 
   void setDirtyFlag(bool state);
   QString getListName() const;
-  void addComposerTask(const TFilePath &taskFilePath);
+  // Ztoryc: returns the new task id (empty if the scene did not load).
+  QString addComposerTask(const TFilePath &taskFilePath);
   void addCleanupTask(const TFilePath &taskFilePath);
 
   void addTask(const QString &id, TFarmTask *task, bool doUpdate = true);
   void removeTask(const QString &id);
+  bool isHeldByRunner(TFarmTask *task) const;
   void removeAllTasks();
 
   int getTaskCount() const;

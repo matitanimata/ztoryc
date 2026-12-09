@@ -9105,14 +9105,15 @@ bool writeAnimaticFcpxml(const QString &path, const QString &projectName, int fp
   x.writeAttribute("width", QString::number(width));
   x.writeAttribute("height", QString::number(height));
   x.writeEndElement();  // format
-  // Cross-dissolve effect the transition elements reference. DaVinci maps it to
-  // its own cross dissolve by name on import.
+  // Cross-dissolve effect the transition elements reference: the built-in one,
+  // by the uid DaVinci itself writes in its FCPXML export. The old Motion
+  // template path (.../Cross Dissolve.motn) came into DaVinci with End Ratio 0,
+  // a dissolve that never dissolves (Altopascio, Franco 2026-12-08).
   if (anyTransition) {
     x.writeStartElement("effect");
     x.writeAttribute("id", "rXd");
     x.writeAttribute("name", "Cross Dissolve");
-    x.writeAttribute("uid", ".../Transitions.localized/Dissolves.localized/"
-                            "Cross Dissolve.localized/Cross Dissolve.motn");
+    x.writeAttribute("uid", "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265");
     x.writeEndElement();  // effect
   }
   int vid = 0;

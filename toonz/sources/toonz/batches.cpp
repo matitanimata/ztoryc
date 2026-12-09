@@ -342,10 +342,33 @@ bool SaveTaskListPopup::execute() {
 QMutex TasksMutex;
 std::map<QString, QProcess *> RunningTasks;
 
+// Ztoryc: the tasks a TaskRunner holds, until the runner is destroyed. A
+// runner keeps a bare pointer to its task, and Stop on a waiting task makes it
+// Suspended — removable — while its runner is still in the executor's queue:
+// Remove then deleted the task, and when its turn came the runner read freed
+// memory (Altopascio, 2026-12-08: the same scene queued twice, one copy
+// removed, crash in doRun when sh320 ended).
+QMutex PendingRunnersMutex;
+std::map<const TFarmTask *, int> PendingRunners;
+
+bool hasPendingRunner(const TFarmTask *task) {
+  QMutexLocker lock(&PendingRunnersMutex);
+  return PendingRunners.count(task) != 0;
+}
+
 class TaskRunner final : public TThread::Runnable {
 public:
   TaskRunner(TFarmTask *task, int localControllerPort)
-      : m_task(task), m_localControllerPort(localControllerPort) {}
+      : m_task(task), m_localControllerPort(localControllerPort) {
+    QMutexLocker lock(&PendingRunnersMutex);
+    ++PendingRunners[m_task];
+  }
+  ~TaskRunner() {
+    QMutexLocker lock(&PendingRunnersMutex);
+    auto it = PendingRunners.find(m_task);
+    if (it != PendingRunners.end() && --it->second <= 0)
+      PendingRunners.erase(it);
+  }
 
   void run() override;
 
@@ -612,7 +635,7 @@ void BatchesController::addCleanupTask(const TFilePath &taskFilePath) {
 
 //------------------------------------------------------------------------------
 
-void BatchesController::addComposerTask(const TFilePath &_taskFilePath) {
+QString BatchesController::addComposerTask(const TFilePath &_taskFilePath) {
   setDirtyFlag(true);
   TFilePath taskFilePath;
   try {
@@ -625,7 +648,7 @@ void BatchesController::addComposerTask(const TFilePath &_taskFilePath) {
   try {
     scene.loadNoResources(taskFilePath);
   } catch (...) {
-    return;
+    return QString();
   }
 
   TSceneProperties *sprop      = scene.getProperties();
@@ -686,6 +709,7 @@ void BatchesController::addComposerTask(const TFilePath &_taskFilePath) {
   }
   // m_data->m_scene.setProject( mainprogramProj);
   // TModalPopup::closePopup();
+  return BatchesController::instance()->getTask(id) ? id : QString();
 }
 
 //-------------------------------------------------------------------------------------------------------
@@ -725,12 +749,26 @@ QString BatchesController::taskBusyStr() {
 
 //------------------------------------------------------------------------------
 
+// Ztoryc: a task, its group or one of its chunks still waits in the executor.
+bool BatchesController::isHeldByRunner(TFarmTask *task) const {
+  if (hasPendingRunner(task)) return true;
+  if (!task->m_parentId.isEmpty()) {
+    auto pt = m_tasks.find(task->m_parentId);
+    if (pt != m_tasks.end() && hasPendingRunner(pt->second)) return true;
+  }
+  for (int i = 0; i < task->getTaskCount(); ++i)
+    if (task->getTask(i) != task && hasPendingRunner(task->getTask(i)))
+      return true;
+  return false;
+}
+
 void BatchesController::removeTask(const QString &id) {
   std::map<QString, TFarmTask *>::iterator it = m_tasks.find(id);
   if (it == m_tasks.end()) return;
 
   TFarmTask *task = it->second;
-  if (task->m_status == Running || task->m_status == Waiting) {
+  if (task->m_status == Running || task->m_status == Waiting ||
+      isHeldByRunner(task)) {
     DVGui::warning(taskBusyStr().arg(task->m_name));
     return;
   }
@@ -779,7 +817,8 @@ void BatchesController::removeAllTasks() {
   std::map<QString, TFarmTask *>::iterator tt, tEnd(m_tasks.end());
   for (tt = m_tasks.begin(); tt != tEnd; ++tt) {
     TFarmTask *task = tt->second;
-    if (task->m_status == Running || task->m_status == Waiting) {
+    if (task->m_status == Running || task->m_status == Waiting ||
+        hasPendingRunner(task)) {
       DVGui::warning(taskBusyStr().arg(task->m_name));
       return;
     }
@@ -915,6 +954,9 @@ void BatchesController::startQueued() {
   }
   for (auto it = byPriority.rbegin(); it != byPriority.rend(); ++it) {
     it->second->m_status = Waiting;
+    // Ztoryc: stopped while waiting, its runner is still queued and will run
+    // it now that it is Waiting again — a second one would render it twice.
+    if (hasPendingRunner(it->second)) continue;
     m_localExecutor.addTask(
         new TaskRunner(it->second, m_localControllerPortNumber));
   }
@@ -985,7 +1027,10 @@ void BatchesController::start(const QString &taskId) {
 
   // viene usata la farm <==> m_controller != 0
   if (!m_controller) {
-    m_localExecutor.addTask(new TaskRunner(task, m_localControllerPortNumber));
+    // Ztoryc: as in startQueued, a runner still queued for it will run it.
+    if (!hasPendingRunner(task))
+      m_localExecutor.addTask(
+          new TaskRunner(task, m_localControllerPortNumber));
   } else {
     std::map<QString, QString>::iterator ktor = m_farmIdsTable.find(taskId);
     if (ktor != m_farmIdsTable.end()) {
@@ -1588,7 +1633,13 @@ bool addScene(const TFilePath &scenePath) {
   if (!bc->getTasksTree())
     CommandManager::instance()->getAction(MI_OpenTasks)->trigger();
   if (!bc->getTasksTree()) return false;
-  bc->addComposerTask(scenePath);
+  // Ztoryc: a scene added while the queue runs joins it. The queue only runs
+  // what it held when it started, so sh200 — fixed and added again during a
+  // «Render, Then Quit» — waited until Ztoryc closed by itself, and was
+  // dropped with the list (Franco, 2026-12-08).
+  const bool running = bc->activeCount() > 0;
+  const QString id   = bc->addComposerTask(scenePath);
+  if (running && !id.isEmpty()) bc->start(id);
   return true;
 }
 int queuedCount() { return BatchesController::instance()->queuedCount(); }
@@ -1678,8 +1729,10 @@ void showReportIfAny(QWidget *parent) {
                            .arg(keys.size())
                      : QObject::tr("All %1 queued renders ended well.")
                            .arg(keys.size()));
-  box.setDetailedText(text);
-  box.setInformativeText(text.left(1500));
+  // Details only when the list does not fit: otherwise they repeat it.
+  const int kShownChars = 1500;
+  box.setInformativeText(text.left(kShownChars));
+  if (text.size() > kShownChars) box.setDetailedText(text);
   box.exec();
 }
 }  // namespace ZtoryRenderQueue

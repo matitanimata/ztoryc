@@ -1278,12 +1278,21 @@ void OutputSettingsPopup::onSaveAndQueueClicked() {
     return;
   }
   const TFilePath scenePath = scene->decodeFilePath(scene->getScenePath());
+  const bool queueRunning    = ZtoryRenderQueue::activeCount() > 0;
   if (!ZtoryRenderQueue::addScene(scenePath)) {
     DVGui::MsgBoxInPopup(DVGui::WARNING,
                          tr("%1 could not be added to the render queue: the "
                             "Tasks panel, which holds the queue, did not open.")
                              .arg(QString::fromStdWString(
                                  scenePath.getWideName())));
+    return;
+  }
+  if (queueRunning) {
+    DVGui::MsgBoxInPopup(
+        DVGui::INFORMATION,
+        tr("%1 added to the render queue: it renders after the renders "
+           "already running.")
+            .arg(QString::fromStdWString(scenePath.getWideName())));
     return;
   }
   DVGui::MsgBoxInPopup(

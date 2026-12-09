@@ -2801,6 +2801,8 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
   });
 }
 
+static bool answerLostNotUpload(QNetworkReply *r);  // below
+
 QNetworkReply *KitsuClient::postPreviewFile(const QString &previewFileId,
                                             const QString &filePath,
                                             const QString &base) {
@@ -2842,7 +2844,17 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
           [this, r, previewFileId]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
-    if (r->error() != QNetworkReply::NoError) { uplFail(errorMessage(r, b)); return; }
+    if (r->error() != QNetworkReply::NoError) {
+      if (!answerLostNotUpload(r)) { uplFail(errorMessage(r, b)); return; }
+      const QString lost = errorMessage(r, b);
+      waitPreviewReady(previewFileId, uploadBase(),
+                       [this, previewFileId, lost](bool ok, const QString &why) {
+        if (!ok) { uplFail(lost + " — " + why); return; }
+        ++m_uplDone;
+        uplSetMainPreview(previewFileId);
+      });
+      return;
+    }
     ++m_uplDone;
     // Promote this preview to the shot's cover thumbnail so the grid shows the
     // latest uploaded phase at a glance.
@@ -2952,6 +2964,56 @@ void KitsuClient::pushTransition(const KitsuTransition &t) {
   // change (possibly halfway through a bulk edit of the tracker).
   m_trBusy = true;
   QMetaObject::invokeMethod(this, [this]() { trNext(); }, Qt::QueuedConnection);
+}
+
+static void armTimeout(QNetworkReply *r);  // below
+
+// The upload's answer was lost on the way, not necessarily the upload:
+// Kitsu transcodes the movie before answering, and the proxy in front of it
+// gave up first (504 on sh290, 2026-12-08 — the preview was there, ready).
+static bool answerLostNotUpload(QNetworkReply *r) {
+  const int http =
+      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (http == 502 || http == 503 || http == 504 || http == 524) return true;
+  switch (r->error()) {
+  case QNetworkReply::OperationCanceledError:  // our own time limit
+  case QNetworkReply::TimeoutError:
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::ProxyTimeoutError:
+    return true;
+  default:
+    return false;
+  }
+}
+
+void KitsuClient::waitPreviewReady(
+    const QString &previewFileId, const QString &base,
+    std::function<void(bool, const QString &)> done, int attempt) {
+  const int kTries = 60;  // 10 minutes at one look every 10 s
+  QNetworkReply *r =
+      m_nam->get(authGet("/api/data/preview-files/" + previewFileId, base));
+  armTimeout(r);
+  connect(r, &QNetworkReply::finished, this,
+          [this, r, previewFileId, base, done, attempt]() {
+    r->deleteLater();
+    const QByteArray b = r->readAll();
+    const QString status =
+        r->error() == QNetworkReply::NoError
+            ? QJsonDocument::fromJson(b).object().value("status").toString()
+            : QString();
+    if (status == QLatin1String("ready")) { done(true, QString()); return; }
+    if (status == QLatin1String("broken")) {
+      done(false, tr("Kitsu could not process the movie (preview broken)."));
+      return;
+    }
+    if (attempt + 1 >= kTries) {
+      done(false, tr("Kitsu did not finish processing the movie in 10 minutes."));
+      return;
+    }
+    QTimer::singleShot(10000, this, [this, previewFileId, base, done, attempt]() {
+      waitPreviewReady(previewFileId, base, done, attempt + 1);
+    });
+  });
 }
 
 // A reply that never comes would leave the queue busy forever, silently.
@@ -3312,9 +3374,9 @@ int KitsuClient::uploadReviewPreview(int entity, const QString &kitsuEntityId,
           // The movie itself through the local address when it answers:
           // through the public one it crosses the internet twice, and on a
           // slow line Cloudflare cuts it at 100 s (524, sh490 2026-11-30).
-          QNetworkReply *f = postPreviewFile(
-              pid, filePath,
-              m_revUploadBase.isEmpty() ? m_baseUrl : m_revUploadBase);
+          const QString upBase =
+              m_revUploadBase.isEmpty() ? m_baseUrl : m_revUploadBase;
+          QNetworkReply *f = postPreviewFile(pid, filePath, upBase);
           if (!f) {
             fail(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()));
             return;
@@ -3327,10 +3389,10 @@ int KitsuClient::uploadReviewPreview(int entity, const QString &kitsuEntityId,
           connect(f, &QNetworkReply::finished, this, [=]() {
             f->deleteLater();
             const QByteArray fb = f->readAll();
-            if (f->error() != QNetworkReply::NoError) { fail(errorMessage(f, fb)); return; }
             // The preview becomes the entity's cover. NO frame_number: Zou
             // accepts it only for a movie, and answered 400 to every
             // picture — no cover was ever set this way (2026-09-27).
+            auto setCover = [=]() {
             QNetworkReply *mp = authPut(
                 "/api/actions/preview-files/" + pid + "/set-main-preview",
                 QByteArray("{}"));
@@ -3345,6 +3407,15 @@ int KitsuClient::uploadReviewPreview(int entity, const QString &kitsuEntityId,
                   mp->error() == QNetworkReply::NoError
                       ? QString()
                       : tr("cover not set: %1").arg(errorMessage(mp, mpb)));
+            });
+            };
+            if (f->error() == QNetworkReply::NoError) { setCover(); return; }
+            if (!answerLostNotUpload(f)) { fail(errorMessage(f, fb)); return; }
+            const QString lost = errorMessage(f, fb);
+            waitPreviewReady(pid, upBase,
+                             [=](bool ok, const QString &why) {
+              if (ok) setCover();
+              else fail(lost + " — " + why);
             });
           });
         });

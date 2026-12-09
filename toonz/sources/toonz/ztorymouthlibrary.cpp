@@ -782,6 +782,11 @@ QVector<MouthLibraryItem> ZtoryMouthLibrary::pendingFromLibrary(
       levels.isEmpty())
     return out;
   const QHash<QString, Library> libs = librariesByName();
+  // One item per file of the shot: several libraries can share the same PSD
+  // (LUCIANO, LUCIANO_v2, LUCIANO_v3), and the same file came out three
+  // times, written three times (Franco, 2026-12-08). The first library
+  // gives a set; the others add only the names it did not have.
+  QHash<QString, int> itemOfShotLevel;
   for (const LevelPair &lp : levelPairs(levels, libs)) {
     MouthMap shotMap, libMap;
     // A layer the library has no map for (body, eyes…): nothing to bring.
@@ -794,7 +799,26 @@ QVector<MouthLibraryItem> ZtoryMouthLibrary::pendingFromLibrary(
     item.shotOwner = lp.shotLevel;
     item.libOwner  = lp.libLevel;
     compareSets(libMap, shotMap, &item);  // the LIBRARY's sets
-    if (!item.added.isEmpty() || !item.changed.isEmpty()) out << item;
+    if (item.added.isEmpty() && item.changed.isEmpty()) continue;
+    const QString key = lp.shotLevel.getQString();
+    auto seen = itemOfShotLevel.constFind(key);
+    if (seen == itemOfShotLevel.constEnd()) {
+      itemOfShotLevel.insert(key, out.size());
+      out << item;
+      continue;
+    }
+    MouthLibraryItem &first = out[seen.value()];
+    auto has = [&first](const QString &name) {
+      for (const MouthSet &s : first.added)
+        if (s.name == name) return true;
+      for (const MouthSet &s : first.changed)
+        if (s.name == name) return true;
+      return false;
+    };
+    for (const MouthSet &s : item.added)
+      if (!has(s.name)) first.added << s;
+    for (const MouthSet &s : item.changed)
+      if (!has(s.name)) first.changed << s;
   }
   return out;
 }
@@ -877,16 +901,27 @@ void ZtoryMouthLibrary::offerOnOpen() {
     if (items.isEmpty()) return;
     const QString title = QObject::tr("Update mouths from the library");
     QStringList done, failed;
+    // A scene with sub-scenes inside sub-scenes has a copy of the mouths per
+    // level of nesting: one line per copy, without the folder, read as the
+    // same line repeated forty times (sh350, Franco 2026-12-08). Summed up
+    // per character instead: which sets came in, and into how many copies.
+    QStringList characters;
+    QHash<QString, QStringList> setsOf;
+    int copies = 0;
     QVector<MouthLibraryItem> changedOnly;
     for (const MouthLibraryItem &it : items) {
       if (!it.added.isEmpty()) {
         QString why;
-        QStringList names;
-        for (const MouthSet &s : it.added) names << s.name;
-        if (mergeInto(it.shotOwner, QString(), it.libOwner, it.added, &why))
-          done << QObject::tr("%1: %2").arg(it.label, names.join(", "));
-        else
-          failed << QObject::tr("%1: %2").arg(it.label, why);
+        if (mergeInto(it.shotOwner, QString(), it.libOwner, it.added, &why)) {
+          copies++;
+          if (!setsOf.contains(it.character)) characters << it.character;
+          QStringList &names = setsOf[it.character];
+          for (const MouthSet &s : it.added)
+            if (!names.contains(s.name)) names << s.name;
+        } else
+          failed << QObject::tr("%1 (%2): %3")
+                        .arg(it.label, it.shotOwner.getParentDir().getQString(),
+                             why);
       }
       if (!it.changed.isEmpty() && ask) {
         // What this scene already said no to is not asked again.
@@ -897,6 +932,13 @@ void ZtoryMouthLibrary::offerOnOpen() {
           if (!ZtoRigLibrary::isDeclined(declineKey(it, s))) c.changed << s;
         if (!c.changed.isEmpty()) changedOnly << c;
       }
+    }
+    if (copies > 0) {
+      done << QObject::tr("New mouth sets from the libraries, in %1 cop(ies) "
+                          "of the characters in this scene:")
+                  .arg(copies);
+      for (const QString &ch : characters)
+        done << QObject::tr("%1: %2").arg(ch, setsOf[ch].join(", "));
     }
     if (!done.isEmpty() || !failed.isEmpty())
       report(dialogParent(), title, done, failed);

@@ -841,6 +841,13 @@ private:
   QNetworkReply *postPreviewFile(const QString &previewFileId,
                                  const QString &filePath,
                                  const QString &base);
+  // After an upload whose answer did not come (504 from the proxy, our own
+  // time limit): asks Kitsu every 10 s, up to 10 minutes, whether the preview
+  // got there anyway. `done(true)` when it is ready, `done(false, why)` when
+  // Kitsu says broken or never says ready.
+  void waitPreviewReady(const QString &previewFileId, const QString &base,
+                        std::function<void(bool, const QString &)> done,
+                        int attempt = 0);
   void trCheckTask();
   void trFinish(TransitionResult r, TaskStatus server, const QString &msg);
   void onTaskTransition(int entity, const QString &uuid,
