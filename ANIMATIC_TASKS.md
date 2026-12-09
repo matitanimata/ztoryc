@@ -211,6 +211,40 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 08/12 — chiavi messe anche sulle colonne vuote (Altopascio sh080)
+
+- [ ] **P1 dati — `extras` che si moltiplica: decine di copie degli stessi file annidate per sotto-scena**
+  (trovato il 09/12 cercando spazio su Drive). Nei progetti Cartoon School le cartelle `extras`
+  (`useScenePath="yes"`) avevano 80 GB a Messina 02, 59 GB a Cascina e 22 GB ad Altopascio, mentre il contenuto
+  distinto (stimato per nome e dimensione) e' circa 3 GB ciascuna. Percorsi come
+  `+extras/sh620/sh580/sh520/sh500/sh480/sh380/sh350/sh200/CS2606_BG06_bosco1_V1.psd` (643 MB, decine di copie),
+  profondita' fino a 17. **Ipotesi da verificare nel codice:** salvando una scena con sotto-scene, i file
+  importati delle sotto-scene vengono ricopiati sotto `extras/<scena>/` anche quando sono gia' in `+extras/...`,
+  e ogni livello di annidamento aggiunge una cartella. Le scene puntano DAVVERO ai percorsi annidati
+  (Altopascio: `+extras/sh320/sh310/sh280/sh180/sh160/COMPARSE` citato 30 volte), quindi non si cancellano a
+  mano: serve (1) correggere il salvataggio, (2) uno strumento che deduplichi riscrivendo i percorsi nelle scene.
+  Possibile candidato upstream se il difetto e' nel salvataggio stock. Messina 02 spostato in
+  `/Volumes/ZioSam/Archivio/CartoonSchool/2026/` il 09/12; Cascina e Altopascio da spostare fra qualche giorno
+  (decisione di Franco).
+
+- [ ] **Render a intervallo sbagliato, a fotogramma singolo giusto, con il Gelo annidato** (08/12, Altopascio).
+  sh280 (contiene sh260 col suo Gelo, piu' un Gelo proprio) resa con `-range` dava fotogrammi sbagliati; gli stessi
+  fotogrammi resi uno per uno con `-frame` sono giusti. Stessa famiglia di [[feedback_render_range_vs_single_frame]]
+  (stato fra fotogrammi: cache o fx condivise). Ripiego usato: `render_seq.sh` (un tcomposer per fotogramma). Da
+  indagare con la scena di prova di sh280 (copia in scratchpad della sessione 08/12, ora persa: rifarla).
+- [ ] **Da collaudare (build del 09/12, mai provate da Franco):** scena aggiunta alla coda mentre gira; Remove rifiutato
+  per un task ancora in attesa; Show Details del resoconto; Kitsu che aspetta l'anteprima dopo un 504; riepilogo delle
+  bocche per personaggio; uid FxPlug della Cross Dissolve nell'export FCPXML (prova_A/prova_B in Resolve).
+
+- [ ] **Chiavi sulle ali di profilo animando le ali del frontale** (segnalato da Franco, 08/12, scena
+  Altopascio `sh080`). Animando la vista frontale del personaggio, una chiave messa sulle ali ne mette una
+  anche sulle colonne delle **ali di profilo**, che in quei fotogrammi sono **vuote**. Non dovrebbe: una
+  colonna senza disegno in quel fotogramma non si chiava. **Ipotesi da verificare, non controllata:** la
+  Global Key (Stage/Plastic/All, `13a9a9deb`) raccoglie le colonne del personaggio o del gruppo senza
+  guardare se hanno una cella nel fotogramma corrente. Prima di correggere: riprodurre su una copia di
+  sh080 e vedere con quale tool, quale portata della Global Key e quale legame (pegbar, scheletro,
+  gruppo) le colonne di profilo vengono incluse.
+
 ### 🆕 Aperti il 07/12 — lip sync su una colonna audio scelta
 
 - [ ] **Da verificare — review del 08/12 sui commit 2dbfefd64 / 2e1840383** (minori, nessun bloccante):

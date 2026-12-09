@@ -1,3 +1,46 @@
+## [2026-12-08/09] — Altopascio: Gelo e cenere, montaggio in Resolve, End Ratio, crash della coda di render, extras che si moltiplica
+
+### Fixed
+- **Crash della coda di render alla fine di un render** (`toonz/batches.cpp`): un task fermato o rimosso mentre il
+  suo `TaskRunner` era ancora in attesa nell'executor veniva cancellato; al suo turno `doRun()` leggeva memoria
+  liberata (SIGSEGV in `Dependencies::getTaskCount`, alla fine di sh320). Ora i runner registrano il task che
+  tengono, e Remove/Remove All lo rifiutano finche' il runner non e' passato. Diagnosticato dal crash report e dal
+  racconto di Franco (stesso task in coda due volte, una copia rimossa); NON riprodotto sotto lldb. Stock.
+- **Una scena aggiunta mentre la coda gira entra subito** (`batches.cpp`, `ZtoryRenderQueue::addScene`): prima
+  aspettava la fine e, con «Render, Then Quit», veniva persa. Show Details nel resoconto solo se il testo non ci sta.
+- **Kitsu: upload la cui risposta si perde (504)** (`toonz/kitsuclient.cpp`): invece di dare errore si interroga
+  l'anteprima ogni 10 s (fino a 10 minuti) e, quando e' pronta, si imposta come copertina. Sul server Kitsu
+  locale: `proxy_read_timeout`/`proxy_send_timeout` a 600 s in `kitsu-server/nginx-zou.conf`, montato dal compose.
+- **Bocche dalle librerie** (`toonz/ztorymouthlibrary.cpp`): una voce per file (LUCIANO, _v2, _v3 condividono il PSD)
+  e un riepilogo per personaggio invece di una riga per copia annidata.
+- **Dissolvenze con End Ratio 0 in Resolve**: lo script della skill resolve-montaggio scrive ora
+  `startratio 0 / endratio 1` (verificato contro un export FCP7 di Resolve). Nell'export FCPXML di Ztoryc
+  (`toonz/storyboardpanel.cpp`) l'effetto e' ora la Cross Dissolve di Resolve per uid: **NON verificato**, aspetta
+  la prova di Franco con prova_A/prova_B in `05_montaggio/prova_dissolvenze/`.
+
+### Upstream candidates
+- Render queue: removing a stopped task that still waits in the executor crashes when its turn comes —
+  `batches.cpp`. Scritto in UPSTREAM_PR_CANDIDATES; stesso codice in Tahoma2D master, non verificato su stock.
+
+### Decisioni di Franco
+- Le V01 sbagliate di sh280/290/310 si **sovrascrivono** (la timeline di Resolve si aggiorna da sola).
+- **Messina 02 spostato fuori da Drive** in `/Volumes/ZioSam/Archivio/CartoonSchool/2026/2606_messina02` (Drive
+  pieno). Cascina e Altopascio (anche lui ha il master) si spostano fra qualche giorno.
+
+### Notes
+- **Scene di Altopascio** (modificate a scena chiusa, copia e `cmp` prima di installarle):
+  - effetto cenere (multitone) sull'orso in sh340 e nella sotto-scena sh310 di sh350;
+  - tolto il Gelo del livello principale in sh290 e sh310: il drago e' gia' tornato normale in sh280.
+- **Render a intervallo sbagliato, a fotogramma singolo giusto** nelle scene con un Gelo annidato (sh260 dentro)
+  piu' il proprio (sh280; sh290/sh310 prima della correzione). Rifatti fotogramma per fotogramma, sovrascritte le
+  V01, ricaricati su Kitsu. Causa NON indagata: voce aperta.
+- **Resolve bloccato** riscrivendo (`cat >`) un mp4 che teneva aperto: regola nuova, un media aperto non si
+  riscrive mai sul posto.
+- **`extras` che si moltiplica**: circa 150 GB di doppioni annidati per sotto-scena nei progetti Cartoon School.
+  Voce P1 aperta in ANIMATIC_TASKS.
+- **Montaggio di Altopascio in Resolve**: shot a sync col MIX (offset 705 fotogrammi), testa e coda per i cartelli.
+  Spec e XML in `05_montaggio/`. Le dissolvenze le ha corrette Franco.
+- **sh080**: chiavi messe anche sulle colonne vuote delle ali di profilo. Voce aperta.
 ## [2026-12-07/08] — Altopascio: PSD reimportato, colonne del PSD, lista personaggi, mesh perse, crash del File Browser, bufera di neve
 
 ### Fixed

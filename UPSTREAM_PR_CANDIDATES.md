@@ -778,6 +778,53 @@ not portable.
 
 ---
 
+### Crash re-importing a PSD after undo: a level ends up half-inserted in the scene's level set
+
+**Symptom:** SIGSEGV in `loadLevel()` (`iocommand.cpp`, `xl->getSimpleLevel()` on a freed level), from `loadPSDResource()`. Seen in Ztoryc 0.20.1 (2026-12-07): a PSD background already in the scene, modified in Krita and imported again (Load As Columns, Expose in a Sub-Scene, groups as columns in a sub-scene). Reproduced on demand: import the PSD, Cmd+Z, import it again.
+**Where:** `toonz/sources/toonzlib/levelset.cpp`, `TLevelSet::removeLevel()` and `TLevelSet::insertLevel()`.
+**Root cause:** two levels can share a name (re-importing a PSD makes a twin, because the import looks the level up by its layer-ID path while the stored one has a layer-name path). `removeLevel()` erased the name-table entry by name alone, taking away the twin's entry. Later `TXshSimpleLevel::setPath()` renames the new PSD level through `renameLevel()` before `ToonzScene::loadLevel()` inserts it, which writes it in the name table only; `insertLevel()` then found the name and returned true without adding it to `m_levels`, so nobody held a reference. A PSD is read-only, so the import makes a temporary `TLevelSet` for `VersionControlManager::setFrameRange()`, whose `removeLevel(…, true)` released the level: freed while the xsheet still used it.
+**Fix:** `removeLevel()` erases the name entry only if it points to this level; `insertLevel()` returns early only if the level is really in `m_levels` as well.
+**Side findings, not fixed:** every re-import of the same PSD duplicates its levels (path mismatch above, stock behaviour); Cmd+Z after a sub-scene PSD import removes the levels but leaves the sub-scene cell.
+**Commit:** not yet committed (2026-12-07).
+**Verified on stock:** no; reproduced on Ztoryc under lldb (crash before the fix, no crash after; save and reopen fine). The same code is in Tahoma2D `upstream/master`. OpenToonz not checked.
+
+### Importing a PSD as columns overwrites or interleaves the scene's existing columns
+
+**Symptom:** a multi-layer PSD imported as columns gets its columns mixed with the ones already in the scene (A, layer1, B, layer2, C), and the first frames can land in a column that already holds another level. With "Expose in a Sub-Scene" the sub-xsheet cell is written straight into the current column; on a sound or note column the write fails in silence and leaves an orphan sub-xsheet.
+**Where:** `toonz/sources/toonz/iocommand.cpp`, `loadPSDResource()` and `createSubXSheetFromPSDFolder()`.
+**Root cause:** both write with `xsh->setCell(…, col0, …)` without checking that `col0` is free, then `col0++` moves onto the next existing column. `beforeCellsInsert()`, which other imports use, only checks the rows being filled.
+**Fix:** a helper `makeRoomForPsdColumn()` before each write: if `col0` is not empty, insert an empty column (next to the current one for the first PSD column, right after the previous PSD column for the others).
+**Commit:** not yet committed (2026-12-07).
+**Verified on stock:** no; verified on Ztoryc in both modes (sub-scene: new column next to the current one, current column untouched; plain columns: 21 consecutive new columns, the existing ones shifted right, none overwritten). Same code in Tahoma2D `upstream/master`. OpenToonz not checked.
+
+### Save All silently skips a level whose file is missing (lost meshes)
+
+**Symptom:** a mesh level (any simple level, in fact) whose file is not on disk is not written by Save All if it is not flagged as modified. The scene is saved pointing to a file that never existed, with no warning; on reopen the column is red. Seen on a real production: two characters' meshes, one written and one not, in the same Save All.
+**Where:** `toonz/sources/toonzlib/txshsimplelevel.cpp`, `TXshSimpleLevel::saveSimpleLevel()`.
+**Root cause:** `SceneLevel::save()` does call `TXshSimpleLevel::save()` when the file is missing, but `saveSimpleLevel()` writes only if the level's dirty flag is set, and then only the frames `ImageManager` reports as modified. A clean level with no file writes nothing; `getDirtyResources()` sees a clean level and reports nothing.
+**Fix:** if the destination file does not exist and the level has frames, treat it as modified and write every frame from memory (`isLevelModified = true`, `fileOrLevelRemoved = true`). It cannot overwrite anything, since there is no file.
+**Side finding, not fixed:** in `createMeshLevel()` (`meshifypopup.cpp`) the alternative path is built from the decoded `origPath`, so the "Choose a different path" option shows (and stores) an absolute path instead of `+extras/...`.
+**Commit:** not yet committed (2026-12-07).
+**Verified on stock:** no; reproduced on Ztoryc (scene open, mesh file removed, Save All: scene saved, mesh not written, no warning) and fixed (the missing mesh rewritten at the next Save All, on the real project). Same code in Tahoma2D `upstream/master`. OpenToonz not checked.
+
+### File Browser crash collapsing a folder (use-after-free through a Qt signal reference)
+
+**Symptom:** clicking a folder in the File Browser tree to collapse it crashes in `DvDirModelNode::getChildCount()` called from `DvDirTreeView::onCollapsed()`, with `this` = freed memory (0x5555… under MallocScribble). Seen on macOS with "Watch File System" on (the default), in a project on a synced drive, right after a save had changed the open folders.
+**Where:** `toonz/sources/toonz/dvdirtreeview.cpp`, `DvDirTreeView` constructor (connections of `expanded`/`collapsed`).
+**Root cause:** in Qt 5.15 `QTreeViewPrivate::collapse()` (and `expand()`) emits the signal with a **reference** into `viewItems`. The first connected slot, `resizeToConts()`, calls `resizeColumnToContents()` → `sizeHintForColumn()`, which takes a shared copy of `viewItems` and, through `itemHeight()`, writes a not-yet-cached row height into it: the write detaches, the copy is destroyed with the old buffer, and `onCollapsed()`/`onExpanded()`, connected after it, read the dangling reference. Only when some row height is not cached yet (just after a relayout), hence rare.
+**Fix:** connect `resizeToConts()` to `expanded`/`collapsed` with `Qt::QueuedConnection`, so nothing reallocates `viewItems` during the emission.
+**Commit:** not yet committed (2026-12-07).
+**Verified on stock:** no. Crash seen once on Ztoryc (backtrace under lldb); not reproducible on demand. Mechanism read in Qt 5.15 `qtreeview.cpp` (`collapse`, `sizeHintForColumn`, `itemHeight`). After the fix: expand/collapse and the file watcher (a folder created from outside appears) still work. Same connections in Tahoma2D `upstream/master` and OpenToonz.
+
+### Render queue: removing a stopped task that still waits in the executor crashes when its turn comes
+
+**Symptom:** SIGSEGV in `TFarmTask::Dependencies::getTaskCount()` called from `TaskRunner::doRun()` on a worker thread, with `m_dependencies` = garbage (0x20220000), at the moment the previous queued render ends. In Ztoryc (2026-12-08, Altopascio): the same scene was in the queue twice, one copy was removed while the queue ran, and Ztoryc crashed when sh320 finished.
+**Where:** `toonz/sources/toonz/batches.cpp`: `TaskRunner` keeps a bare `TFarmTask *`; `BatchesController::stop()` turns a `Waiting` task into `Suspended` but leaves its runner in `m_localExecutor`; `removeTask()` refuses only `Running`/`Waiting`, so it accepts the `Suspended` one and `delete`s it.
+**Root cause:** a task can be deleted while a `TaskRunner` that points to it is still queued in the executor; when the runner starts, `doRun()` reads freed memory (`m_status`, then `m_dependencies`).
+**Fix:** the runners register the task they hold (a map task -> count under a mutex, constructor/destructor of `TaskRunner`); `removeTask()` and `removeAllTasks()` refuse, with the usual "task busy" warning, a task held by a runner, or whose group or chunks are. Once the runner has run (it returns at once on a `Suspended` task) the task can be removed.
+**Commit:** not yet committed (2026-12-08).
+**Verified on stock:** no. Same code in Tahoma2D `upstream/master` (`TaskRunner` with a bare pointer at line 142, `stop()` at 705, `removeTask()` guard at 448). Crash diagnosed from the macOS crash report plus Franco's account; the exact sequence (Stop, then Remove) is the most likely path but not yet reproduced under lldb. In Ztoryc a local change that starts scenes added while the queue runs may make it easier to hit. OpenToonz not checked.
+
 ### 2.2 — Features that can go upstream as they are
 
 - 🟡 **Alt (⌥) + middle-drag = the Rotate tool, held** — `toonz/sceneviewerevents.cpp`
