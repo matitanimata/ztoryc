@@ -213,28 +213,32 @@ degli status).
 
 ### 🆕 Aperti il 08/12 — chiavi messe anche sulle colonne vuote (Altopascio sh080)
 
-- [ ] **P1 dati — `extras` che si moltiplica: decine di copie degli stessi file annidate per sotto-scena**
-  (trovato il 09/12 cercando spazio su Drive). Nei progetti Cartoon School le cartelle `extras`
-  (`useScenePath="yes"`) avevano 80 GB a Messina 02, 59 GB a Cascina e 22 GB ad Altopascio, mentre il contenuto
-  distinto (stimato per nome e dimensione) e' circa 3 GB ciascuna. Percorsi come
-  `+extras/sh620/sh580/sh520/sh500/sh480/sh380/sh350/sh200/CS2606_BG06_bosco1_V1.psd` (643 MB, decine di copie),
-  profondita' fino a 17. **Ipotesi da verificare nel codice:** salvando una scena con sotto-scene, i file
-  importati delle sotto-scene vengono ricopiati sotto `extras/<scena>/` anche quando sono gia' in `+extras/...`,
-  e ogni livello di annidamento aggiunge una cartella. Le scene puntano DAVVERO ai percorsi annidati
-  (Altopascio: `+extras/sh320/sh310/sh280/sh180/sh160/COMPARSE` citato 30 volte), quindi non si cancellano a
-  mano: serve (1) correggere il salvataggio, (2) uno strumento che deduplichi riscrivendo i percorsi nelle scene.
-  Possibile candidato upstream se il difetto e' nel salvataggio stock. Messina 02 spostato in
-  `/Volumes/ZioSam/Archivio/CartoonSchool/2026/` il 09/12; Cascina e Altopascio da spostare fra qualche giorno
-  (decisione di Franco).
+- [ ] **P1 dati — ripulire i progetti gia' pieni di copie in `extras`** (parte 3). Le parti 1 e 2 (Import che
+  non ricopia, Remove Unused Levels and Files) sono in 0.21.0 (`4a7f6b8e6`, archivio 11-12/12). Resta lo
+  strumento che deduplica Cascina e Altopascio riscrivendo i percorsi nelle scene. ⚠️ Le stime fatte con regex
+  sui .tnz erano sbagliate: contare dall'app.
+- [ ] **Remove Unused Levels and Files: rifiniture dalla review 11/12** — C5 barra di avanzamento sulla
+  scansione delle scene; D1 spezzare `removeUnusedLevelsAndFiles` (planTrash/executeTrash); testo «1 levels»
+  con `%n`; «Rimetti al suo posto» del Finder mai verificato.
+- [ ] **Speed In/Out con maniglie piatte (0b6962162): appiattisce anche i movimenti vicini?** (review 11/12 C7)
+  `holdEqualNeighbours` azzera speedIn di a e speedOut di a+1. Provare una curva con una chiave fra due uguali
+  e un movimento prima/dopo.
+- [ ] **Coda di render: messaggio «Stop it or wait» fuorviante** per un task tenuto dalla coda (fermarlo non
+  basta finche' la coda non lo supera). Minore.
+- [ ] **Da collaudare (build del 09/12):** Show Details del resoconto della coda; Kitsu che aspetta l'anteprima
+  dopo un 504; riepilogo delle bocche per personaggio. (Coda, Remove e uid FxPlug collaudati l'11/12.)
 
+- [ ] **ZtoRig: ⌘Z non toglieva la correttiva entrata all'apertura**, mentre il messaggio prometteva «⌘Z takes
+  them back» (sh170, 11/12). Probabile azzeramento della cronologia dopo l'aggiornamento (dal caricamento della
+  scena?). Da riprodurre su una copia.
+- [ ] **ZtoRig: perche' una sola correttiva deforma tutto il drago?** «Vertex _17_7», colonna `Col4_mesh`, la
+  mesh risulta la stessa (impronta uguale), il peso e' limitato a 0..1 e gli spostamenti sono di qualche decina
+  di pixel: non dovrebbe staccare le ali. Da guardare su una copia di sh170 accettando l'aggiornamento.
 - [ ] **Render a intervallo sbagliato, a fotogramma singolo giusto, con il Gelo annidato** (08/12, Altopascio).
   sh280 (contiene sh260 col suo Gelo, piu' un Gelo proprio) resa con `-range` dava fotogrammi sbagliati; gli stessi
   fotogrammi resi uno per uno con `-frame` sono giusti. Stessa famiglia di [[feedback_render_range_vs_single_frame]]
   (stato fra fotogrammi: cache o fx condivise). Ripiego usato: `render_seq.sh` (un tcomposer per fotogramma). Da
   indagare con la scena di prova di sh280 (copia in scratchpad della sessione 08/12, ora persa: rifarla).
-- [ ] **Da collaudare (build del 09/12, mai provate da Franco):** scena aggiunta alla coda mentre gira; Remove rifiutato
-  per un task ancora in attesa; Show Details del resoconto; Kitsu che aspetta l'anteprima dopo un 504; riepilogo delle
-  bocche per personaggio; uid FxPlug della Cross Dissolve nell'export FCPXML (prova_A/prova_B in Resolve).
 
 - [ ] **Chiavi sulle ali di profilo animando le ali del frontale** (segnalato da Franco, 08/12, scena
   Altopascio `sh080`). Animando la vista frontale del personaggio, una chiave messa sulle ali ne mette una

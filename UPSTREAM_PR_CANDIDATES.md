@@ -825,6 +825,38 @@ not portable.
 **Commit:** not yet committed (2026-12-08).
 **Verified on stock:** no. Same code in Tahoma2D `upstream/master` (`TaskRunner` with a bare pointer at line 142, `stop()` at 705, `removeTask()` guard at 448). Crash diagnosed from the macOS crash report plus Franco's account; the exact sequence (Stop, then Remove) is the most likely path but not yet reproduced under lldb. In Ztoryc a local change that starts scenes added while the queue runs may make it easier to hit. OpenToonz not checked.
 
+### macOS: «move to Trash» overwrites same-named files and breaks Put Back
+
+- **Symptom:** on macOS, deleting files through `TSystem::moveFileToRecycleBin`
+  (File Browser *Delete*, level file removal, SVN purge, preproduction board)
+  moves them into the **start-up disk's** `~/.Trash` under their **bare name**.
+  Two files with the same name from different folders (e.g. two
+  `sub.0001.mesh`, two `A.tlv`) overwrite each other there: the first one is
+  lost, not in the Trash. A file on another disk is copied across volumes
+  (slow, needs the space on the system disk), and Finder's *Put Back* does not
+  know where any of them came from.
+- **Where:** `toonz/sources/common/tsystem/tsystempd.cpp`,
+  `TSystem::moveFileToRecycleBin`, `#elif defined(MACOSX)` branch
+  (`FSFindFolder(kOnSystemDisk, kTrashFolderType…)` then
+  `renameFile(trash + nameWithExt, fp)`, falling back to copy + delete).
+- **Fix applied:** try `QFile::moveToTrash()` first (Qt ≥ 5.15, uses
+  `NSFileManager trashItem`: the file stays in its own volume's Trash and a
+  name clash is renamed); keep the old code as the fallback. One `#include
+  <QFile>`.
+- **Verified:** found on Ztoryc on 2026-12-11 (a cleanup command trashed 52
+  files from nested project folders, several with the same name). The stock
+  code path is identical in Tahoma2D; **not yet reproduced on Tahoma2D stock**.
+  Worth checking whether OpenToonz has the same branch (it should).
+- **Commit:** `4a7f6b8e6` (Ztoryc 0.21.0).
+
+#### Tasks panel: with two Tasks panels, Start/Stop/Remove act on the other panel's selection
+
+- **Symptom:** select one task in a Tasks panel and press Start: *every* task starts, finished renders included (their output is rewritten). Stop stops them all. Seen when a Tasks panel already exists but is not on screen and the user opens Panels > Tasks.
+- **Where:** `toonz/sources/toonz/tasksviewer.cpp` — `TasksViewer` reuses `BatchesController::getTasksTree()` for every new panel, but `TaskTreeModel` keeps a single `m_view` (the view it was created with, line ~1172). `TaskTreeModel::start/stop/remove` read `m_view->getSelectedIndexes()`: the first panel's selection, empty, so they fall into `startAll()` / `stopAll()` / "remove all?".
+- **Fix (Ztoryc, 2026-12-11):** `TaskTreeModel::setView()`; `TasksViewer::showEvent` and `TaskTreeView::onClick` make their view the model's view; the destructor hands it back to the model's owner view.
+- **Still latent (not fixed):** the model is a QObject child of the *first* view; destroying that panel while a second one lives deletes the model under the second.
+- **Status:** diagnosed under lldb on Ztoryc (m_view = first view, empty index list, `startAll` branch); the code is stock, **not yet reproduced on stock Tahoma2D**. Commit: `8b81097a3` (Ztoryc 0.21.0).
+
 ### 2.2 — Features that can go upstream as they are
 
 - 🟡 **Alt (⌥) + middle-drag = the Rotate tool, held** — `toonz/sceneviewerevents.cpp`

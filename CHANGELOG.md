@@ -1,3 +1,49 @@
+## [2026-12-11/12] — extras che non si moltiplica piu', Remove Unused Levels and Files, Cestino macOS, pannello Tasks, rilascio 0.21.0
+
+### Fixed
+- **L'Import di una sotto-scena non ricopia piu' cio' che la scena ha gia'** (`iocommand.cpp`, `findImportedTwin`):
+  stesso nome, stesso SHA-1 e stessi file compagni -> il livello punta alla copia esistente. Solo PSD/audio/video.
+  Era la causa degli `extras` annidati da decine di GB (non il salvataggio). Collaudato da Claude (`4a7f6b8e6`).
+- **Cestino di macOS** (`tsystempd.cpp`): `QFile::moveToTrash` prima del vecchio codice; i file vanno nel Cestino
+  del loro disco, i nomi uguali non si sovrascrivono. Candidato upstream (`4a7f6b8e6`).
+- **Pannello Tasks: Start riavviava anche i render finiti, Stop fermava tutto** (`tasksviewer.cpp/.h`): con due
+  pannelli il modello condiviso leggeva la selezione del primo, nascosto e vuoto. Diagnosticato sotto lldb,
+  collaudato. Candidato upstream (`8b81097a3`).
+- **Startup popup: dopo Scene Type (tasto destro) la griglia non apriva piu' niente** (`startuppopup.cpp`): il popup
+  si apre al rilascio del tasto (`d41d3a6cd`, collaudato da Franco).
+- **ZtoRig: uno shot animato non si aggiorna piu' da solo all'apertura** (`ztoriglibrary.cpp`): sh170, il drago
+  deformato da una correttiva nuova. Decisione di Franco: niente aggiornamenti senza una sua decisione
+  (`98878160b`, collaudato da Franco).
+
+### Added
+- **Level > Remove Unused Levels and Files...** (`levelcommand.cpp`, anche nel menu del Cast): toglie i livelli
+  non usati, salva, e manda al Cestino i loro file nelle cartelle della scena se nessuna scena sotto +scenes li usa.
+  Rifiuta una scena fuori da +scenes; i livelli disegnati nel progetto sono elencati a parte (decisione di Franco
+  del 12/12: «se e' un livello intero inutilizzato si', magari avvisando»); registro in `trashed_files.txt`;
+  dopo il Cestino lo storico Annulla si azzera.
+
+### Release
+- **0.21.0** (`f260895b3`): CI lanciata la notte del 12/12 sui tre sistemi. Note bilingui applicate a mano.
+  La build macOS Intel automatica del 9/12 era fallita per un 500 di download.osgeo.org (libtiff 4.4): guasto
+  passeggero, il server risponde di nuovo.
+
+### Review
+- `~/ZtorYc/reviews/2026-12-11_reviewer.md` e `_license.md`: licenze VIA LIBERA (SCANOSS non raggiungibile, anche al
+  pre-push); B1 corretto, B2 falso allarme (il suffisso `#` del PSD e' tolto da `extractPsdSuffix`), C1/C2/C3/C6
+  corretti e collaudati, C4 deciso da Franco, C5/C7/D1 in ANIMATIC_TASKS.
+
+### Collaudi di Claude (progetto di prova `reference/test_projects/dedup_2026-12-11`)
+- Coda di render: aggiunta in corsa, Stop+Start (un solo tcomposer), task in attesa fermato e poi rimosso.
+- FCPXML Cross Dissolve in Resolve 21: prova_A (.motn) e prova_B (FxPlug) identiche, 6/6, End Ratio 100;
+  si tiene FxPlug. Progetto Resolve usa-e-getta «PROVA_DISSOLVENZE_ztoryc» da cancellare.
+
+### Upstream candidates
+- Tasks panel: two panels share one model, Start/Stop/Remove read the first panel's selection — `tasksviewer.cpp`.
+- macOS Trash: same-named files overwritten, Put Back broken — `tsystempd.cpp`.
+
+### Notes
+- Sponsor: sono DUE, Slam Rockwell e Rodney Baker (correzione di Franco sulla bozza delle note).
+
 ## [2026-12-08/09] — Altopascio: Gelo e cenere, montaggio in Resolve, End Ratio, crash della coda di render, extras che si moltiplica
 
 ### Fixed
