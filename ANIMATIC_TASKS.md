@@ -93,6 +93,13 @@ degli status).
 > ricapita da solo lavorando.
 
 
+- **Plastic, IK e fisica: si sta alla finestra (Franco, 12/12).** Il lavoro sul rigging fra i fork lo
+  lasciamo fare a loro: Rodney ha in OT-Dev tre PR aperte, ferme dal 18/10 (#248 Modern Bones sullo
+  Skeleton tool, ispirate ad Animation:Master; #212 Constraints; #249 Bullet Physics), e groundzero
+  ha la sua IK del Plastic (#17, 25/10, su IKEngine, senza pin). Niente commento sulla #17: Franco ne
+  parlera' con Rodney in privato. Quindi: non proporre di avviare da noi la fisica (la spec Box2D di
+  Claudio resta in attesa) ne' un modello di ossa nuovo. Il coordinamento l'abbiamo chiesto
+  pubblicamente nella discussione #229 di groundzero; si riapre se rispondono o se Franco lo riapre.
 - **Convertitore .doc/.docx → .fdx dentro Ztoryc — NON SERVE (Franco, 2/12).** Il pannello dello script
   apre gia' .txt/.docx/.odt (e ora .doc sul Mac) con le regole da sceneggiatura; le regole sono state
   rifinite invece (vedi voce da collaudare).
@@ -211,6 +218,37 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 12/12 — i punti deboli del `.ztoryc` (promessi a groundzero #65)
+
+Elencati nella sezione «Known gaps» di `doc/ztoryc-sidecar.md` (`4019cd126`) e linkati a Rodney
+nella #65 del 12/12, con l'impegno di correggerli noi invece di farli aggirare a groundzero.
+Si fanno nell'**ordine** del blocco del 26/09 qui sotto (corpus di file veri, modulo di lettura
+e scrittura unico, prove in CI, SOLO ALLORA le correzioni): quel blocco resta la strada, questo
+dice cosa c'e' in fondo. Dopo ogni punto si aggiorna il documento.
+
+- [ ] **P1 — identita' stabile dei pannelli.** Oggi i testi seguono la posizione del pannello:
+  un disegno aggiunto in testa allo shot fa slittare di uno dialogo, azione e note di tutti i
+  pannelli dopo. `PanelData::panelLabel` esiste ma non si salva.
+- [ ] **P1 — conservare cio' che non si conosce.** Il save dello storyboard riscrive tutto il file
+  dal modello: elementi e attributi sconosciuti (di una versione piu' nuova, o di groundzero)
+  vanno persi. I personaggi invece li conservano (cambio di ruolo sul posto).
+- [ ] **P1 — percorso ASSOLUTO del `.ztrack` nel back-link degli shot** (`project="…"`). Si rompe
+  se la cartella si sposta o si apre su un'altra macchina. Era gia' fra le decisioni di Franco
+  del 26/09: relativo al progetto, o identita' del progetto.
+- [ ] **P2 — leggere davvero `version`.** Scritto `2` e mai letto: un cambio incompatibile futuro
+  ha bisogno di un controllo vero (e di sapere cosa fare con una versione piu' nuova).
+- [ ] **P2 — legare lo shot all'uuid, non al nome del livello.** Oggi `<shot>` si aggancia al nome
+  della sotto-scena: rinominata fuori da Ztoryc, i testi si staccano.
+- [ ] **P3 — sidecar dei personaggi scritto con `QFile`**, non con il `QSaveFile` atomico degli altri
+  ruoli (`ztorycharacter.cpp`, `ZtoryCharacter::declareCharacterScene`).
+- [ ] **P3 — base dei fotogrammi implicita**: frame rate e posizione dello shot nell'xsheet
+  principale non sono nel file (vengono dalla scena). Da dichiarare se serve allo scambio.
+- [ ] **P2 — i confini dei pannelli dipendono da una preferenza locale** («max panels per second», QSettings
+  `Ztoryc/MaxPanelsPerSecond`): con i testi legati alla posizione, due macchine possono legarli a pannelli
+  diversi. Da mettere nel file, o da rendere irrilevante con l'identita' stabile dei pannelli (review 12/12, D2).
+- [ ] **P3 — nomi di campo storici** (`dialog`, `number` doppio di `label`, `projectPublication`
+  doppio di `productionTracker`): si puliscono solo insieme a un cambio di versione.
+
 ### 🆕 Aperti il 08/12 — chiavi messe anche sulle colonne vuote (Altopascio sh080)
 
 - [ ] **P1 dati — ripulire i progetti gia' pieni di copie in `extras`** (parte 3). Le parti 1 e 2 (Import che
@@ -218,8 +256,11 @@ degli status).
   strumento che deduplica Cascina e Altopascio riscrivendo i percorsi nelle scene. ⚠️ Le stime fatte con regex
   sui .tnz erano sbagliate: contare dall'app.
 - [ ] **Remove Unused Levels and Files: rifiniture dalla review 11/12** — C5 barra di avanzamento sulla
-  scansione delle scene; D1 spezzare `removeUnusedLevelsAndFiles` (planTrash/executeTrash); testo «1 levels»
-  con `%n`; «Rimetti al suo posto» del Finder mai verificato.
+  scansione delle scene; D1 spezzare `removeUnusedLevelsAndFiles` (planTrash/executeTrash); «Rimetti al suo
+  posto» del Finder mai verificato. (Il testo «1 levels» e' corretto in `472311f41`, 12/12: archiviato.)
+  Dalla review 12/12: C3 il ternario dei plurali (`levelcommand.cpp:441-452`) funziona ma e' fragile —
+  if/else esplicito; `bytes/(1024*1024)` scritto due volte; sotto 1 MB il dialogo dice «0 MB»; frasi a
+  frammenti difficili da tradurre (C4). Si fanno insieme a D1, con collaudo a mano.
 - [ ] **Speed In/Out con maniglie piatte (0b6962162): appiattisce anche i movimenti vicini?** (review 11/12 C7)
   `holdEqualNeighbours` azzera speedIn di a e speedOut di a+1. Provare una curva con una chiave fra due uguali
   e un movimento prima/dopo.

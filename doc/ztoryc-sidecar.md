@@ -86,7 +86,7 @@ Real example, trimmed (Cartoon School 2026, Messina):
 
 Elements, in the order they are written:
 
-**`<project pdfLogo="…" pdfNoLogo="1"/>`** (optional) — per-scene PDF export
+**`<project pdfLogo="…" pdfNoLogo="1"/>`** (written only when one of the two is set) — per-scene PDF export
 settings. Older files also carry `production`, `title`, `episode`,
 `defaultTechnique` here: they are still **read** (migration) but now live in
 the project database ([§ 7](#7-the-project-database-is-a-different-file)).
@@ -115,12 +115,12 @@ them with `sequenceId`.
 | `uuid` | stable shot identity, [§ 5](#5-identity-and-how-a-file-entry-finds-its-shot) |
 | `level` | name of the **sub-xsheet level** exposed in the shot's column (e.g. `sub_2`): what binds the entry to the scene |
 | `label` | display label (`sh010`). `number` is the legacy name of the same thing, still written |
-| `order` | sort key (`100 × number`, so `sh010` → `1000`) |
+| `order` | sort key: usually `100 × number` (`sh010` → `1000`); a shot inserted between two gets an intermediate value |
 | `sequenceId` | `uuid` of a `<sequence>`, or empty |
 | `transition` | cross-dissolve length in frames into the next shot (half in each shot); omitted when 0 |
 | `technique` | production technique (`Tradigital`, `Cut-out`…); omitted = project default |
 | `<shotNotes>`, `<shotVfxNotes>` | shot-level texts (spreadsheet "Notes" / "VFX Notes") |
-| `<task type status assignee/>` | production tasks, Kitsu-aligned. `status` ∈ `TODO READY WIP WFA RETAKE DONE`; `assignee` is a comma-separated list |
+| `<task type status assignee/>` (omitted when there are none; same for empty `<shotNotes>`/`<shotVfxNotes>`) | production tasks, Kitsu-aligned. `status` ∈ `TODO READY WIP WFA RETAKE DONE`; `assignee` is a comma-separated list |
 
 **`<panel>`** — one per panel of the shot, in time order.
 
@@ -129,7 +129,7 @@ them with `sequenceId`.
 | `index` | panel position in the shot (0-based) — this **is** the panel identity today |
 | `startFrame`, `duration` | frames **inside the shot's sub-xsheet** (row 0 = first frame of the shot). A cache, recomputed on load |
 | `<dialog>`, `<action>`, `<notes>` | the three panel texts, kept separate. Always written, possibly empty; may be multi-line |
-| `camMove`, `camLabel` | camera-move class shown on the thumbnail: `1` truck in, `2` truck out, `3` pan, `4` tilt, `5` combined (`0`/absent = none), and its label (`Trk In`, `Pan`…, editable). The class is re-derived from the two affines on load |
+| `camMove`, `camLabel` | camera-move class shown on the thumbnail: `1` truck in, `2` truck out, `3` pan, `4` tilt, `5` combined (`0`/absent = none), and its label (`Trk In`, `Pan`…, editable). The class is re-derived from the two affines on load. All `cam*` attributes are written only when `camMove` is not 0 |
 | `camA0`, `camA1` | camera affine at the panel's first and last frame: six numbers `a11 a12 a13 a21 a22 a23` |
 | `camW`, `camH`, `camRenderFrame` | camera size in stage units; sub-xsheet frame used for the thumbnail |
 | `lightTail`, `lightTip`, `lightDepth`, `lightSpread`, `lightColor` | the light-direction annotation: two points normalized 0–1 over the thumbnail (origin top-left), depth −1…+1, cone angle in degrees, colour `#RRGGBB`. Present only when the user placed one |
@@ -162,16 +162,21 @@ is a *drawing*, not a frame. Inside the shot's sub-xsheet a new panel starts at:
 - any **column keyframe**;
 - any **camera keyframe**, when the camera has at least two keys (one key is a
   static framing);
-- for columns in **full animation** (changing more often than the user's
-  "max panels per second", default 1), a regular grid at that rate instead of
-  one panel per change.
+- for columns in **full animation** (more changes over the whole shot than
+  `ceil(shot seconds × max panels per second)`), a regular grid at that rate
+  instead of one panel per change. The grid is added to the boundaries the
+  other columns produce, it does not replace them.
+
+"Max panels per second" (default 1, range 1–24) is a **per-user preference**
+(`QSettings` key `Ztoryc/MaxPanelsPerSecond`), not stored in the file: the
+same scene can produce different panel boundaries on two machines.
 
 A key that only *closes* something (the last key before a cut, a key on the
 shot's last frame) opens no panel.
 
 ## 5. Identity, and how a file entry finds its shot
 
-**Shots** carry a `uuid`, assigned once and never changed:
+**Shots** carry a `uuid`, assigned once and changed only by a repair:
 
 - new shots get a UUID v5 namespaced on the storyboard file, seeded with a
   random UUID: unique, and different from a copy of the same file;
@@ -179,7 +184,8 @@ shot's last frame) opens no panel.
   v5 from (storyboard file, label), so the same repair on another machine gives
   the same id.
 
-The uuid is also the shot's key in the project tracker and the back-link from
+So the uuid is stable in normal use, but not absolute: a hand-copied
+`.ztoryc` or a duplicate forces a new one. The uuid is also the shot's key in the project tracker and the back-link from
 shot scenes and Kitsu. It is **not** what the reader matches on.
 
 **Matching on load** (`ZtoryModel::readShotDocument`): each `<shot>` is bound
@@ -236,11 +242,14 @@ onto Groundzero's SB2 requirements.
 5. **Absolute path in the shot back-link** (`project`). It breaks when the
    project folder moves or is opened on another machine; a project-relative
    path or the project's identity would be sturdier.
-6. **Frame basis is implicit.** Panel frames are sub-xsheet rows; the file does
+6. **Panel boundaries depend on a local preference** ("max panels per second",
+   [§ 4.1](#41-where-a-panel-starts)). Combined with gap 1, the same files can
+   bind texts to different panels on two machines.
+7. **Frame basis is implicit.** Panel frames are sub-xsheet rows; the file does
    not state the frame rate or the shot's main-xsheet position (both come from
    the scene).
-7. **Character sidecars are written with a plain `QFile`**, not the atomic
+8. **Character sidecars are written with a plain `QFile`**, not the atomic
    `QSaveFile` the other roles use.
-8. **Field names are historical** (`dialog` not `dialogue`; `number` duplicated
+9. **Field names are historical** (`dialog` not `dialogue`; `number` duplicated
    by `label`; `projectPublication` duplicated by `productionTracker`). They can
    be cleaned up only together with a version bump.

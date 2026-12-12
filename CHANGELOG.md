@@ -1,3 +1,34 @@
+## [2026-12-12 sera] — tutorial, formato .ztoryc per groundzero, convergenza verso OpenToonz
+
+### Fixed
+- **Remove Unused Levels and Files: «1 levels»** — singolare e plurale scritti per esteso (`472311f41`).
+
+### Added
+- **`doc/ztoryc-sidecar.md`** (`4019cd126`, corretto dopo la review): il formato del `.ztoryc` descritto dal
+  codice — ruoli, documento dello storyboard, cosa e' salvato e cosa ricalcolato dall'xsheet, identita' e
+  abbinamento degli shot, punti deboli. Linkato a Rodney nella #65 di groundzero.
+- **Tre tutorial** (Remove Unused, Camera Shake, Animatic: timing — Fit Last Panel spiegato entrando nello
+  shot, spento e acceso). Strumenti nuovi in `reference/tutorial_removeunused/`: `patch_labels.py` (copre le
+  etichette rosse, con tempo d'origine facoltativo), `voice_parts.py`. I cinque tutorial finali in
+  `Drive/Ztoryc/ManualiETutorial`.
+
+### Decisioni di Franco
+- **Verso OpenToonz passando da groundzero** (ROADMAP): subito Ztoryc porta il codice attraverso groundzero
+  (A); meta: agganciarsi a groundzero, anche per Qt 6 (B). Supera il «nessun ribasamento» del 25/09.
+- **Plastic/IK/fisica: si sta alla finestra** (SOSPESI): Franco ne parla con Rodney in privato.
+- Risposte pubblicate: groundzero #65 (piani di adozione, sidecar) e discussione #229 (cosa copre Ztoryc,
+  Plastic/IK da coordinare). Nelle risposte pubbliche non si cita la policy AI di Tahoma come motivo.
+
+### Notes
+- Punti deboli del `.ztoryc` in ANIMATIC_TASKS («Aperti il 12/12»): identita' dei pannelli, contenuto
+  sconosciuto perso, percorso assoluto nel back-link, preferenza locale che sposta i confini dei pannelli...
+- La PR #176 (arm64) di groundzero e' stata chiusa da Rodney come superata: pubblicano gia' DMG arm64.
+
+### Review
+- `~/ZtorYc/reviews/2026-12-12_reviewer.md` e `_license.md`: nessun bloccante; licenze OK CON NOTE (SCANOSS
+  non raggiungibile per limite del servizio; esempi reali di Cartoon School nel documento: decide Franco se
+  anonimizzarli). D1-D5 del documento corretti; C3/C4/N1 in ANIMATIC_TASKS.
+
 ## [2026-12-11/12] — extras che non si moltiplica piu', Remove Unused Levels and Files, Cestino macOS, pannello Tasks, rilascio 0.21.0
 
 ### Fixed
