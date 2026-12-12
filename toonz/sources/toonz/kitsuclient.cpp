@@ -2989,7 +2989,9 @@ static bool answerLostNotUpload(QNetworkReply *r) {
 void KitsuClient::waitPreviewReady(
     const QString &previewFileId, const QString &base,
     std::function<void(bool, const QString &)> done, int attempt) {
-  const int kTries = 60;  // 10 minutes at one look every 10 s
+  // static constexpr: MSVC refuses to use a plain local const inside the
+  // lambda without capturing it (C3493); clang and gcc accept it.
+  static constexpr int kTries = 60;  // 10 minutes at one look every 10 s
   QNetworkReply *r =
       m_nam->get(authGet("/api/data/preview-files/" + previewFileId, base));
   armTimeout(r);
