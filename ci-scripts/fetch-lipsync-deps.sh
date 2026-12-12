@@ -57,7 +57,9 @@ pack_model() {
   if [ ! -d "$name" ]; then
     say "scarico $name"
     curl -fsSL -o "$name.zip" "$ZTORYC_VOSK_MODEL_BASEURL/$name.zip"
-    unzip -q "$name.zip"
+    # Python, not unzip: Git Bash on the Windows runner has no unzip (seen
+    # 2026-12-12 on a cache miss); python is already required above.
+    "$PY" -m zipfile -e "$name.zip" .
     rm -f "$name.zip"
   fi
   say "riconfeziono $name -> $out"
@@ -120,7 +122,7 @@ else
   say "scarico $VOSK_ZIP"
   curl -fsSL -o "$VOSK_ZIP" \
     "$ZTORYC_VOSK_BASEURL/v$ZTORYC_VOSK_RELEASE/$VOSK_ZIP"
-  unzip -q -o "$VOSK_ZIP"
+  "$PY" -m zipfile -e "$VOSK_ZIP" .
   # L'archivio ha una cartella dentro: si tira su solo la libreria e si butta
   # il resto (intestazioni ed esempi, che nel bundle non servono).
   found="$(find . -name "$VOSK_LIB" -type f | head -1)"
