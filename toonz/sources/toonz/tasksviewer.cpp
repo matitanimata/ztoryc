@@ -55,7 +55,18 @@ void TasksViewer::add(const QString &iconName, QString text, QToolBar *toolBar,
 
 //----------------------------------------------------------------------
 
-void TasksViewer::showEvent(QShowEvent *) { startTimer(); }
+void TasksViewer::showEvent(QShowEvent *) {
+  // Ztoryc: a second Tasks panel shares the first one's model, which read
+  // the selection of the first (often hidden) panel: nothing selected there,
+  // so Start started every task and re-rendered the finished ones, and Stop
+  // stopped them all (2026-12-11, render queue added with the panel closed,
+  // then Panels > Tasks). The panel on screen is the one the buttons act on.
+  // qobject_cast: with the model gone, model() is Qt's static empty model.
+  if (TaskTreeModel *model =
+          qobject_cast<TaskTreeModel *>(m_treeView->model()))
+    model->setView(m_treeView);
+  startTimer();
+}
 
 //----------------------------------------------------------------------
 
@@ -165,6 +176,12 @@ TasksViewer::~TasksViewer() {
   // memory — Ztoryc crashed at «Render, Then Quit» (startQueued -> notify ->
   // notifyObserver, sh040, Franco 2026-12-06). Stock Tahoma has the same gap.
   BatchesController::instance()->detach(this);
+  // Ztoryc: if the model outlives this panel (it belongs to the first one),
+  // it must not keep reading the selection of a deleted view.
+  if (TaskTreeModel *model =
+          qobject_cast<TaskTreeModel *>(m_treeView->model()))
+    if (model->getView() == m_treeView)
+      model->setView(qobject_cast<TaskTreeView *>(model->QObject::parent()));
   // m_treeView (child widget) is deleted by Qt here, which also deletes its
   // TaskTreeModel child. Clear the pointer in BatchesController so the next
   // TasksViewer instance creates a fresh model instead of using a dangling ptr.
@@ -1104,6 +1121,9 @@ if (event->button()==Qt::RightButton)
 void TaskTreeView::onClick(TreeModel::Item *gItem, const QPoint &pos,
                            QMouseEvent *e) {
   TaskTreeModel::Item *item = static_cast<TaskTreeModel::Item *>(gItem);
+  // Ztoryc: the panel clicked last is the one Start/Stop/Remove act on.
+  if (TaskTreeModel *m = qobject_cast<TaskTreeModel *>(model()))
+    m->setView(this);
   m_mainViewer->setSelected(item->getTask());
   // ((TaskTreeModel*)model())->setSelected(gItem->createIndex());
 }

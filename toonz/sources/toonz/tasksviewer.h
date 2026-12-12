@@ -43,6 +43,11 @@ public:
 
   TaskTreeModel(TaskTreeView *parent = 0);
   //~TaskTreeModel();
+  // Ztoryc: the model is shared by every Tasks panel, and Start, Stop and
+  // Remove act on the selection of the view it holds. It must be the panel
+  // in use, not the first one created (see TasksViewer::showEvent).
+  void setView(TaskTreeView *view) { m_view = view; }
+  TaskTreeView *getView() const { return m_view; }
   // void setSelected(const QModelIndex& index) {m_selectedIndex=index;}
   // void openContextMenu(const QPoint& p);
 
