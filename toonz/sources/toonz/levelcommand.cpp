@@ -409,29 +409,46 @@ void removeUnusedLevelsAndFiles() {
     }
   }
 
+  // Singular and plural spelled out: tr()'s %n needs a loaded translation,
+  // and in English there is none, so "%1 levels" read "1 levels".
+  const int nUnused = int(unused.size());
+  const QString unusedText =
+      nUnused == 1 ? QObject::tr("1 unused level")
+                   : QObject::tr("%1 unused levels").arg(nUnused);
+
   QMessageBox box(app->getMainWindow());
   box.setIcon(QMessageBox::Warning);
   box.setWindowTitle(QObject::tr("Remove Unused Levels and Files"));
   if (toTrash.empty())
-    box.setText(QObject::tr("%1 unused levels will be removed from the "
+    box.setText(QObject::tr("%1 will be removed from the "
                             "cast.\nNo file can go to the Trash: they are "
                             "outside this scene's folder, or another scene "
                             "uses them.")
-                    .arg(unused.size()));
+                    .arg(unusedText));
   else {
-    box.setText(QObject::tr("%1 unused levels will be removed from the cast, "
-                            "the scene will be saved, and %2 files (%3 MB) "
+    const int nFiles = int(toTrash.size());
+    const QString filesText =
+        nFiles == 1 ? QObject::tr("1 file (%1 MB)")
+                          .arg(bytes / (1024 * 1024))
+                    : QObject::tr("%1 files (%2 MB)")
+                          .arg(nFiles)
+                          .arg(bytes / (1024 * 1024));
+    box.setText(QObject::tr("%1 will be removed from the cast, "
+                            "the scene will be saved, and %2 "
                             "that no scene of the project's scenes folder uses "
                             "will go to the Trash.\nThey can be put back from "
                             "the Trash. This cannot be undone with Undo.")
-                    .arg(unused.size())
-                    .arg(toTrash.size())
-                    .arg(bytes / (1024 * 1024)));
+                    .arg(unusedText)
+                    .arg(filesText));
     if (!drawnLevels.isEmpty())
       box.setInformativeText(
-          QObject::tr("Among them, %1 levels were not imported but made in "
-                      "this project, and no scene uses them:\n%2")
-              .arg(drawnLevels.size())
+          (drawnLevels.size() == 1
+               ? QObject::tr("Among them, 1 level was not imported but made "
+                             "in this project, and no scene uses it:\n%1")
+               : QObject::tr("Among them, %1 levels were not imported but "
+                             "made in this project, and no scene uses them:"
+                             "\n%2")
+                     .arg(drawnLevels.size()))
               .arg(drawnLevels.join("\n")));
     box.setDetailedText(listed.join("\n"));
   }
