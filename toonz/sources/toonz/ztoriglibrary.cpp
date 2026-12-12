@@ -1253,8 +1253,15 @@ static bool updateFor(const Context &ctx, QWidget *parent, bool onOpen,
   // aggiornato in apertura scena»): new poses and correctives come in by
   // themselves, with a notice; one that differs from the shot's stays a
   // question — it may be a variant made on purpose.
+  //
+  // NOT in a shot any more (Franco, 2026-12-11): sh170, already animated,
+  // took LUCIANO_v3's new corrective «Vertex _17_7» at every opening and
+  // came out deformed, and ⌘Z did not take it back. «Se la scena è già
+  // animata non deve aggiornarsi senza una mia decisione»: in a shot every
+  // offer is a question, new ones too; only the character's own scene takes
+  // them by itself.
   QVector<Offer> automatic;
-  if (ctx.isLibraryScene || onOpen) {
+  if (ctx.isLibraryScene) {
     QVector<Offer> asked;
     for (const Offer &o : fitting) (o.changed ? asked : automatic) << o;
     fitting = asked;
