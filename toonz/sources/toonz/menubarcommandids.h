@@ -91,6 +91,7 @@
 #define MI_LevelSettings "MI_LevelSettings"
 #define MI_CanvasSize "MI_CanvasSize"
 #define MI_RemoveUnused "MI_RemoveUnused"
+#define MI_RemoveUnusedAndFiles "MI_RemoveUnusedAndFiles"  // Ztoryc
 
 // #define MI_OpenCurrentScene  "MI_OpenCurrentScene"
 #define MI_OpenFileBrowser "MI_OpenFileBrowser"

@@ -21,6 +21,7 @@
 #include "tfilepath_io.h"
 #include "tconvert.h"
 #include "tenv.h"
+#include <QFile>  // Ztoryc: QFile::moveToTrash
 
 // Undefine PLATFORM to avoid conflicts
 #undef PLATFORM
@@ -589,6 +590,14 @@ void TSystem::moveFileToRecycleBin(const TFilePath &fp) {
   int ret = SHFileOperationW(&data);  // do it!
 
 #elif defined(MACOSX)
+  // Ztoryc: the system's own Trash first. The code below renames into the
+  // START-UP disk's Trash by bare file name: a file on another disk is copied
+  // across, Finder's «Put Back» does not know where it came from, and two
+  // files with the same name from different folders overwrite each other in
+  // the Trash — the first one is lost (seen on 2026-12-11 with «sub.0001.mesh»
+  // meshes). QFile::moveToTrash keeps each file in its own disk's Trash and
+  // renames on a clash. The old way stays as the fallback.
+  if (QFile::moveToTrash(fp.getQString())) return;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
   FSRef foundRef;

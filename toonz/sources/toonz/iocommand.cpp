@@ -96,6 +96,8 @@
 #include <QLabel>
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
+#include <QDirIterator>
 
 // boost includes
 #include <boost/optional.hpp>
@@ -152,6 +154,82 @@ QDateTime newestModified(const TFilePath &level) {
     if (!newest.isValid() || f.lastModified() > newest)
       newest = f.lastModified();
   return newest;
+}
+
+// Ztoryc: the content of a file, as a hash, read once per file version: an
+// import asks it of the same 600 MB PSD for every one of its layers.
+QByteArray fileDigest(const QString &path) {
+  static QHash<QString, QPair<QDateTime, QByteArray>> cache;  // UI thread
+  const QFileInfo fi(path);
+  const QDateTime stamp = fi.lastModified();
+  auto it = cache.constFind(path);
+  if (it != cache.constEnd() && it->first == stamp) return it->second;
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) return QByteArray();
+  QCryptographicHash hash(QCryptographicHash::Sha1);
+  if (!hash.addData(&f)) return QByteArray();
+  const QByteArray digest = hash.result();
+  cache.insert(path, qMakePair(stamp, digest));
+  return digest;
+}
+
+bool sameContent(const QString &a, const QString &b) {
+  const QFileInfo fa(a), fb(b);
+  if (!fa.isFile() || !fb.isFile() || fa.size() != fb.size()) return false;
+  const QByteArray da = fileDigest(a);
+  return !da.isEmpty() && da == fileDigest(b);
+}
+
+// The files that travel with a level: mouth maps, meshes, hooks, palettes
+// («CH#bocche#group.zmouth», «CH#@1#group.0001.mesh», «CH_hooks.xml»…).
+QStringList levelCompanions(const QFileInfo &fi) {
+  const QString base = fi.completeBaseName();
+  QStringList out = fi.dir().entryList(
+      QStringList() << base + ".*" << base + "#*" << base + "_hooks*",
+      QDir::Files);
+  out.removeAll(fi.fileName());
+  out.sort();
+  return out;
+}
+
+// Ztoryc: the same file, already in the scene's own import folder.
+// Importing a sub-scene copies its files under «<scene>/<sub-scene>/…» to
+// keep the scene self-contained — and it copied them even when the scene
+// already held them, byte for byte: shots nested three deep carried three
+// copies of every character, 46 of the 80 GB a Messina project weighed
+// (2026-12-11). The scene stays self-contained either way: the twin is in
+// its own folder.
+// Only for files Ztoryc never writes back (PSD, audio, video): two levels on
+// one editable drawing would overwrite each other at save. Same name, same
+// content, and the same companions with the same content, or it is not the
+// same level.
+TFilePath findImportedTwin(const TFilePath &src, const TFilePath &sceneDir) {
+  if (src.isLevelName() || sceneDir.isEmpty()) return TFilePath();
+  static const QStringList readOnlyTypes = {
+      "psd", "wav", "mp3", "aif", "aiff", "ogg", "flac",
+      "mp4", "mov", "avi", "webm", "mkv"};
+  const QString type = QString::fromStdString(src.getType()).toLower();
+  if (!readOnlyTypes.contains(type)) return TFilePath();
+  const QFileInfo s(src.getQString());
+  if (!s.isFile()) return TFilePath();
+  const QStringList companions = levelCompanions(s);
+  QDirIterator it(sceneDir.getQString(), QStringList() << s.fileName(),
+                  QDir::Files, QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    const QFileInfo cand(it.next());
+    if (cand.fileName() != s.fileName()) continue;  // case-insensitive filter
+    if (cand.canonicalFilePath() == s.canonicalFilePath()) continue;
+    if (!sameContent(s.filePath(), cand.filePath())) continue;
+    if (levelCompanions(cand) != companions) continue;
+    bool same = true;
+    for (const QString &name : companions)
+      if (!sameContent(s.dir().filePath(name), cand.dir().filePath(name))) {
+        same = false;
+        break;
+      }
+    if (same) return TFilePath(cand.filePath());
+  }
+  return TFilePath();
 }
 
 void reportLoadError(const QString &msg) {
@@ -307,6 +385,7 @@ public:
 
     // find the proper dstPath (coded)
     TFilePath dstPath;
+    TFilePath sceneSavePath;  // Ztoryc: the scene the files are copied for
     if (srcPath.getWideString().find(L'+') == 0) {
       dstPath = srcPath;
       // override the folder
@@ -333,6 +412,7 @@ public:
           target.setScenePath(m_importScenePath);
           destSceneFolder = target.getSavePath();
         }
+        sceneSavePath = destSceneFolder;
         if (TFilePath(tailHead) == m_dstFolder) {
           // Asset already has subscene folder in path (standard Tahoma settings).
           // Prefix with destination scene name to isolate the copy.
@@ -351,10 +431,12 @@ public:
       target.setProject(scene->getProject());
       target.setScenePath(m_importScenePath);
       dstPath = target.getImportedLevelPath(srcPath);
+      sceneSavePath = target.getSavePath();
       if (m_dstFolder != TFilePath())
         dstPath = dstPath.withParentDir(dstPath.getParentDir() + m_dstFolder);
     } else {
       dstPath = scene->getImportedLevelPath(srcPath);
+      sceneSavePath = scene->getSavePath();
       // override the folder
       if (m_dstFolder != TFilePath())
         dstPath = dstPath.withParentDir(dstPath.getParentDir() + m_dstFolder);
@@ -368,6 +450,30 @@ public:
         m_importedFiles.find(actualDstPath);
     if (it != m_importedFiles.end()) return it->second;
     m_importedFiles[actualDstPath] = dstPath;
+
+    // Ztoryc: not a second copy of what the scene already holds
+    // (findImportedTwin). Only in a folder that is the scene's own — «use
+    // scene path» — or the search would leave the scene.
+    if (!sceneSavePath.isEmpty() &&
+        !TSystem::doesExistFileOrLevel(actualDstPath)) {
+      std::wstring head;
+      TFilePath tail;
+      dstPath.split(head, tail);
+      if (head.size() > 1 && head[0] == L'+' &&
+          scene->getProject()->getUseScenePath(::to_string(head.substr(1)))) {
+        const TFilePath twin = findImportedTwin(
+            actualSrcPath,
+            scene->decodeFilePath(TFilePath(head) + sceneSavePath));
+        if (!twin.isEmpty()) {
+          const TFilePath coded = scene->codeFilePath(twin);
+          m_importedFiles[actualDstPath] = coded;
+          if (m_errors)
+            *m_errors << QObject::tr("used the copy already in the scene: %1")
+                             .arg(toQString(coded));
+          return coded;
+        }
+      }
+    }
 
     // possibly, a level already exists
     bool overwritten = false;

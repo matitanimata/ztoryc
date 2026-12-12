@@ -723,6 +723,8 @@ QMenu *CastBrowser::getContextMenu(QWidget *parent, int index) {
   if (indices.empty()) {
     QMenu *menu = new QMenu(parent);
     menu->addAction(CommandManager::instance()->getAction(MI_RemoveUnused));
+    menu->addAction(
+        CommandManager::instance()->getAction(MI_RemoveUnusedAndFiles));
     return menu;
   }
   // controllo cosa c'e' nella selezione.
@@ -777,6 +779,7 @@ QMenu *CastBrowser::getContextMenu(QWidget *parent, int index) {
   menu->addSeparator();
   menu->addAction(cm->getAction(MI_RemoveLevel));
   menu->addAction(cm->getAction(MI_RemoveUnused));
+  menu->addAction(cm->getAction(MI_RemoveUnusedAndFiles));  // Ztoryc
 
   return menu;
 }

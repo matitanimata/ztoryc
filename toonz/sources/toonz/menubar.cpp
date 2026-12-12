@@ -532,6 +532,7 @@ void TopBar::loadMenubar() {
   addMenuItem(levelMenu, MI_ReplaceParentDirectory);
   levelMenu->addSeparator();
   addMenuItem(levelMenu, MI_RemoveUnused);
+  addMenuItem(levelMenu, MI_RemoveUnusedAndFiles);  // Ztoryc
 
   // Menu' CELLS
   QMenu *cellsMenu = addMenu(ShortcutTree::tr("Cells"), m_menuBar);

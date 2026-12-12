@@ -41,6 +41,17 @@
 #include <QProgressDialog>
 #include <QMainWindow>
 #include <QApplication>
+#include <QDirIterator>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QDateTime>
+#include <QSet>
+#include <QRegularExpression>
+
+#include "iocommand.h"
+#include "toonz/tproject.h"
+#include "toonz/txshsoundlevel.h"
+#include "toonz/txshpalettelevel.h"
 
 namespace {
 
@@ -188,6 +199,316 @@ public:
 
   void execute() override { LevelCmd::removeUnusedLevelsFromCast(); }
 } removeUnusedLevelsCommand;
+
+//=============================================================================
+// RemoveUnusedLevelsAndFilesCommand — Ztoryc
+//-----------------------------------------------------------------------------
+// «Remove All Unused Levels», and the files the scene had imported for them
+// go to the Trash too (Franco, 2026-12-11): an imported scene carries copies
+// of everything it ever held, and the copies stayed on disk when the level
+// left the cast — they filled the Drive of three Cartoon School projects.
+//
+// Fails closed. A file is a candidate only if it is in the scene's OWN
+// import folder (a «use scene path» project folder, minus the storyboard
+// panels); and it goes only if no scene of the project uses it — one scene
+// often draws on another's folder (sh310 on sh280's), so the open scene
+// alone cannot tell. A scene that does not load stops everything; so does a
+// mention in a .ztoryc file. The cast is emptied and the scene saved FIRST,
+// so the saved scene never points at a file in the Trash.
+
+namespace {
+
+// The file on disk of a level: the PSD without its layer part.
+TFilePath levelFileOnDisk(const ToonzScene &scene, const TFilePath &coded) {
+  TFilePath fp = scene.decodeFilePath(coded);
+  if (fp.getType() == "psd") {
+    const std::wstring name = fp.getWideName();
+    const size_t i          = name.find(L'#');
+    if (i != std::wstring::npos) fp = fp.withName(name.substr(0, i));
+  }
+  return fp;
+}
+
+TFilePath levelPathOf(TXshLevel *xl) {
+  if (TXshSimpleLevel *sl = xl->getSimpleLevel()) return sl->getPath();
+  if (TXshSoundLevel *sl = xl->getSoundLevel()) return sl->getPath();
+  if (TXshPaletteLevel *pl = xl->getPaletteLevel()) return pl->getPath();
+  return TFilePath();
+}
+
+QString keyOf(const TFilePath &fp) { return fp.getQString().toLower(); }
+
+// The files of a level on disk: itself, or the frames of a sequence. Only
+// «name.0001.png» / «name_0001a.png»: a wildcard «name.*.png» would also
+// take «name.alt.0001.png», another level (review 2026-12-11 C1).
+QStringList filesOnDisk(const TFilePath &fp) {
+  if (!fp.isLevelName()) return QStringList(fp.getQString());
+  const QDir dir(fp.getParentDir().getQString());
+  const QRegularExpression frame(
+      "^" + QRegularExpression::escape(QString::fromStdWString(fp.getWideName())) +
+          "[._]\\d+[a-zA-Z]?\\." +
+          QRegularExpression::escape(QString::fromStdString(fp.getType())) + "$",
+      QRegularExpression::CaseInsensitiveOption);
+  QStringList files;
+  for (const QString &n : dir.entryList(QDir::Files))
+    if (frame.match(n).hasMatch()) files << dir.filePath(n);
+  return files;
+}
+
+qint64 sizeOnDisk(const TFilePath &fp) {
+  qint64 total = 0;
+  for (const QString &f : filesOnDisk(fp)) total += QFileInfo(f).size();
+  return total;
+}
+
+// Every level file the project's scenes use, the open one excluded (its
+// cast is in memory). False, with the scene in `failed`, if one does not load.
+bool collectProjectUsedFiles(const ToonzScene *current, QSet<QString> &used,
+                             QString &failed) {
+  const TFilePath scenesDir =
+      current->decodeFilePath(TFilePath("+scenes"));
+  const QString currentKey = keyOf(current->getScenePath());
+  QDirIterator it(scenesDir.getQString(), QStringList("*.tnz"), QDir::Files,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    const QString path = it.next();
+    if (path.contains("/backups/")) continue;
+    const TFilePath fp(path);
+    if (keyOf(fp) == currentKey) continue;
+    try {
+      if (!TProjectManager::instance()->loadSceneProject(fp)) throw 0;
+      ToonzScene other;
+      other.loadNoResources(fp);
+      TLevelSet *ls = other.getLevelSet();
+      for (int i = 0; i < ls->getLevelCount(); i++) {
+        const TFilePath p = levelPathOf(ls->getLevel(i));
+        if (!p.isEmpty()) used.insert(keyOf(levelFileOnDisk(other, p)));
+      }
+    } catch (...) {
+      failed = path;
+      return false;
+    }
+  }
+  return true;
+}
+
+// The names of the files the .ztoryc sidecars mention, as plain text: a
+// mention keeps the file, whatever it is for.
+QString ztorycSidecarsText(const ToonzScene *current) {
+  QString all;
+  const TFilePath scenesDir = current->decodeFilePath(TFilePath("+scenes"));
+  QDirIterator it(scenesDir.getQString(), QStringList("*.ztoryc"), QDir::Files,
+                  QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    QFile f(it.next());
+    if (f.open(QIODevice::ReadOnly)) all += QString::fromUtf8(f.readAll());
+  }
+  return all;
+}
+
+// The project folder («extras», «drawings»...) whose scene-own subfolder
+// holds the file, or empty. The Shot Board's panels are not levels: empty.
+std::string ownFolderOf(const ToonzScene *scene, const TFilePath &file) {
+  auto project = scene->getProject();
+  for (int i = 0; i < project->getFolderCount(); i++) {
+    const std::string name = project->getFolderName(i);
+    if (name == "scenes" || !project->getUseScenePath(name)) continue;
+    const TFilePath own = scene->decodeFilePath(TFilePath("+" + name) +
+                                                scene->getSavePath());
+    if (!own.isAncestorOf(file)) continue;
+    if ((own + TFilePath("storyboard")).isAncestorOf(file)) return "";
+    return name;
+  }
+  return "";
+}
+
+bool inOwnImportFolder(const ToonzScene *scene, const TFilePath &file) {
+  return !ownFolderOf(scene, file).empty();
+}
+
+void removeUnusedLevelsAndFiles() {
+  TApp *app         = TApp::instance();
+  ToonzScene *scene = app->getCurrentScene()->getScene();
+  if (scene->isUntitled()) {
+    DVGui::warning(QObject::tr("Save the scene first."));
+    return;
+  }
+  // Which files are used is read from the scenes under +scenes: a scene
+  // outside it could use files that no scan sees (review 2026-12-11 B1).
+  if (!scene->decodeFilePath(TFilePath("+scenes"))
+           .isAncestorOf(scene->getScenePath())) {
+    DVGui::warning(QObject::tr("This scene is not in the project's scenes "
+                               "folder: it is not possible to know which "
+                               "files the other scenes use.\nNothing has "
+                               "been removed."));
+    return;
+  }
+  std::set<TXshLevel *> usedLevels;
+  scene->getTopXsheet()->getUsedLevels(usedLevels);
+  TLevelSet *levelSet = scene->getLevelSet();
+  std::vector<TXshLevel *> unused;
+  QSet<QString> used;  // files still needed, by any scene
+  for (int i = 0; i < levelSet->getLevelCount(); i++) {
+    TXshLevel *xl = levelSet->getLevel(i);
+    if (usedLevels.count(xl) == 0)
+      unused.push_back(xl);
+    else if (!levelPathOf(xl).isEmpty())
+      used.insert(keyOf(levelFileOnDisk(*scene, levelPathOf(xl))));
+  }
+  if (unused.empty()) {
+    DVGui::error(QObject::tr("No unused levels"));
+    return;
+  }
+
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  QString failed;
+  const bool ok = collectProjectUsedFiles(scene, used, failed);
+  const QString sidecars = ok ? ztorycSidecarsText(scene) : QString();
+  QApplication::restoreOverrideCursor();
+  if (!ok) {
+    DVGui::warning(QObject::tr("The scene %1 could not be read, so it is not "
+                               "possible to know which files it uses.\n"
+                               "Nothing has been removed.")
+                       .arg(failed));
+    return;
+  }
+
+  // The files to trash: each unused level's file and the files that travel
+  // with it (mouth map, hooks, palette), if no scene needs them.
+  std::vector<TFilePath> toTrash;
+  QSet<QString> seen;
+  qint64 bytes = 0;
+  QStringList listed;
+  // Whole levels drawn in the project, not imported: they go too, but the
+  // dialog names them (Franco, 2026-12-12: «se è un livello intero
+  // inutilizzato sì, magari avvisando»).
+  QStringList drawnLevels;
+  for (TXshLevel *xl : unused) {
+    const TFilePath coded = levelPathOf(xl);
+    if (coded.isEmpty()) continue;
+    const TFilePath file = levelFileOnDisk(*scene, coded);
+    if (used.contains(keyOf(file)) || !inOwnImportFolder(scene, file) ||
+        !TSystem::doesExistFileOrLevel(file))
+      continue;
+    const QString name = QString::fromStdWString(file.withoutParentDir()
+                                                     .getWideString());
+    if (sidecars.contains(name, Qt::CaseInsensitive)) continue;
+    if (ownFolderOf(scene, file) != "extras") drawnLevels << name;
+    TFilePathSet files;
+    files.push_back(file);
+    if (xl->getSimpleLevel())
+      TXshSimpleLevel::getFiles(scene->decodeFilePath(coded), files);
+    for (const TFilePath &f : files) {
+      if (seen.contains(keyOf(f)) || used.contains(keyOf(f)) ||
+          !inOwnImportFolder(scene, f))
+        continue;
+      seen.insert(keyOf(f));
+      toTrash.push_back(f);
+      bytes += sizeOnDisk(f);
+      listed << f.getQString();
+    }
+  }
+
+  QMessageBox box(app->getMainWindow());
+  box.setIcon(QMessageBox::Warning);
+  box.setWindowTitle(QObject::tr("Remove Unused Levels and Files"));
+  if (toTrash.empty())
+    box.setText(QObject::tr("%1 unused levels will be removed from the "
+                            "cast.\nNo file can go to the Trash: they are "
+                            "outside this scene's folder, or another scene "
+                            "uses them.")
+                    .arg(unused.size()));
+  else {
+    box.setText(QObject::tr("%1 unused levels will be removed from the cast, "
+                            "the scene will be saved, and %2 files (%3 MB) "
+                            "that no scene of the project's scenes folder uses "
+                            "will go to the Trash.\nThey can be put back from "
+                            "the Trash. This cannot be undone with Undo.")
+                    .arg(unused.size())
+                    .arg(toTrash.size())
+                    .arg(bytes / (1024 * 1024)));
+    if (!drawnLevels.isEmpty())
+      box.setInformativeText(
+          QObject::tr("Among them, %1 levels were not imported but made in "
+                      "this project, and no scene uses them:\n%2")
+              .arg(drawnLevels.size())
+              .arg(drawnLevels.join("\n")));
+    box.setDetailedText(listed.join("\n"));
+  }
+  box.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
+  box.setDefaultButton(QMessageBox::Cancel);
+  if (box.exec() != QMessageBox::Ok) return;
+
+  TUndoManager *um = TUndoManager::manager();
+  um->beginBlock();
+  for (TXshLevel *xl : unused) {
+    um->add(new DeleteLevelUndo(xl));
+    levelSet->removeLevel(xl);
+  }
+  um->endBlock();
+  app->getCurrentXsheet()->notifyXsheetChanged();
+  app->getCurrentScene()->notifyCastChange();
+  if (toTrash.empty()) return;
+
+  if (!IoCmd::saveScene()) {
+    DVGui::warning(QObject::tr("The scene was not saved: no file has gone "
+                               "to the Trash."));
+    return;
+  }
+  // QFile::moveToTrash, not TSystem::moveFileOrLevelToRecycleBin: on macOS
+  // that one renames into the START-UP disk's Trash by bare name — a file on
+  // another disk is copied across, «Put Back» does not know where it came
+  // from, and two «sub.0001.mesh» from different folders overwrite each
+  // other (seen on 2026-12-11, sh350). The system's own Trash keeps each
+  // file on its disk and renames a clash. And a log of where each one went,
+  // so any can be put back by hand.
+  QStringList kept, log;
+  for (const TFilePath &f : toTrash) {
+    for (const QString &file : filesOnDisk(f)) {
+      QString inTrash;
+      if (QFile::moveToTrash(file, &inTrash))
+        log << file + "\t" + inTrash;
+      else
+        kept << file;
+    }
+  }
+  // Undo would bring back levels whose files are now in the Trash, and the
+  // next save would write them broken (review 2026-12-11 C2).
+  if (!log.isEmpty()) TUndoManager::manager()->reset();
+  if (!log.isEmpty()) {
+    const QString logPath =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+        "/trashed_files.txt";
+    QDir().mkpath(QFileInfo(logPath).path());
+    QFile out(logPath);
+    if (!out.open(QIODevice::Append | QIODevice::Text))
+      DVGui::warning(QObject::tr("The list of trashed files could not be "
+                                 "written to %1. They went to the Trash "
+                                 "as:\n%2")
+                         .arg(logPath)
+                         .arg(log.join("\n")));
+    else {
+      out.write(QString("# %1 — %2\n")
+                    .arg(QDateTime::currentDateTime().toString(Qt::ISODate))
+                    .arg(scene->getScenePath().getQString())
+                    .toUtf8());
+      out.write((log.join("\n") + "\n").toUtf8());
+    }
+  }
+  if (!kept.isEmpty())
+    DVGui::warning(QObject::tr("These files could not go to the Trash and "
+                               "are still in place:\n%1")
+                       .arg(kept.join("\n")));
+}
+
+}  // namespace
+
+class RemoveUnusedLevelsAndFilesCommand final : public MenuItemHandler {
+public:
+  RemoveUnusedLevelsAndFilesCommand()
+      : MenuItemHandler(MI_RemoveUnusedAndFiles) {}
+  void execute() override { removeUnusedLevelsAndFiles(); }
+} removeUnusedLevelsAndFilesCommand;
 
 //=============================================================================
 // RemoveLevelCommand

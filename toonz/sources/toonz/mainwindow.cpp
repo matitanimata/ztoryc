@@ -2756,6 +2756,9 @@ void MainWindow::defineActions() {
   createMenuLevelAction(MI_RemoveUnused,
                         QT_TR_NOOP("&Remove All Unused Levels"), "",
                         "remove_unused_levels");
+  createMenuLevelAction(MI_RemoveUnusedAndFiles,  // Ztoryc
+                        QT_TR_NOOP("Remove Unused Levels and Files..."), "",
+                        "remove_unused_levels");
   createMenuLevelAction(MI_ReplaceParentDirectory,
                         QT_TR_NOOP("&Replace Parent Directory..."), "",
                         "replace_parent_directory");

@@ -47,6 +47,7 @@
     <item>MI_FileInfo</item>
     <separator/>
     <item>MI_RemoveUnused</item>
+    <item>MI_RemoveUnusedAndFiles</item>
 
     <menu>M_Xsheet</menu> 
 
