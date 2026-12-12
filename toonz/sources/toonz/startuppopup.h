@@ -217,6 +217,7 @@ protected:
   //! Tasto destro sulla miniatura: cambia il RUOLO della scena. Sta qui perche'
   //! e' qui che l'errore si vede — la pastiglia SB/SH/CH e' su questa immagine.
   void contextMenuEvent(QContextMenuEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;  // Ztoryc
 
   QSize m_iconSize;
   bool  m_multiSelect = false;

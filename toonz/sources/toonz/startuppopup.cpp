@@ -3,6 +3,7 @@
 #include "startuppopup.h"
 #include "ztoryinstance.h"
 #include <QMenu>
+#include <QTimer>
 #include <QCursor>
 
 // Tnz6 includes
@@ -2380,23 +2381,41 @@ void StartupScenesList::leaveEvent(QEvent *event) {
 }
 
 void StartupScenesList::contextMenuEvent(QContextMenuEvent *event) {
+  // Il popup del tipo di scena si apre al RILASCIO del tasto destro
+  // (mouseReleaseEvent): su macOS il menu contestuale arriva alla PRESSIONE,
+  // e un dialogo modale aperto col tasto ancora giu' si prendeva il rilascio.
+  // Qt restava con il destro «premuto» e non consegnava piu' alla lista
+  // nessun rilascio: ogni clic seguente era solo una pressione, e tracker e
+  // shot non si aprivano piu' (Franco, 2026-12-11; visto sotto lldb: sei
+  // pressioni, zero rilasci).
+  event->accept();
+}
+
+void StartupScenesList::mouseReleaseEvent(QMouseEvent *event) {
+  QListWidget::mouseReleaseEvent(event);
+  if (event->button() != Qt::RightButton) return;
   QListWidgetItem *it = itemAt(event->pos());
   if (!it) return;
   const QString path = it->data(Qt::UserRole).toString();
   if (path.isEmpty() || path == ":" || path == ":PT") return;
-
+  const QString name = it->text();
   // Lo stesso popup dell'apertura e di Workflow > Scene Type… (ztorysceneclass.h):
   // prima qui c'era un menu a parte che poteva fare di una scena uno «shot»
   // senza legarla a nessuno shot del tracker, e l'unica pulizia degli shot
   // pubblicati stava solo qui.  Ora le regole sono in un posto solo.
-  if (!ZtorySceneClass::chooseFor(path, this)) return;
-  // Rifare la miniatura e' l'unico modo di far vedere subito la pastiglia
-  // nuova: senza, la correzione sembrerebbe non aver fatto niente.
-  const QString name = it->text();
-  const int row      = this->row(it);
-  delete takeItem(row);
-  addScene(name, path);
-  if (row < count() - 1) insertItem(row, takeItem(count() - 1));
+  // Dopo l'evento, non dentro: il rilascio deve finire di essere consegnato.
+  QTimer::singleShot(0, this, [this, path, name]() {
+    if (!ZtorySceneClass::chooseFor(path, this)) return;
+    // Rifare la miniatura e' l'unico modo di far vedere subito la pastiglia
+    // nuova: senza, la correzione sembrerebbe non aver fatto niente.
+    for (int row = 0; row < count(); row++) {
+      if (item(row)->data(Qt::UserRole).toString() != path) continue;
+      delete takeItem(row);
+      addScene(name, path);
+      if (row < count() - 1) insertItem(row, takeItem(count() - 1));
+      break;
+    }
+  });
 }
 
 void StartupScenesList::onItemClicked(QListWidgetItem *item) {
