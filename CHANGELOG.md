@@ -26,6 +26,13 @@
 - **0.21.0** (`f260895b3`): CI lanciata la notte del 12/12 sui tre sistemi. Note bilingui applicate a mano.
   La build macOS Intel automatica del 9/12 era fallita per un 500 di download.osgeo.org (libtiff 4.4): guasto
   passeggero, il server risponde di nuovo.
+- **Windows della 0.21.0 fallita al primo giro**: MSVC rifiuta una `const int` locale usata in una lambda
+  che non la cattura (C3493, `kitsuclient.cpp` `waitPreviewReady`, introdotta in `1ecf8480b`); clang e gcc
+  la accettano. Corretta con `static constexpr` in `c970a0045`, Windows rilanciata da quel commit sulla stessa
+  release. Il secondo giro e' caduto prima, al download dei modelli Vosk: cache mancata, e il Git Bash del
+  runner Windows non ha `unzip` (difetto latente: finche' i modelli venivano dalla cache non si vedeva).
+  `b6d509765` scompatta con `python -m zipfile`. I pacchetti Windows vengono da `b6d509765`, macOS e Linux da
+  `f260895b3`: le differenze sono quella riga di codice e lo script della CI.
 
 ### Review
 - `~/ZtorYc/reviews/2026-12-11_reviewer.md` e `_license.md`: licenze VIA LIBERA (SCANOSS non raggiungibile, anche al
