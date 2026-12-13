@@ -92,6 +92,8 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <cmath>
+
 namespace {
 
 // One progress bar for the whole export, instead of a flipbook per render.
@@ -110,6 +112,128 @@ QString safeName(QString s) {
 }
 
 double round2(double v) { return qRound(v * 100.0) / 100.0; }
+
+// A camera move as Ztoryc shows it and in words (filorosso, 2026-12-13,
+// voci 8 e 9; Franco: "usiamo i valori di Ztoryc").
+//
+// The channels are the camera's own, the ones the Animate tool shows: x and y
+// in inches (right and up), z as the stage depth (the field grows by
+// (1000 + z) / 1000), scale and rotation as given. Careful with the camera
+// scale: a BIGGER scale is a WIDER field, i.e. a zoom out. For that the words
+// and the fractions below are measured on the camera as it actually frames
+// (getCameraAff, parents and z included), in the START framing.
+struct CamMotion {
+  double field = 1;           // end field width / start field width
+  double panX = 0, panY = 0;  // camera centre travel, in start framings
+};
+
+CamMotion camMotion(const TAffine &A, const TAffine &B, double camW, double camH) {
+  CamMotion m;
+  if (camW < 1e-6 || camH < 1e-6 || std::fabs(A.det()) < 1e-12) return m;
+  const TAffine rel = A.inv() * B;
+  m.field = std::sqrt(std::fabs(rel.det()));
+  m.panX  = rel.a13 / (Stage::inch * camW);
+  m.panY  = rel.a23 / (Stage::inch * camH);
+  return m;
+}
+
+// A move is a move above 3% of the framing. The Board's classifyCameraMove
+// means the same 3% but measures it differently (see ANIMATIC_TASKS): the
+// two can disagree on a very small move.
+QString camDirection(const CamMotion &m) {
+  const double T = 0.03;
+  QStringList w;
+  if (m.field > 1 + T) w << "zoom out";
+  else if (m.field < 1 / (1 + T)) w << "zoom in";
+  if (m.panX > T) w << "pan right";
+  else if (m.panX < -T) w << "pan left";
+  if (m.panY > T) w << "tilt up";
+  else if (m.panY < -T) w << "tilt down";
+  return w.join(", ");
+}
+
+// zoom is how big the subject gets: end/start magnification, < 1 = zoom out.
+void writeCamMotion(QJsonObject &o, const CamMotion &m, int frames, double fps) {
+  o["durationFrames"]  = frames;
+  o["durationSeconds"] = round2(fps > 0 ? frames / fps : 0);
+  o["zoom"]            = round2(m.field > 1e-9 ? 1 / m.field : 1);
+  o["panX"]            = round2(m.panX);
+  o["panY"]            = round2(m.panY);
+  o["direction"]       = camDirection(m);
+}
+
+double round3(double v) { return qRound(v * 1000.0) / 1000.0; }
+
+const TStageObject::Channel kCamChannels[] = {
+    TStageObject::T_X,      TStageObject::T_Y,      TStageObject::T_Z,
+    TStageObject::T_Scale,  TStageObject::T_ScaleX, TStageObject::T_ScaleY,
+    TStageObject::T_Angle};
+
+// The camera's channels at `row`, as the Animate tool shows them. Scale X/Y
+// only when they are not 100%: almost never, and noise otherwise.
+QJsonObject camChannels(TStageObject *cam, int row) {
+  QJsonObject o;
+  o["x"]        = round3(cam->getParam(TStageObject::T_X, row));
+  o["y"]        = round3(cam->getParam(TStageObject::T_Y, row));
+  o["z"]        = round3(cam->getParam(TStageObject::T_Z, row));
+  o["scale"]    = round2(100 * cam->getParam(TStageObject::T_Scale, row));
+  o["rotation"] = round2(cam->getParam(TStageObject::T_Angle, row));
+  const double sx = cam->getParam(TStageObject::T_ScaleX, row);
+  const double sy = cam->getParam(TStageObject::T_ScaleY, row);
+  if (std::fabs(sx - 1) > 1e-6 || std::fabs(sy - 1) > 1e-6) {
+    o["scaleX"] = round2(100 * sx);
+    o["scaleY"] = round2(100 * sy);
+  }
+  return o;
+}
+
+QString keyTypeName(TDoubleKeyframe::Type t) {
+  switch (t) {
+  case TDoubleKeyframe::Constant: return "constant";
+  case TDoubleKeyframe::Linear: return "linear";
+  case TDoubleKeyframe::SpeedInOut: return "speed";
+  case TDoubleKeyframe::EaseInOut:
+  case TDoubleKeyframe::EaseInOutPercentage: return "ease";
+  case TDoubleKeyframe::Exponential: return "exponential";
+  case TDoubleKeyframe::Expression: return "expression";
+  case TDoubleKeyframe::File: return "file";
+  case TDoubleKeyframe::SimilarShape: return "similarShape";
+  default: return "none";
+  }
+}
+
+// How the camera goes from key r0 to key r1: the interpolation lives on the
+// key where the stretch starts. Only the channels that change count; if they
+// disagree the move is "mixed". For an ease, how many frames the camera takes
+// to get going and to settle (percentages turned into frames).
+void writeCamInterpolation(QJsonObject &o, TStageObject *cam, int r0, int r1) {
+  QString type;
+  double easeStart = -1, easeEnd = -1;
+  for (TStageObject::Channel ch : kCamChannels) {
+    TDoubleParam *p = cam->getParam(ch);
+    if (!p || std::fabs(p->getValue(r0) - p->getValue(r1)) < 1e-9) continue;
+    const int k = p->getClosestKeyframe(r0);
+    if (k < 0 || k + 1 >= p->getKeyframeCount()) continue;
+    const TDoubleKeyframe &k0 = p->getKeyframe(k), &k1 = p->getKeyframe(k + 1);
+    if ((int)std::lround(k0.m_frame) != r0 || (int)std::lround(k1.m_frame) != r1)
+      continue;  // this channel's stretch is not this move's
+    const QString name = keyTypeName(k0.m_type);
+    type = type.isEmpty() || type == name ? name : QString("mixed");
+    if (k0.m_type == TDoubleKeyframe::EaseInOut ||
+        k0.m_type == TDoubleKeyframe::EaseInOutPercentage) {
+      const double f = k0.m_type == TDoubleKeyframe::EaseInOutPercentage
+                           ? (k1.m_frame - k0.m_frame) * 0.01 : 1.0;
+      easeStart = qMax(easeStart, qMax(k0.m_speedOut.x, 0.0) * f);
+      easeEnd   = qMax(easeEnd, qMax(-k1.m_speedIn.x, 0.0) * f);
+    }
+  }
+  if (type.isEmpty()) return;
+  o["interpolation"] = type;
+  if (type == "ease") {
+    o["easeStartFrames"] = round2(easeStart);
+    o["easeEndFrames"]   = round2(easeEnd);
+  }
+}
 
 // The column of the main xsheet that shows `cl`; `fallback` when none does.
 int columnShowing(TXsheet *xsh, TXshChildLevel *cl, int fallback) {
@@ -735,6 +859,45 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
   QString prevId;
   int beat = 0;
   QVector<QPair<QString, QString>> panelFiles;  // id, file
+  // Camera moves (voce 9): one move is the stretch between two camera keys
+  // where the camera changes. Panels are cut over it as the story needs, so a
+  // move can span several of them; each panel names the move it falls in.
+  TStageObject *camObj = nullptr;
+  double camW = 0, camH = 0;
+  struct CamKeyMove { int r0, r1; };
+  QVector<CamKeyMove> moves;
+  if (sub) {
+    camObj = sub->getStageObject(sub->getStageObjectTree()->getCurrentCameraId());
+    if (camObj && camObj->getCamera()) {
+      camW = camObj->getCamera()->getSize().lx;
+      camH = camObj->getCamera()->getSize().ly;
+    }
+    if (camObj) {
+      TStageObject::KeyframeMap keys;
+      camObj->getKeyframes(keys);
+      QVector<int> rows;
+      for (const auto &k : keys) rows << k.first;
+      for (int i = 0; i + 1 < rows.size(); i++) {
+        const CamMotion cm = camMotion(sub->getCameraAff(rows[i]),
+                                       sub->getCameraAff(rows[i + 1]), camW, camH);
+        if (camDirection(cm).isEmpty()) continue;
+        // a move no panel sees (keys past the shot's end) says nothing
+        bool seen = false;
+        for (const PanelData &p : sd.panels)
+          seen = seen || (p.startFrame < rows[i + 1] && rows[i] < p.startFrame + p.duration);
+        if (seen) moves.push_back({rows[i], rows[i + 1]});
+      }
+    }
+  }
+  auto inMove = [&](const PanelData &p, int mi) {
+    return p.startFrame < moves[mi].r1 && moves[mi].r0 < p.startFrame + p.duration;
+  };
+  // a panel across two moves names the first; cameraMoves lists it in both
+  auto moveOf = [&](const PanelData &p) {
+    for (int mi = 0; mi < moves.size(); mi++)
+      if (inMove(p, mi)) return mi;
+    return -1;
+  };
   for (int pi = 0; pi < (int)sd.panels.size(); pi++) {
     const PanelData &p = sd.panels[pi];
     const QString id  = QString("p%1").arg(pi + 1, 2, 10, QChar('0'));
@@ -772,11 +935,18 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
       camText = p.cameraMoveLabel;
       QJsonObject cam;
       cam["move"] = p.cameraMoveLabel;
-      QJsonArray a0, a1;
-      for (int k = 0; k < 6; k++) { a0.append(p.camA0[k]); a1.append(p.camA1[k]); }
-      cam["from"] = a0;
-      cam["to"]   = a1;
+      const int last = p.startFrame + qMax(0, p.duration - 1);
+      if (camObj) {
+        cam["from"] = camChannels(camObj, p.startFrame);
+        cam["to"]   = camChannels(camObj, last);
+        writeCamMotion(cam, camMotion(sub->getCameraAff(p.startFrame),
+                                      sub->getCameraAff(last), camW, camH),
+                       p.duration, fps);
+      }
       o["camera"] = cam;
+    }
+    if (moveOf(p) >= 0) {
+      o["cameraMove"] = QString("m%1").arg(moveOf(p) + 1);
     }
     // casting: the assets whose column shows a drawing at the panel's start
     QJsonArray cast, layers;
@@ -807,6 +977,27 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
                        key ? "1" : "0", QString::number(beat), holdOf, csvField(action),
                        csvField(p.dialog.simplified()), csvField(p.notes.simplified()),
                        csvField(camText)}.join(',');
+  }
+
+  // the moves whole, key to key, in the camera's own values
+  QJsonArray cameraMoves;
+  for (int mi = 0; camObj && sub && mi < moves.size(); mi++) {
+    const int r0 = moves[mi].r0, r1 = moves[mi].r1;
+    QJsonObject mv;
+    mv["id"] = QString("m%1").arg(mi + 1);
+    QJsonArray ids;
+    for (int pi = 0; pi < (int)sd.panels.size(); pi++)
+      if (inMove(sd.panels[pi], mi))
+        ids.append(QString("p%1").arg(pi + 1, 2, 10, QChar('0')));
+    mv["panels"]     = ids;
+    mv["startFrame"] = r0 + 1;
+    mv["endFrame"]   = r1 + 1;
+    mv["from"]       = camChannels(camObj, r0);
+    mv["to"]         = camChannels(camObj, r1);
+    writeCamInterpolation(mv, camObj, r0, r1);
+    writeCamMotion(mv, camMotion(sub->getCameraAff(r0), sub->getCameraAff(r1), camW, camH),
+                   r1 - r0, fps);
+    cameraMoves.append(mv);
   }
 
   // ── References: the breakdown's files ───────────────────────────────────
@@ -1059,6 +1250,24 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
   manifest["height"]         = res.ly;
   manifest["durationFrames"] = td;
   manifest["panels"]         = panels;
+  if (!cameraMoves.isEmpty()) {
+    manifest["cameraMoves"] = cameraMoves;
+    QJsonObject units;
+    units["x"]        = "inch, right";
+    units["y"]        = "inch, up";
+    units["z"]        = "stage depth: the field grows by (1000 + z) / 1000";
+    units["scale"]    = "% of the camera: bigger = wider field = zoom out";
+    units["rotation"] = "degrees, counterclockwise";
+    units["zoom"]     = "end/start size of the subject: < 1 = zoom out";
+    units["panX"]     = "camera travel in start framings, + = right";
+    units["panY"]     = "camera travel in start framings, + = up";
+    units["note"] =
+        "x, y, z, scale, rotation are the camera's own channels; zoom, pan and "
+        "direction are measured on what it frames (parents included). A move "
+        "goes from one camera key to the next. A panel's camera goes from its "
+        "first to its last frame.";
+    manifest["cameraUnits"] = units;
+  }
   manifest["columns"]        = columnsJson;
   manifest["assets"]         = assets;
   manifest["audio"]          = audio;
