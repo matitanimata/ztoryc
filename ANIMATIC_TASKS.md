@@ -93,6 +93,13 @@ degli status).
 > ricapita da solo lavorando.
 
 
+- **Tasto L del Board (frecce della luce) preso da «Loop»: si lascia così (Franco, 13/12).** `mainwindow.cpp:3026`
+  da' «L» a MI_Loop, che vince su `StoryboardPanel::keyPressEvent`; si usa il pulsante delle frecce. Una
+  correzione (ShortcutOverride in `eventFilter`) era stata fatta e compilata per un malinteso e poi tolta:
+  non riproporla. Resta solo il tooltip che dice «(L)».
+- **Doppia conferma all'uscita (scena, poi i disegni modificati) e' voluta (Franco, 13/12).** Dopo «Discard
+  Changes» arriva «Save Changes / Quit Anyway» per i livelli: non e' un difetto.
+
 - **Plastic, IK e fisica: si sta alla finestra (Franco, 12/12).** Il lavoro sul rigging fra i fork lo
   lasciamo fare a loro: Rodney ha in OT-Dev tre PR aperte, ferme dal 18/10 (#248 Modern Bones sullo
   Skeleton tool, ispirate ad Animation:Master; #212 Constraints; #249 Bullet Physics), e groundzero
@@ -217,6 +224,26 @@ degli status).
 ## 🎬 Ztoryc — storyboard, animatic, thumbs
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
+
+### 🆕 Aperti il 13/12 — trovati registrando il tutorial panoramica (Altopascio, copia)
+
+Dettagli e passi in `reference/tutorial_panoramica/DIFETTI_TROVATI_13dic.md`.
+
+- [ ] **BUG — Trim con A/V Link acceso: l'audio si spezza** (Franco, guardando il tutorial). Allungando o
+  accorciando due shot attigui col trim, l'audio collegato si spezza e si accorcia invece di seguire il
+  taglio. Riprodurre: due shot attigui con audio sotto, A/V Link on, roll del taglio col Trim tool.
+- [ ] **BUG — Unlock Storyboard: la v2 perde i PSD e le cartelle script/thumbs.** `ztorystoryboardlock.cpp`,
+  `copyVersion()` salta i livelli `psd`, ma i percorsi `+extras/<scena>/...` seguono il nome nuovo
+  (`<nome>_v2`): all'apertura «It is not possible to load file +extras/..._v2/VFX_BOOM#frames.psd».
+  Non copia neanche `extras/<scena>/script` e `thumbs`.
+- [ ] **BUG — miniatura sbagliata nell'Animatic dopo Clone + Paste** (sh070 clonato → sh072 mostra il
+  disegno di sh060 nella traccia; viewer e Board giusti). Non si aggiorna spostando la testina.
+- [ ] **BUG — la «D» dell'ultimo pannello non segue Fit Last Panel**: shot allungato dal bordo (Fit Last
+  Panel e Auto Match accesi), T giusto, l'ultimo pannello resta col vecchio D (13/12 su sh065: D:1 con T:32).
+- [ ] **UX — trim muto con tracce bloccate**: nessun avviso; con audio bloccato e shot sbloccato l'A/V Link
+  sposta parte dell'audio, avvisa dopo, e ⌘Z non annulla il ripple.
+- [ ] **UX — il pannello nato da una chiave di colonna compare solo al cambio di fotogramma** (debounce di
+  frameSwitched), non quando si mette la chiave. Forse voluto: decidere.
 
 ### 🆕 Aperti il 12/12 — i punti deboli del `.ztoryc` (promessi a groundzero #65)
 

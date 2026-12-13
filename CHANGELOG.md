@@ -1,3 +1,33 @@
+## [2026-12-13] — tutorial panoramica, parte 1 (Altopascio)
+
+### Added
+- **Tutorial «Ztoryc overview, part 1»** (8:58, inglese, -16 LUFS): da una scena vuota agli shot finiti
+  sul corto di Altopascio (copia in `reference/test_projects/altopascio_tutorial`, Kitsu «ZTORYC TUTORIAL»
+  con squadra fittizia). In `Drive/Ztoryc/ManualiETutorial/Ztoryc_tutorial_Overview_Part1_EN.mp4`; Franco
+  lo manda a Rodney e lo pubblica su YouTube (titolo e descrizione preparati in sessione).
+- Montaggio in `reference/tutorial_panoramica/` (`segments.py` → `make_part1.py`, copione
+  `COPIONE_PARTE1.md`). Pacchetto del logo da rifinire: `reference/motion/pacchetto/Ztoryc_logo_pack`.
+
+### Modified (tutorial, su indicazione di Franco)
+- Capitoli 9-11 rigirati: dentro lo shot si vede l'**Xsheet** mentre si disegna e si mettono le chiavi
+  (Brush, Animate tool su colonna e camera), il Board solo dopo, per i pannelli nati.
+- Tolto «one column per shot»/«sottoscena» dalla voce: si dice che nello shot si lavora su piu' livelli
+  con tutti gli strumenti di Tahoma2D/OpenToonz. Ztoryc va presentato come **applicazione autonoma**,
+  compatibile con Tahoma2D e OpenToonz, non come modulo di storyboard.
+
+### Decisioni di Franco
+- Tasto L del Board preso da Loop: **si lascia cosi'**, si usa il pulsante (SOSPESI). Una correzione fatta
+  per un malinteso e' stata tolta prima del commit.
+- La doppia conferma all'uscita (scena, poi disegni) e' voluta.
+
+### Notes
+- Sei voci nuove in ANIMATIC_TASKS («Aperti il 13/12»), la prima segnalata da Franco: trim con A/V Link
+  acceso spezza l'audio. Le altre: Unlock Storyboard perde i PSD, miniatura sbagliata dopo Clone, «D»
+  dell'ultimo pannello che non segue Fit Last Panel, due di UX.
+
+### Review
+- Nessuna modifica al codice in questa sessione: reviewer e license-guard non eseguiti.
+
 ## [2026-12-12 sera] — tutorial, formato .ztoryc per groundzero, convergenza verso OpenToonz
 
 ### Fixed
