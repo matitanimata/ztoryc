@@ -225,6 +225,23 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 13/12 sera — camera nell'Export Layout (dalla review di `ac12e09e5`)
+
+Report: `~/ZtorYc/reviews/2026-12-13_reviewer.md`.
+
+- [ ] **BUG — soglia del 3% di `classifyCameraMove`** (`storyboardpanel.cpp` ~4519): normalizza lo spostamento
+  con `camW / s0`, pollici senza `Stage::inch`: ~50 volte piu' sensibile del voluto. Un pannello puo' dire «Pan»
+  nel Board e non avere `direction` ne' `cameraMoves` nell'export (che misura giusto). Unificare in una funzione
+  sola; cambia le etichette salvate nei `.ztoryc` → collaudo a mano.
+- [ ] **Export Layout — movimenti senza chiavi della camera**: camera figlia di un pegbar animato, o con
+  espressioni → il pannello ha `camera` ma `cameraMoves` non lo vede (legge solo le chiavi della camera).
+  Shear e path non contano per l'interpolazione; una rotazione pura non e' un movimento per `direction`.
+- [ ] **Debito — `exportShotLayout` ~510 righe**: estrarre `buildCameraMoves` / `writeCameraMovesJson` /
+  `cameraUnitsJson`, una per volta, collaudo a mano.
+- [ ] **Collaudo**: deploy della build con le correzioni della review (compilato solo l'oggetto, l'app era
+  aperta) e riesportare sh070; poi il parere di filorosso (nota in
+  `reference/prove_export_camera/NOTA_PER_FILOROSSO.md`).
+
 ### 🆕 Aperti il 13/12 — trovati registrando il tutorial panoramica (Altopascio, copia)
 
 Dettagli e passi in `reference/tutorial_panoramica/DIFETTI_TROVATI_13dic.md`.

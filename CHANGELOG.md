@@ -1,3 +1,20 @@
+## [2026-12-13 sera] — Export Layout: la camera nei valori di Ztoryc (filorosso, voci 8 e 9)
+
+### Modified
+- **Export Layout, manifest:** il campo `camera` dei pannelli non ha piu' le matrici: `from`/`to` sono i
+  canali della camera (x, y, z, scale, rotation) e accanto durata, `zoom`, `panX`/`panY`, `direction`.
+  Nuovi `cameraMoves` (un movimento = da una chiave della camera alla successiva, con ease) e `cameraUnits`.
+  Ogni pannello dice in quale movimento cade (`cameraMove`). CSV invariato. Commit `ac12e09e5`.
+  ⚠️ Formato cambiato per chi leggeva le matrici (nessun lettore nel repo; filorosso avvisato).
+
+### Notes
+- Verificato su una copia di `IlFiloRosso 7`, sh070: p02+p03 = un movimento, 18 fotogrammi, ed e' uno
+  **zoom out** con pan a sinistra (Scale 43% → 82%), non uno zoom in come si leggeva.
+- Review: ztoryc-reviewer nessun bloccante, piccole correzioni fatte; license-guard OK, SCANOSS non
+  disponibile (limite del servizio) → lo ripete il pre-push. Aperte in ANIMATIC_TASKS: soglia di
+  `classifyCameraMove`, movimenti senza chiavi, debito di `exportShotLayout`, collaudo.
+- Le correzioni della review sono compilate ma non deployate (Ztoryc aperto da Franco).
+
 ## [2026-12-13] — tutorial panoramica, parte 1 (Altopascio)
 
 ### Added

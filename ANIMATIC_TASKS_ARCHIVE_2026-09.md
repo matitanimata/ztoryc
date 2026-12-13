@@ -3646,3 +3646,135 @@ Collaudati da Franco su Cascina (le clip su una copia dello sh030).
   alla porta TMsg 10545 chiusa; ~1 lancio su 6 senza ascoltatore, 0 su 14 con. Corretto in `03dbf9c27`
   (la coda apre il server come Start), rete di sicurezza in `ad0bc8f30` (un rilancio). NON ancora visto
   su una coda vera.
+- [x] **Import sceneggiatura rifinito** (`0198846c7`, `1d118b13f`, 2/12, COLLAUDATO su Altopascio: le 12
+  scene). «SC.1» come intestazione, battute di seguito senza riga vuota, titolo, FINE, .doc via textutil
+  sul Mac, didascalie FDX senza doppie parentesi.
+
+### Chiuse il 2026-12-12 (sera) — tutorial, sidecar, groundzero
+
+- [x] **Remove Unused Levels and Files: «1 levels»** — singolare e plurale scritti per esteso (`472311f41`).
+  Le altre rifiniture della review 11/12 (C5, D1, «Rimetti al suo posto») restano aperte.
+- [x] **Tre tutorial nuovi** (Remove Unused, Camera Shake, Animatic: timing con Fit Last Panel rifatto
+  entrando nello shot) — righe in `PIANO_TUTORIAL.md`; i cinque finali copiati in
+  `Drive/Ztoryc/ManualiETutorial`.
+- [x] **Documento del formato `.ztoryc`** per groundzero (`4019cd126`, `doc/ztoryc-sidecar.md`), linkato
+  nella #65. I punti deboli sono diventati voci aperte (blocco «Aperti il 12/12»).
+- [x] **Deciso da Franco**: convergere verso OpenToonz via groundzero (A subito, B meta, Qt 6) — ROADMAP;
+  su Plastic/IK/fisica si sta alla finestra — SOSPESI.
+
+### Chiuse il 2026-12-11/12 (rilascio 0.21.0)
+
+- [x] **P1 dati — `extras` che si moltiplica: decine di copie degli stessi file annidate per sotto-scena**
+  (trovato il 09/12 cercando spazio su Drive). Nei progetti Cartoon School le cartelle `extras`
+  (`useScenePath="yes"`) avevano 80 GB a Messina 02, 59 GB a Cascina e 22 GB ad Altopascio, mentre il contenuto
+  distinto (stimato per nome e dimensione) e' circa 3 GB ciascuna. Percorsi come
+  `+extras/sh620/sh580/sh520/sh500/sh480/sh380/sh350/sh200/CS2606_BG06_bosco1_V1.psd` (643 MB, decine di copie),
+  profondita' fino a 17. **Ipotesi da verificare nel codice:** salvando una scena con sotto-scene, i file
+  importati delle sotto-scene vengono ricopiati sotto `extras/<scena>/` anche quando sono gia' in `+extras/...`,
+  e ogni livello di annidamento aggiunge una cartella. Le scene puntano DAVVERO ai percorsi annidati
+  (Altopascio: `+extras/sh320/sh310/sh280/sh180/sh160/COMPARSE` citato 30 volte), quindi non si cancellano a
+  mano: serve (1) correggere il salvataggio, (2) uno strumento che deduplichi riscrivendo i percorsi nelle scene.
+  Possibile candidato upstream se il difetto e' nel salvataggio stock. Messina 02 spostato in
+  `/Volumes/ZioSam/Archivio/CartoonSchool/2026/` il 09/12; Cascina e Altopascio da spostare fra qualche giorno
+  (decisione di Franco).
+  **11/12 — causa trovata e prime due parti fatte (non committate, DA COLLAUDARE):** non e' il salvataggio ma
+  l'**Import** di una sotto-scena (`iocommand.cpp`, `ResourceImportDialog::process`, ramo Ztoryc
+  «+extras/lib/x» -> «+extras/<scena>/lib/x»): copia i file della sotto-scena nella cartella della scena anche
+  se ce li ha gia'. Franco: l'Import RESTA (la scena deve portarsi dietro i suoi file per lavorarla altrove).
+  (1) `findImportedTwin`: se nella cartella della scena c'e' gia' lo stesso file (nome, contenuto SHA-1 e file
+  gemelli — zmouth, mesh, hooks — uguali) la scena punta a quello. Solo PSD/audio/video, mai livelli
+  modificabili. Misura: dentro la stessa cartella di scena sono 6,4 GB ad Altopascio, 46 GB a Messina.
+  (2) Nuovo comando **Level > Remove Unused Levels and Files...** (anche nel menu del Cast): toglie i livelli non
+  usati, salva, e manda al Cestino i loro file SOLO se stanno nella cartella della scena (non `storyboard/`),
+  nessuna scena del progetto li usa (le carica tutte; se una non si legge non cancella niente) e nessun .ztoryc
+  li nomina. Annulla e' il pulsante predefinito.
+  **Collaudati da Claude l'11/12 sera** nel progetto di prova `reference/test_projects/dedup_2026-12-11`:
+  childA e childB importano la stessa PSD; in parent, Import di childA copia in `extras/parent/childA/`,
+  Import di childB NON crea `extras/parent/childB/` e punta alla stessa copia. Remove Unused Levels and Files
+  in parent: 4 livelli, 1 file nel Cestino di ZioSam (`/Volumes/ZioSam/.Trashes/501/`), registro scritto in
+  `~/Library/Application Support/Ztoryc/Ztoryc/trashed_files.txt`. Franco l'aveva provato su sh350 PRIMA
+  della correzione del Cestino: 52 file (0,88 GB, nessuno citato da una scena) finiti in `~/.Trash` del disco
+  interno, senza percorso d'origine.
+  Cestino di macOS corretto in `tsystempd.cpp` (QFile::moveToTrash; candidato upstream): Delete del File
+  Browser su due `prova.png` di cartelle diverse -> tutti e due nel Cestino di ZioSam, il secondo rinominato,
+  contenuti diversi verificati con md5. «Rimetti al suo posto» del Finder NON verificato.
+  **Review pre-0.21.0 (11-12/12) e collaudo delle correzioni** (scena `childC` del progetto di prova):
+  - [x] B1: scena fuori da +scenes (aperta nel sandbox) -> il comando rifiuta, nessun file toccato;
+  - [x] C4 (decisione di Franco 12/12: livello intero inutilizzato si', ma avvisando): il dialog elenca a
+    parte «levels not imported but made in this project» (disegno..png); cestinati disegno.0001-0003.png
+    e extras/childC/foto.png, registro scritto;
+  - [x] C1: l'esca disegno.alt.0001.png (altro livello) e' rimasta; il PSD in uso e' rimasto;
+  - [x] C2: dopo il Cestino Undo e' grigio.
+  - Rimandati dalla review: C5 (scansione senza barra di avanzamento), C7 (Speed In/Out piatte: verificare
+    se appiattisce i movimenti vicini), D1 (spezzare removeUnusedLevelsAndFiles).
+  **Coda di render e dissolvenze, collaudate da Claude l'11/12 sera** (progetto di prova `dedup_2026-12-11`):
+  - [x] scena aggiunta a coda in corsa: entra da sola, parte dopo (childB dopo childA);
+  - [x] Stop + Start: un solo tcomposer, 3000 fotogrammi renderizzati una volta;
+  - [x] task in attesa fermato: NON viene renderizzato, e si toglie senza crash quando la coda lo ha
+    superato. Prima Remove rifiuta («currently active... Stop it or wait»): voluto (protezione del
+    crash), ma il messaggio dice «fermalo» e fermarlo non basta — da riformulare, minore;
+  - [x] **DIFETTO TROVATO E CORRETTO (non committato)**: scena messa in coda col pannello Tasks chiuso
+    -> Ztoryc apre un pannello Tasks nascosto; Panels > Tasks ne crea un secondo che condivide il
+    modello, ma Start/Stop/Remove leggevano la selezione del PRIMO (vuota) -> Start = avvia tutto,
+    anche i render COMPLETATI (riscritti), Stop = ferma tutto. Confermato con lldb (m_view del primo
+    pannello, indexList vuota, ramo startAll). Correzione in tasksviewer.cpp/.h: il modello segue il
+    pannello mostrato o cliccato (setView in showEvent e onClick, ripristino nel distruttore).
+    Collaudata: Start su childA lascia childB completata. Codice stock: candidato upstream.
+    Resta latente (stock): se si distrugge il PRIMO pannello, il modello muore con lui e il secondo
+    resta con un puntatore pendente.
+  - [x] FCPXML Cross Dissolve: in Resolve 21 prova_A (.motn) e prova_B (FxPlug) danno lo STESSO
+    risultato: 6 dissolvenze su 6, Cross Dissolve 24 fotogrammi, End Ratio 100. Il caso «End Ratio 0»
+    non si e' riprodotto. Si tiene l'uid FxPlug (gia' nel codice, e' quello che scrive Resolve stesso).
+    Progetto usa-e-getta «PROVA_DISSOLVENZE_ztoryc» lasciato in Resolve: Franco lo cancella se vuole.
+  Resta (3): strumento che ripulisce i progetti gia' pieni (Cascina, Altopascio) riscrivendo i percorsi.
+  ⚠️ La stima «file non usati da nessuna scena» fatta con una regex sui .tnz era SBAGLIATA (dava 4 GB ad
+  Altopascio, ma i file di `sh320/sh310/...` sono citati): non fidarsi di conteggi fatti fuori dall'app.
+
+- [x] **ZtoRig: aprendo uno shot le novita' della libreria NON entrano piu' da sole** (11/12, collaudato da Franco
+  su sh170). Decisione di Franco: «se la scena e' gia' animata non deve aggiornarsi senza una mia decisione».
+  sh170 (Altopascio) prendeva a ogni apertura la correttiva «Vertex _17_7» di LUCIANO_v3 e il drago usciva
+  deformato. `ztoriglibrary.cpp` `updateFor`: l'automatico resta solo nella scena del personaggio; negli shot
+  tutto passa dalla finestra di scelta. Non committato al momento della scrittura.
+- [x] **Start-up: dopo il tasto destro su una scena (popup tipo scena) la griglia non apriva piu' niente**
+  (11/12, collaudato). Il popup modale si apriva alla PRESSIONE del destro e si prendeva il rilascio: sotto lldb
+  sei pressioni e zero rilasci consegnati alla lista. Ora si apre al rilascio (`startuppopup.cpp`,
+  `StartupScenesList::mouseReleaseEvent`). Non committato al momento della scrittura.
+
+- [x] **Pannello Tasks: Start riavviava anche i render finiti** (`8b81097a3`, 11/12, collaudato da Claude): vedi
+  il blocco qui sopra. Candidato upstream.
+- [x] **Startup popup** `d41d3a6cd`, **ZtoRig negli shot** `98878160b`, **Import/Remove/Cestino** `4a7f6b8e6`.
+
+### Chiuse il 2026-12-03/04
+
+- [x] **Stop motion su Windows apriva la webcam sbagliata, a risoluzione sbagliata** (COLLAUDATO da Franco
+  sulla Companion 2 la notte del 4/12, build di prova `e44f005c5`). Due difetti: `translateIndex()`
+  spostato alla scelta della camera per il Mac trasformava sempre l'indice in Media Foundation, che poi
+  DirectShow apriva nel suo elenco (Iriun esiste solo in DirectShow) — `8da811341`; e la coda di
+  `Webcam::initWebcam` (MJPG, larghezza, altezza, `return true`) mancava gia' prima della storia
+  reimportata, quindi la camera restava a 640×480 — `87cc91175`.
+- [x] **Room StopMotion ridotte a Capture + Shot Manager** (`cbb8e49c1`, `e44f005c5`): Capture = la room di
+  Franco (filmstrip a sinistra, viewer e controller al centro, xsheet verticale a destra). Le altre
+  erano ridondanti: il controller ha tutto nelle tab. Profilo del Mac aggiornato, vecchie room in
+  `profiles/users/francobianco/layouts_backup_2026-12-03/`.
+- [x] **Crash premendo I mentre si scriveva il nome di un asset** (`0e1f8665a`, `c75a4ea98`, 3/12):
+  la tabella degli asset lasciava la lettera alla scorciatoia (Set Start Marker), che aggiornava un
+  xsheet gia' distrutto. Ora il distruttore azzera il riferimento in TApp e la tabella si prende le
+  lettere semplici. Diagnosticato dal registro, non riprodotto sotto lldb. Candidato upstream.
+- [x] **Menu «Fit Last Panel» tolto dal Board** (`b6796e865`): intralciava l'incolla del copione.
+
+
+---
+
+### ✅ FATTO 2026-12-13 — filorosso voci 8 e 9: la camera dell'Export Layout leggibile, un gesto = un movimento
+
+Commit `ac12e09e5`. Richieste in `/Volumes/ZioSam/WIP/filorosso/00_DOC/export_ai_feedback.md`.
+- Voce 8: le matrici `from`/`to` tolte (decisione di Franco, 13/12): al loro posto i canali della camera
+  come li mostra l'Animate tool (x, y pollici, z, scale %, rotation) + durata, `zoom` (ingrandimento del
+  soggetto, < 1 = zoom out), `panX`/`panY` (frazioni dell'inquadratura iniziale), `direction` a parole;
+  `cameraUnits` dichiara le convenzioni.
+- Voce 9: `cameraMoves` = da una chiave della camera alla successiva, con interpolazione ed ease; ogni
+  pannello porta `cameraMove`. sh070: p02+p03 = m1, fotogrammi 5→23, 18 fotogrammi, scale 43%→82%.
+- **Lettura corretta per filorosso:** sh070 e' uno zoom OUT (Scale piu' alta = campo piu' largo),
+  non un 1,9× in avanti. Verificato sulle immagini.
+- Primo tentativo (gesto riconosciuto dalla continuita' del passo fra pannelli) sostituito su proposta di
+  Franco («usiamo i valori di Ztoryc»): le chiavi lo dicono senza indovinare.
