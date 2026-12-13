@@ -712,6 +712,8 @@ private:
   QHash<QString, QString> m_asTypeIdByName;  // asset-type name(lower) -> id (push)
   QHash<QString, QString> m_asTypeNameById;  // id -> asset-type name    (pull)
   QHash<QString, QString> m_asExisting;      // "typeId/name(lower)" -> asset id
+  QHash<QString, QString> m_asTypeOfId;      // asset id -> its Kitsu type id
+  int m_asRetyped = 0;  // linked assets whose type changed in Ztoryc
   QHash<QString, QString> m_asResolved;      // "type\nname" -> kitsu asset id
   int m_asIndex   = 0;
   int m_asCreated = 0;

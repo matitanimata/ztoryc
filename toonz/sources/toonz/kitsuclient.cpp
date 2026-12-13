@@ -1517,8 +1517,9 @@ void KitsuClient::pushAssets(const QString &projectId,
   m_asQueue     = assets;
   m_asTypeIdByName.clear();
   m_asExisting.clear();
+  m_asTypeOfId.clear();
   m_asResolved.clear();
-  m_asIndex = m_asCreated = m_asUpdated = 0;
+  m_asIndex = m_asCreated = m_asUpdated = m_asRetyped = 0;
   m_asSkipped.clear();
   m_asNotMoved.clear();
   asPushLoadTypes();
@@ -1559,6 +1560,8 @@ void KitsuClient::asPushLoadAssets() {
       m_asExisting.insert(o.value("entity_type_id").toString() + "/" +
                               o.value("name").toString().toLower(),
                           o.value("id").toString());
+      m_asTypeOfId.insert(o.value("id").toString(),
+                          o.value("entity_type_id").toString());
     }
     asPushProcessNext();
   });
@@ -1585,6 +1588,31 @@ void KitsuClient::asPushProcessNext() {
       m_asResolved.insert(key, existing);
       ++m_asUpdated;
       ++m_asIndex;
+      // Linked, but its type changed in Ztoryc (Franco, 2026-12-13: a picture
+      // moved from Reference to Environment stayed a Reference on Kitsu): the
+      // link is by id, so nothing else would ever carry the new type there.
+      // Moved before the task push, which finds the asset by type + name.
+      const QString onKitsu = m_asTypeOfId.value(existing);
+      if (!onKitsu.isEmpty() && onKitsu != typeId) {
+        emit shotsPushProgress(tr("Changing the type of %1 to %2…")
+                                   .arg(a.name, a.type));
+        QJsonObject upd;
+        upd["entity_type_id"] = typeId;
+        QNetworkReply *ur =
+            authPut("/api/data/entities/" + existing,
+                    QJsonDocument(upd).toJson(QJsonDocument::Compact));
+        connect(ur, &QNetworkReply::finished, this, [this, ur]() {
+          ur->deleteLater();
+          const QByteArray ub = ur->readAll();
+          if (ur->error() != QNetworkReply::NoError) {
+            asPushFail(errorMessage(ur, ub));
+            return;
+          }
+          ++m_asRetyped;
+          asPushProcessNext();
+        });
+        return;  // resume in the callback
+      }
       continue;
     }
     // Create it.
@@ -1652,6 +1680,8 @@ void KitsuClient::asPushProcessNext() {
   QString msg = tr("Assets synced — %1 created, %2 already in Kitsu.")
                     .arg(m_asCreated)
                     .arg(m_asUpdated);
+  if (m_asRetyped > 0)
+    msg += " " + tr("%1 changed type.").arg(m_asRetyped);
   if (skipped > 0)
     msg += " " + tr("%1 skipped (asset type missing in Kitsu).").arg(skipped);
   emit assetsPushed(true, m_asCreated, m_asUpdated, msg);
