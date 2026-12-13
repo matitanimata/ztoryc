@@ -20,8 +20,11 @@
 #include <QTableWidget>
 #include <QStringList>
 #include <QVector>
+#include <QList>
+#include <QPair>
 
 class QTabWidget;
+class QTimer;
 class QListWidget;
 class QLineEdit;
 class QComboBox;
@@ -92,6 +95,12 @@ class ZtoryProductionPanel final : public TPanel {
   QTableWidget *m_assetTable = nullptr;
   QStringList   m_assetTaskCols;
   bool          m_assetLoading = false;
+  // Thumbnails of the Assets tab: read one per tick, so a heavy PSD does not
+  // freeze the tab; (key, file) still to read.
+  QTimer       *m_thumbTimer = nullptr;
+  QList<QPair<QString, QString>> m_thumbQueue;
+  void showAssetThumb(int row, const QString &file);
+  void loadNextAssetThumb();
   // Workflows tab
   QListWidget  *m_techList     = nullptr;
   QListWidget  *m_taskTypeList = nullptr;

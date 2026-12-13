@@ -11,6 +11,7 @@
 #include "ztorycharacter.h"  // declareCharacterScene
 #include "ztorytaskflow.h"
 #include "ztorykitsusync.h"
+#include "ztoryassetpreview.h"
 
 #include "tundo.h"
 #include "tapp.h"
@@ -88,6 +89,8 @@ public:
 #include <QProgressBar>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QCryptographicHash>
+#include <QStandardPaths>
 #include <QPainter>
 #include <QIcon>
 
@@ -2655,6 +2658,119 @@ static QIcon linkDot(const QColor &c) {
   return QIcon(pm);
 }
 
+// The thumbnail of an asset (Franco, 2026-12-13): the picture its Kitsu cover
+// is made from (ztoryAssetPictureFile), beside the name with the file's dot on
+// its corner — in the icon, not a column, for the same reason as the dot.
+// Read once: kept in memory and on disk, keyed by the file's path, size and
+// time, so a changed file gets a new thumbnail and a heavy PSD is read once.
+static const int kThumbDotRole = Qt::UserRole + 20;  // the dot's colour
+static const int kThumbKeyRole = Qt::UserRole + 21;  // the thumbnail awaited
+static const QSize kThumbSize(56, 40);
+
+static QHash<QString, QImage> &thumbMemory() {
+  static QHash<QString, QImage> cache;  // a null image: unreadable, no retry
+  return cache;
+}
+
+static QString thumbKey(const QString &file) {
+  const QFileInfo fi(file);
+  return QStringLiteral("%1|%2|%3")
+      .arg(fi.absoluteFilePath())
+      .arg(fi.size())
+      .arg(fi.lastModified().toMSecsSinceEpoch());
+}
+
+static QString thumbDiskPath(const QString &key) {
+  const QString dir =
+      QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+      "/asset_thumbs";
+  return dir + "/" +
+         QString::fromLatin1(
+             QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1)
+                 .toHex()) +
+         ".png";
+}
+
+// The picture fitted in the icon, on white like its Kitsu cover (a line
+// drawing on the dark table would vanish), the dot on its lower left corner.
+static QIcon thumbIcon(const QImage &thumb, const QColor &dot) {
+  const qreal dpr = 2.0;
+  QPixmap pm(kThumbSize * dpr);
+  pm.setDevicePixelRatio(dpr);
+  pm.fill(Qt::transparent);
+  QPainter p(&pm);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setRenderHint(QPainter::SmoothPixmapTransform);
+  const QSize fit = thumb.size().scaled(kThumbSize, Qt::KeepAspectRatio);
+  const QRect r((kThumbSize.width() - fit.width()) / 2,
+                (kThumbSize.height() - fit.height()) / 2, fit.width(),
+                fit.height());
+  p.fillRect(r, Qt::white);
+  p.drawImage(r, thumb);
+  if (dot.isValid()) {
+    p.setPen(QPen(QColor(0, 0, 0, 160), 1));
+    p.setBrush(dot);
+    p.drawEllipse(QRectF(1, kThumbSize.height() - 11, 10, 10));
+  }
+  return QIcon(pm);
+}
+
+void ZtoryProductionPanel::showAssetThumb(int row, const QString &file) {
+  QTableWidgetItem *item = m_assetTable ? m_assetTable->item(row, 1) : nullptr;
+  if (!item || file.isEmpty()) return;
+  const QString key = thumbKey(file);
+  auto it           = thumbMemory().constFind(key);
+  if (it == thumbMemory().constEnd()) {
+    QImage disk(thumbDiskPath(key));
+    if (!disk.isNull()) it = thumbMemory().insert(key, disk);
+  }
+  if (it != thumbMemory().constEnd()) {
+    if (!it->isNull())
+      item->setIcon(thumbIcon(*it, item->data(kThumbDotRole).value<QColor>()));
+    return;
+  }
+  item->setData(kThumbKeyRole, key);
+  m_thumbQueue.append(qMakePair(key, file));
+  if (!m_thumbTimer) {
+    m_thumbTimer = new QTimer(this);
+    m_thumbTimer->setSingleShot(true);
+    m_thumbTimer->setInterval(0);
+    connect(m_thumbTimer, &QTimer::timeout, this,
+            &ZtoryProductionPanel::loadNextAssetThumb);
+  }
+  m_thumbTimer->start();
+}
+
+void ZtoryProductionPanel::loadNextAssetThumb() {
+  if (m_thumbQueue.isEmpty()) return;
+  const QPair<QString, QString> job = m_thumbQueue.takeFirst();
+  if (!thumbMemory().contains(job.first)) {
+    QImage img = ztoryReadAssetPicture(job.second, nullptr);
+    if (!img.isNull()) {
+      img = img.scaled(kThumbSize * 2, Qt::KeepAspectRatio,
+                       Qt::SmoothTransformation);
+      const QString png = thumbDiskPath(job.first);
+      QDir().mkpath(QFileInfo(png).absolutePath());
+      img.save(png, "PNG");
+    }
+    thumbMemory().insert(job.first, img);
+  }
+  const QImage &img = thumbMemory()[job.first];
+  // Setting an icon emits itemChanged, and onAssetItemChanged would take it
+  // for a renamed asset and save the project file — once per thumbnail
+  // (review 2026-12-13: it rewrote production.ztrack during the test).
+  QSignalBlocker quiet(m_assetTable);
+  if (!img.isNull() && m_assetTable)
+    for (int r = 0; r < m_assetTable->rowCount(); r++) {
+      QTableWidgetItem *item = m_assetTable->item(r, 1);
+      if (!item || item->data(kThumbKeyRole).toString() != job.first) continue;
+      item->setIcon(thumbIcon(img, item->data(kThumbDotRole).value<QColor>()));
+      item->setData(kThumbKeyRole, QVariant());
+      m_assetTable->resizeRowToContents(r);  // sized before it had a picture
+    }
+  if (!m_thumbQueue.isEmpty()) m_thumbTimer->start();
+}
+
 void ZtoryProductionPanel::showAssetLink(QTableWidgetItem *item, const Asset &a,
                                          QHash<QString, QFileInfoList> *dirCache) {
   ZtoryModel *m = ZtoryModel::instance();
@@ -2662,24 +2778,29 @@ void ZtoryProductionPanel::showAssetLink(QTableWidgetItem *item, const Asset &a,
   ZtoryModel::AssetMatch how = ZtoryModel::AssetMatch::None;
   const QString file = m->resolveAssetFile(a, &why, dirCache, &how);
   QString tip;
+  QColor dot;
   if (how == ZtoryModel::AssetMatch::NoFile) {
     // Grey: no file on purpose — nothing is missing.
-    item->setIcon(linkDot(QColor("#9E9E9E")));
+    dot = QColor("#9E9E9E");
     tip = tr("No file on purpose: it is drawn inside another asset.\n"
              "Right-click to change it.");
   } else if (file.isEmpty()) {
-    item->setIcon(linkDot(QColor("#FF3860")));
+    dot = QColor("#FF3860");
     tip = tr("No file — the export skips it: %1").arg(why);
   } else if (how == ZtoryModel::AssetMatch::NearName ||
              how == ZtoryModel::AssetMatch::Convention) {
     // Blue: deduced — nearly the name, or by the naming convention.
-    item->setIcon(linkDot(QColor("#3273DC")));
+    dot = QColor("#3273DC");
     tip = tr("Used, but %1.\nRight-click to link it (or rename it).").arg(why);
   } else {
-    item->setIcon(linkDot(QColor("#22D160")));
+    dot = QColor("#22D160");
     tip = a.filePath.isEmpty() ? tr("Found by folder and name: %1").arg(file)
                                : tr("Linked: %1").arg(file);
   }
+  // Only the dot: the thumbnail, if any, is drawn over it afterwards by
+  // showAssetThumb — call that again after this, or the picture is lost.
+  item->setIcon(linkDot(dot));
+  item->setData(kThumbDotRole, dot);
   if (ZtoryModel::isCharacterType(a.type))
     tip += "\n" + (a.rigPsdPath.isEmpty()
                         ? tr("No PSD to rig linked.")
@@ -2694,7 +2815,9 @@ void ZtoryProductionPanel::rebuildAssets() {
   // order — reordering/renaming a type's tasks reflects here immediately.
   m_assetTaskCols = m->assetTaskColumns();
   m_assetLoading  = true;
+  m_thumbQueue.clear();  // the rows are about to change: asked again below
   m_assetTable->clear();
+  m_assetTable->setIconSize(kThumbSize);
   const int kFixed = 2;  // Type, Name
   m_assetTable->setColumnCount(kFixed + m_assetTaskCols.size());
   m_assetTable->setRowCount(m->assetCount());
@@ -2722,6 +2845,7 @@ void ZtoryProductionPanel::rebuildAssets() {
     nameItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
     showAssetLink(nameItem, as, &dirCache);
     m_assetTable->setItem(i, 1, nameItem);
+    showAssetThumb(i, ztoryAssetPictureFile(as, &dirCache));
     // Only the task types in THIS asset's type pipeline are editable cells; the
     // rest (columns belonging to other types) are blanked and disabled.
     const QStringList typeTasks = m->assetTaskTypesForType(as.type);

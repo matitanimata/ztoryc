@@ -128,17 +128,17 @@ QString signatureOf(const QString &file, const Asset &a) {
 
 }  // namespace
 
-ZtoryAssetPreviewSource ztoryAssetPreviewSource(
-    const Asset &a, QHash<QString, QFileInfoList> *dirCache) {
-  ZtoryAssetPreviewSource src;
-  src.task = carryingTask(a, &src.status);
-  if (a.noFile || src.task.isEmpty()) return src;  // nothing to look for
+QString ztoryAssetPictureFile(const Asset &a,
+                              QHash<QString, QFileInfoList> *dirCache,
+                              bool *nearNameOnly) {
+  if (nearNameOnly) *nearNameOnly = false;
+  if (a.noFile) return QString();
   ZtoryModel *m = ZtoryModel::instance();
   ZtoryModel::AssetMatch match = ZtoryModel::AssetMatch::None;
   const QString file = m->resolveAssetFile(a, nullptr, dirCache, &match);
   if (match == ZtoryModel::AssetMatch::NearName) {
-    src.nearNameOnly = true;
-    return src;
+    if (nearNameOnly) *nearNameOnly = true;
+    return QString();
   }
   const bool sure = match == ZtoryModel::AssetMatch::Linked ||
                     match == ZtoryModel::AssetMatch::Exact ||
@@ -165,14 +165,24 @@ ZtoryAssetPreviewSource ztoryAssetPreviewSource(
   }
   if (picture.isEmpty() || !isPictureFile(picture) ||
       !QFileInfo::exists(picture))
-    return src;
+    return QString();
+  return picture;
+}
+
+ZtoryAssetPreviewSource ztoryAssetPreviewSource(
+    const Asset &a, QHash<QString, QFileInfoList> *dirCache) {
+  ZtoryAssetPreviewSource src;
+  src.task = carryingTask(a, &src.status);
+  if (a.noFile || src.task.isEmpty()) return src;  // nothing to look for
+  const QString picture =
+      ztoryAssetPictureFile(a, dirCache, &src.nearNameOnly);
+  if (picture.isEmpty()) return src;
   src.file      = picture;
   src.signature = signatureOf(picture, a);
   return src;
 }
 
-bool ztoryRenderAssetPreview(const QString &file, const QString &outPng,
-                             QString *why) {
+QImage ztoryReadAssetPicture(const QString &file, QString *why) {
   QImage img;
   // Tahoma's own readers: they read what Ztoryc imports — a PSD with no
   // layer named is read MERGED (tiio_psd.cpp, layerId 0), which Qt cannot.
@@ -232,7 +242,7 @@ bool ztoryRenderAssetPreview(const QString &file, const QString &outPng,
                                "as RGB, 8 or 16 bit)")
                        .arg(QFileInfo(file).fileName())
                  : QObject::tr("cannot read %1").arg(QFileInfo(file).fileName());
-    return false;
+    return QImage();
   }
   // Nothing but transparency: a picture of nothing, not a preview.
   bool anyVisible = false;
@@ -244,8 +254,15 @@ bool ztoryRenderAssetPreview(const QString &file, const QString &outPng,
   }
   if (!anyVisible) {
     if (why) *why = QObject::tr("%1 is empty").arg(QFileInfo(file).fileName());
-    return false;
+    return QImage();
   }
+  return img;
+}
+
+bool ztoryRenderAssetPreview(const QString &file, const QString &outPng,
+                             QString *why) {
+  QImage img = ztoryReadAssetPicture(file, why);
+  if (img.isNull()) return false;
   if (img.width() > 1920 || img.height() > 1920)
     img = img.scaled(1920, 1920, Qt::KeepAspectRatio, Qt::SmoothTransformation);
   // On white: Kitsu shows transparency on its dark background, and a line

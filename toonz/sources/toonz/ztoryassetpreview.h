@@ -22,6 +22,7 @@
 
 #include <QFileInfoList>
 #include <QHash>
+#include <QImage>
 #include <QString>
 #include <QStringList>
 
@@ -33,6 +34,14 @@ struct ZtoryAssetPreviewSource {
   bool       nearNameOnly = false;  // a file was deduced, not sure enough
 };
 
+// The picture of `a`, whatever its tasks: the file its Kitsu cover is made
+// from (the rules above). Empty when there is none or it is not sure; then
+// `nearNameOnly`, if given, tells a file found only by a similar name.
+// Also the thumbnail of the Assets tab (Franco, 2026-12-13): the same picture.
+QString ztoryAssetPictureFile(const Asset &a,
+                              QHash<QString, QFileInfoList> *dirCache = nullptr,
+                              bool *nearNameOnly = nullptr);
+
 // What the preview of `a` would be made from, and on which task it goes.
 // `dirCache`: folders already listed, shared by a whole queue.
 ZtoryAssetPreviewSource ztoryAssetPreviewSource(
@@ -41,6 +50,10 @@ ZtoryAssetPreviewSource ztoryAssetPreviewSource(
 // The PSDs a character's scene is built from, read in the .tnz (its levels
 // are their layers), in the order they appear; only those that exist.
 QStringList ztoryPsdsUsedByScene(const QString &tnz);
+
+// Reads the picture of `file` as Ztoryc imports it (a PSD merged, the file's
+// own frame). Null, with `why`, when unreadable or wholly transparent.
+QImage ztoryReadAssetPicture(const QString &file, QString *why);
 
 // Writes the picture of `file` as a PNG at most 1920 px on the long side.
 // False (with `why`) if the file cannot be read.
