@@ -93,6 +93,11 @@ degli status).
 > ricapita da solo lavorando.
 
 
+- **Upload automatico delle anteprime degli asset su Kitsu** (13/12): NON si fa. Le anteprime dei file
+  linkati vanno gia' su Kitsu al passo 6 della sincronizzazione (`ztorykitsusync.cpp`, dal 27/09), e
+  ricaricate solo se il file cambia. Franco: «se basta sincronizzare lasciamo cosi'». Niente watcher,
+  niente sync periodica.
+
 - **Tasto L del Board (frecce della luce) preso da «Loop»: si lascia così (Franco, 13/12).** `mainwindow.cpp:3026`
   da' «L» a MI_Loop, che vince su `StoryboardPanel::keyPressEvent`; si usa il pulsante delle frecce. Una
   correzione (ShortcutOverride in `eventFilter`) era stata fatta e compilata per un malinteso e poi tolta:
