@@ -243,6 +243,7 @@ public:
     QString shotNumber;
     QPixmap thumbnail;
     int transitionFrames = 0; // total cross-dissolve frames (T/2 tail, T/2 head)
+    int headOffset = 0; // sub-scene rows spent on the incoming dissolve
   };
 
   ZtoryAnimaticTrack(QWidget *parent = nullptr);
@@ -258,7 +259,13 @@ public:
   void clearThumbCache() { m_thumbCache.clear(); }
   // Razor hover: set the absolute frame under the cursor (or -1 to clear).
   // Also called by the panel to sync the hover position across tracks.
-  void setRazorHoverFrame(int frame);
+  void setRazorHoverFrame(int frame, bool onPanelStart = false);
+  // The frame the razor would cut at for a mouse x (from the timeline origin),
+  // or -1 where no cut is possible. With the magnet on, a panel change nearby
+  // attracts the cut. colOut receives the shot's column.
+  int razorFrameAt(int mx, int *colOut = nullptr) const;
+  // True if a panel starts at this frame of the timeline, shot starts excluded.
+  bool isPanelStart(int frame) const;
   // Returns the blocks vector (for panel to read cut frame positions).
   const std::vector<ShotBlock> &blocks() const { return m_blocks; }
   const std::set<int> &selectedCols() const { return m_selectedCols; }
@@ -301,7 +308,7 @@ signals:
   void returnToMainRequested();
   // Emitted on mouse move when razor is active — absolute frame under cursor,
   // or -1 when the mouse leaves. Panel forwards this to audio tracks.
-  void razorHoverFrameChanged(int frame);
+  void razorHoverFrameChanged(int frame, bool onPanelStart);
   void lockedChanged(bool on);
   // Roll: colA new duration, colB new duration (colB repositioned by resequenceXsheet)
   void rollEdit(int colA, int newDurA, int colB, int newDurB);
@@ -340,6 +347,7 @@ private:
   QString m_openShotThumbKey;       // the shot we are inside, if any
   Tool m_tool = SelectTool;
   int m_razorHoverFrame = -1;
+  bool m_razorOnPanel   = false;  // the hovered cut falls on a panel start
   // Lock button painted in paintEvent, toggled via mousePressEvent hit-test
   bool m_locked = false;
   // Snap (magnet)
@@ -381,7 +389,7 @@ public:
   // (same coordinate space as the audio column).
   void setCutFrames(const QVector<int> &frames);
   // Razor hover: absolute frame under the razor cursor, or -1 to clear.
-  void setRazorHoverFrame(int frame);
+  void setRazorHoverFrame(int frame, bool onPanelStart = false);
 
   // Audio segment: a contiguous range of non-empty cells in this column
   struct Segment { int r0; int r1; };  // inclusive frame range
@@ -491,6 +499,7 @@ private:
   int  m_previewDragStart = -1;
   bool m_razorActive      = false;
   int  m_razorHoverFrame  = -1;
+  bool m_razorOnPanel     = false;  // the hovered cut falls on a panel start
   QVector<int> m_cutFrames;
   // Segment selection & drag
   std::vector<Segment> m_selSegs;      // selected segments, sorted by r0

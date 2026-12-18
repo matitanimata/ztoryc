@@ -167,6 +167,13 @@ static int snapToTargets(int frame, double ppf, const QVector<int> &targets,
   return (bestDistPx <= kSnapPx) ? best : frame;
 }
 
+// The razor's line: dashed yellow, solid magenta where a panel starts. With the
+// timeline zoomed in the snap alone is hard to notice (Franco, 2026-12-18).
+static QPen razorLinePen(bool onPanelStart) {
+  return onPanelStart ? QPen(QColor(255, 70, 220), 2, Qt::SolidLine)
+                      : QPen(QColor(255, 255, 80, 200), 1, Qt::DashLine);
+}
+
 // Find the live StoryboardPanel instance for undo/redo from the Animatic.
 // Searches the whole widget tree since the Board can be embedded or floating.
 static StoryboardPanel *findBoardPanel() {
@@ -1626,7 +1633,7 @@ void ZtoryAudioTrack::paintEvent(QPaintEvent *e) {
   // Razor hover preview line — shown when razor is active and cursor hovers
   if (m_razorHoverFrame >= 0) {
     int rx = labelW + (int)(m_razorHoverFrame * m_ppf);
-    p.setPen(QPen(QColor(255, 255, 80, 200), 1, Qt::DashLine));
+    p.setPen(razorLinePen(m_razorOnPanel));
     p.drawLine(rx, 0, rx, trackH);
   }
 
@@ -1795,9 +1802,10 @@ void ZtoryAudioTrack::setCutFrames(const QVector<int> &frames) {
   update();
 }
 
-void ZtoryAudioTrack::setRazorHoverFrame(int frame) {
-  if (m_razorHoverFrame == frame) return;
+void ZtoryAudioTrack::setRazorHoverFrame(int frame, bool onPanelStart) {
+  if (m_razorHoverFrame == frame && m_razorOnPanel == onPanelStart) return;
   m_razorHoverFrame = frame;
+  m_razorOnPanel    = onPanelStart;
   update();
 }
 
@@ -2135,10 +2143,7 @@ void ZtoryAudioTrack::mouseMoveEvent(QMouseEvent *e) {
   // Razor hover: track cursor position to show the cut preview line
   if (m_razorActive) {
     int frame = frameAtX(e->x());
-    if (frame != m_razorHoverFrame) {
-      m_razorHoverFrame = frame;
-      update();
-    }
+    setRazorHoverFrame(frame);  // cuts the audio only: panels do not matter
     return;
   }
 
@@ -2537,10 +2542,58 @@ void ZtoryAnimaticTrack::setTrackHeight(int h) {
   update();
 }
 
-void ZtoryAnimaticTrack::setRazorHoverFrame(int frame) {
-  if (m_razorHoverFrame == frame) return;
+void ZtoryAnimaticTrack::setRazorHoverFrame(int frame, bool onPanelStart) {
+  if (m_razorHoverFrame == frame && m_razorOnPanel == onPanelStart) return;
   m_razorHoverFrame = frame;
+  m_razorOnPanel    = onPanelStart;
   update();
+}
+
+int ZtoryAnimaticTrack::razorFrameAt(int mx, int *colOut) const {
+  for (const ShotBlock &b : m_blocks) {
+    const int duration = b.f1 - b.f0 + 1;
+    const int x0       = (int)(b.startFrameInMain * m_ppf);
+    const int x1       = (int)((b.startFrameInMain + duration) * m_ppf);
+    if (mx < x0 || mx >= x1) continue;
+
+    int rel = (int)((mx - x0) / m_ppf);
+    if (m_snapEnabled) {
+      // Measured from the mouse and not from the frame under it, so the pull is
+      // the same on both sides of the change at any zoom.
+      const ZtoryModel *model = ZtoryModel::instance();
+      const int si            = model->shotIndexForCol(b.col);
+      double best             = kSnapPx;
+      if (si >= 0)
+        for (const PanelData &pd : model->shot(si).panels) {
+          const int cut = pd.startFrame - b.headOffset;
+          if (cut <= 0 || cut >= duration - 1) continue;
+          const double dist =
+              std::abs((b.startFrameInMain + cut) * m_ppf - mx);
+          if (dist <= best) {
+            best = dist;
+            rel  = cut;
+          }
+        }
+    }
+    if (rel <= 0 || rel >= duration - 1) return -1;
+    if (colOut) *colOut = b.col;
+    return b.startFrameInMain + rel;
+  }
+  return -1;
+}
+
+bool ZtoryAnimaticTrack::isPanelStart(int frame) const {
+  for (const ShotBlock &b : m_blocks) {
+    const int rel = frame - b.startFrameInMain;
+    if (rel <= 0 || rel > b.f1 - b.f0) continue;
+    const ZtoryModel *model = ZtoryModel::instance();
+    const int si            = model->shotIndexForCol(b.col);
+    if (si < 0) return false;
+    for (const PanelData &pd : model->shot(si).panels)
+      if (pd.startFrame - b.headOffset == rel) return true;
+    return false;
+  }
+  return false;
 }
 
 void ZtoryAnimaticTrack::refreshFromScene() {
@@ -2613,6 +2666,7 @@ void ZtoryAnimaticTrack::refreshFromScene() {
     // Transition length derived from the XD-out note column in this shot's
     // sub-scene — the physical, persisted source of truth (survives reload).
     b.transitionFrames = xdNoteHalfCount(cl->getXsheet(), kXDOutName) * 2;
+    b.headOffset       = ZtoryShotOps::xdInHeadOffset(cl->getXsheet());
 
     // Thumbnail: render the composed sub-xsheet frame (all layers) at a small
     // fixed size.  Cached by the sub-scene level (shotThumbKey), which survives
@@ -2852,7 +2906,7 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
   // Razor hover preview — bright vertical line snapped to the frame boundary
   if (m_tool == RazorTool && m_razorHoverFrame >= 0) {
     int rx = kLabelW + (int)(m_razorHoverFrame * m_ppf);
-    p.setPen(QPen(QColor(255, 255, 80, 200), 1, Qt::DashLine));
+    p.setPen(razorLinePen(m_razorOnPanel));
     p.drawLine(rx, 0, rx, height());
   }
 
@@ -3084,17 +3138,9 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
 
   // Razor tool: split shot at click position
   if (m_tool == RazorTool && e->button() == Qt::LeftButton) {
-    for (auto &b : m_blocks) {
-      int duration = b.f1 - b.f0 + 1;
-      int x = (int)(b.startFrameInMain * m_ppf);
-      int w = (int)(duration * m_ppf);
-      if (mx >= x && mx < x + w) {
-        int splitFrame = (int)((mx - x) / m_ppf); // relativo all'inizio del blocco
-        if (splitFrame > 0 && splitFrame < duration - 1)
-          emit razorRequested(b.col, b.startFrameInMain + splitFrame);
-        return;
-      }
-    }
+    int col         = -1;
+    const int frame = razorFrameAt(mx, &col);  // same frame as the hover line
+    if (frame >= 0) emit razorRequested(col, frame);
     return;
   }
 
@@ -3425,28 +3471,15 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
       TApp::instance()->clearZtoryHint();
   }
 
-  // Razor hover: snap the indicator to the nearest frame boundary
+  // Razor hover: show where the cut would fall
   if (m_tool == RazorTool) {
     TApp::instance()->showZtoryHint(
-        tr("Click to split the shot into two panels  --  Total duration stays the same"));
-    int frame = (mx >= 0) ? (int)(mx / m_ppf) : -1;
-    // Only show hover if cursor is over a valid cut position inside a block
-    int hoverFrame = -1;
-    for (auto &b : m_blocks) {
-      int duration = b.f1 - b.f0 + 1;
-      int bx0 = (int)(b.startFrameInMain * m_ppf);
-      int bx1 = (int)((b.startFrameInMain + duration) * m_ppf);
-      if (mx >= bx0 && mx < bx1) {
-        int rel = (int)((mx - bx0) / m_ppf);
-        if (rel > 0 && rel < duration - 1)
-          hoverFrame = b.startFrameInMain + rel;
-        break;
-      }
-    }
-    if (hoverFrame != m_razorHoverFrame) {
-      m_razorHoverFrame = hoverFrame;
-      update();
-      emit razorHoverFrameChanged(hoverFrame);
+        tr("Click to split the shot in two  --  With the magnet on, the cut snaps to panel changes"));
+    const int hoverFrame = razorFrameAt(mx);
+    const bool onPanel   = isPanelStart(hoverFrame);
+    if (hoverFrame != m_razorHoverFrame || onPanel != m_razorOnPanel) {
+      setRazorHoverFrame(hoverFrame, onPanel);
+      emit razorHoverFrameChanged(hoverFrame, onPanel);
     }
   }
 }
@@ -3455,9 +3488,8 @@ void ZtoryAnimaticTrack::leaveEvent(QEvent *) {
   unsetCursor();
   TApp::instance()->clearZtoryHint();
   if (m_tool == RazorTool && m_razorHoverFrame >= 0) {
-    m_razorHoverFrame = -1;
-    update();
-    emit razorHoverFrameChanged(-1);
+    setRazorHoverFrame(-1);
+    emit razorHoverFrameChanged(-1, false);
   }
 }
 
@@ -6312,7 +6344,8 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
   razorBtn->setIcon(createQIcon("ztoryc_razor"));
   razorBtn->setIconSize(QSize(20, 20));
   razorBtn->setFixedSize(28, 28);
-  razorBtn->setToolTip(tr("Razor  (C)\nClick to cut a shot at the cursor position"));
+  razorBtn->setToolTip(tr("Razor  (C)\nClick to cut a shot at the cursor position\n"
+                          "With the magnet on, the cut snaps to panel changes"));
   razorBtn->setCheckable(true);
   razorBtn->setStyleSheet("QToolButton{background:transparent;border:none;border-radius:4px;}QToolButton:hover{background:#555;}QToolButton:checked{background:#666;}");
 
@@ -6423,7 +6456,8 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
   m_snapBtn->setChecked(m_snapEnabled);
   m_snapBtn->setFixedSize(28, 28);
   m_snapBtn->setToolTip(tr("Snap (magnet) — snap dragged edges to shot "
-                           "boundaries, the playhead and audio clip edges"));
+                           "boundaries, the playhead and audio clip edges, "
+                           "and the Razor to panel changes"));
   m_snapBtn->setStyleSheet(
       "QToolButton{background:transparent;border:none;border-radius:4px;}"
       "QToolButton:hover{background:#555;}"
