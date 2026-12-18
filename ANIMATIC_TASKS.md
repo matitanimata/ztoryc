@@ -248,19 +248,14 @@ degli status).
 
 ### 🆕 Aperti il 18/12 — dalla review dei cinque commit (`reviews/2026-12-18_reviewer.md`)
 
-- [ ] **P1 — Razor (e Merge) su shot con dissolvenza in ingresso**: il taglio potrebbe cadere sfasato della lunghezza della
-  dissolvenza e i testi finire nella meta' sbagliata (`onRazorRequested`, `movePanelsToSecondHalf`, `mergeShotColumns` non
-  contano `xdInHeadOffset`). Letto nel codice, NON provato. Prima riprodurre su una copia, poi un solo helper riga timeline → sotto-scena.
-- [ ] **Scene gia' salvate: il conto dei pannelli puo' calare** (lo stop frame ora vale «vuoto», `ztoryExposedSignature`):
-  aprire una copia di un corto vero e confrontare pannelli e testi prima/dopo. Da fare prima del rilascio.
-- [ ] **`ztorySamePicture` non guarda fx e visibilita' della colonna**: Merge potrebbe unire due pannelli diversi solo per quello.
-- [ ] **P1 — L'undo di Razor, Merge, Delete e Add cancella i testi scritti dopo**: `ztoryRestoreShotSnapshot` rimette i dati di tutti
-  gli shot (`*p = s.data`) e scrivere nel Board non e' un passo di undo. Letto nel codice, NON provato. Exclude e' gia' corretto
-  con `keepLaterTexts` (`ztorypanelexclude.cpp`): riusarla, dopo averlo riprodotto su una copia.
-- [ ] Merge di tre shot con una colonna bloccata nel mezzo: da provare. Minori e debito in `reviews/2026-12-18b_reviewer.md`.
-- [ ] **Merge: restano fuori cartelle, legami fra colonne/pegbar e deformazione plastic** del secondo shot (`mergeChildXsheetContent`):
-  letto nel codice, NON provato. Lo stato che viene dalla cartella passa alle singole colonne.
-- [ ] **Kitsu, cambio tipo asset**: se Kitsu rifiuta un asset il push si ferma; saltarlo e proseguire con un avviso.
+- [ ] **Dissolvenze fatte con le versioni vecchie**: i movimenti dello shot che entra restano sfasati di mezza dissolvenza finche'
+  non si toglie e si rimette la dissolvenza. Da scrivere nelle note di rilascio.
+- [ ] **Merge di due shot con una dissolvenza fra loro**: diventa uno stacco. Da dire nelle note di rilascio.
+- [ ] **Taglio a meno di mezza dissolvenza dal bordo**: la dissolvenza puo' andare oltre lo shot corto. Letto nel codice, NON provato.
+- [ ] **Merge: le cartelle** del secondo shot restano fuori; il loro stato passa alle singole colonne. Plastic copiata, ma non
+  provata: la scena di prova non ha rig.
+- [ ] **Kitsu: asset rifiutato** (cambio di tipo o creazione): ora si salta con un avviso e l'invio continua. Compila, ma il
+  rifiuto vero NON e' stato provato.
 - [ ] **Chiave delle miniature con l'indirizzo del livello** (`shotThumbKey`): un indirizzo riusato ridarebbe la miniatura vecchia.
 - [ ] Debito: spezzare `detectAndUpdatePanels`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
 - [ ] SCANOSS sospeso il 18/12: rifare la scansione dei cinque commit (e di `c4f133d6a`, `0ae42679e`, `7a28bedef`) quando il servizio torna.

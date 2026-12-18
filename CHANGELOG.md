@@ -1,3 +1,33 @@
+## [2026-12-18 notte] — Dissolvenze: undo, Razor, Merge e Clone non cambiano piu' il film
+
+Commit `77077fb2c` e `1a2dbc010` (Kitsu).
+
+### Fixed
+- **⌘Z con le dissolvenze allungava gli shot** di circa mezza dissolvenza a ogni passo (711 → 718 → 725...): l'istantanea
+  contava anche i fotogrammi esposti sopra gli shot vicini (`ztoryCaptureShotSnapshot`).
+- **Razor e Merge con le dissolvenze** tagliavano nel punto sbagliato e cambiavano centinaia di fotogrammi.
+- **Mettere una dissolvenza** spostava i disegni dello shot che entra ma non le chiavi di camera, pegbar e opacita', ne' i
+  testi dei pannelli. Saltava anche le colonne bloccate.
+- **L'undo di Razor, Merge, Delete e Add** cancellava i testi e le luci scritti dopo nei campi dello shot (`ztoryundo.cpp`).
+  Nota: i testi scritti nel Board avevano gia' il loro undo («Edit Text»); la voce precedente diceva il contrario.
+- **Merge**: il secondo shot porta con se' pegbar, legami fra colonne e deformazione plastic, e tiene la sua inquadratura
+  anche se la camera non ha chiavi. Con «Implicit Hold» i disegni del primo non restano piu' sotto il secondo.
+- **Clone**: le colonne attaccate a un pegbar si staccavano e la copia perdeva il movimento; i percorsi di movimento di
+  camera e pegbar erano condivisi con l'originale (`cloneChildLevel`). Difetto vecchio.
+- **Merge** non fonde piu' due pannelli uguali se cambia un effetto, il filtro colore o la maschera.
+- **Una nota scritta nel Board costava quattro ⌘Z**: ogni Board di ogni stanza registrava il suo passo «Edit Text».
+  Ora e' uno solo. Trovato provando a mano.
+- **Kitsu**: un asset rifiutato non ferma piu' l'invio degli altri. Il rifiuto vero non e' stato provato.
+
+### Notes
+- Provato da Claude su copie (`ZTORYC_SCENETEST=dissolveops`), confrontando ogni fotogramma: 0 differenze. Poi anche dall'interfaccia, sulla
+  copia di «Nib and Dot»: Razor, testi, undo e redo, Merge, Clone. La dissolvenza e' stata messa da codice, non col
+  trascinamento. Non a mano da Franco.
+- Conteggio pannelli su corti veri: filorosso 311 = 311; Messina uguale in 69 shot su 70, sh010 da 12 a 30 perche'
+  l'impostazione «pannelli al secondo» oggi e' 5.
+- Per le note di rilascio: le dissolvenze fatte prima vanno tolte e rimesse per riallineare i movimenti; unire due shot con
+  una dissolvenza fra loro la trasforma in uno stacco.
+
 ## [2026-12-18 sera] — Exclude from Panels; Merge e Razor non cambiano piu' colonne e movimenti
 
 ### Added

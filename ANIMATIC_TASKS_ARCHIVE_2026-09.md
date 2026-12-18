@@ -3778,3 +3778,40 @@ Commit `ac12e09e5`. Richieste in `/Volumes/ZioSam/WIP/filorosso/00_DOC/export_ai
   non un 1,9× in avanti. Verificato sulle immagini.
 - Primo tentativo (gesto riconosciuto dalla continuita' del passo fra pannelli) sostituito su proposta di
   Franco («usiamo i valori di Ztoryc»): le chiavi lo dicono senza indovinare.
+
+### ✅ 18/12 — Razor, Merge, Clone: i quattro difetti del tutorial (commit `faafaa225`, provati su copia)
+- Razor + Merge ridanno lo shot di partenza; due disegni uguali con la stessa camera = **un pannello solo** (Franco, 18/12).
+- La seconda meta' del taglio si porta i suoi pannelli con i testi; il Merge tiene i pannelli e i testi di tutti gli shot.
+- La selezione segue lo shot dopo taglio, unione, cancellazione e annulla.
+- Miniature giuste dopo clone e annulla; il clone ha tutti i suoi pannelli.
+
+- [x] **Razor agganciato ai cambi di pannello, linea magenta dove inizia un pannello** (18/12, `ba6f0a638`): chiesto e collaudato da
+  Franco. `ZtoryAnimaticTrack::razorFrameAt` / `isPanelStart`, `razorLinePen`. Con la calamita accesa; il colore anche a calamita spenta.
+  Non provato sugli shot con dissolvenza.
+
+- [x] **Ogni avvio riscriveva `production.ztrack` decine di volte** (14/12, commit `aed3766f7`): misurato con
+  backtrace, 69 scritture a un avvio su filorosso — 40 da Workflows, 25 da Asset Types (anche sul progetto
+  aperto per ultimo), 4 legittime (`publishShotsToProjectDb`). Causa: in `reloadWorkflowsTab()` /
+  `reloadAssetTypesTab()` il `clear()` faceva ripartire `reloadTaskTypeList()` che spegneva la guardia
+  `m_wfLoading`/`m_atLoading`, e ogni `setFlags` salvava. Fix: `QSignalBlocker`. Dopo: 4 scritture.
+  Collaudato da Franco il 18/12: rinominare tecnica e tipo di asset salva. Non provato: rinominare i task.
+
+### Chiusi il 2026-12-18 (sera)
+
+- [x] **Exclude from Panels** (`c4f133d6a`), provato da Franco; undo che tiene i testi (`7a28bedef`).
+- [x] **Merge: stato delle colonne, e Merge/Razor che cambiavano i movimenti — CORRETTO il 18/12 (`0ae42679e`), provato da Claude su copia, non ancora a mano da Franco.**
+  Le colonne del secondo shot perdevano occhio, opacita', maschera, blocco, nome e posizione senza chiavi; con «Auto Bezier» acceso le
+  chiavi messe sul taglio ridisegnavano le curve vicine. Prova: `ZTORYC_SCENETEST=mergecolumns`, 0 curve cambiate su sh020 e sh030.
+
+## Chiusi il 2026-12-18 notte (`77077fb2c`, Kitsu `1a2dbc010`)
+
+Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco.
+
+- [x] Razor e Merge su shot con dissolvenza in ingresso: riprodotto e corretto.
+- [x] Conto dei pannelli nelle scene gia' salvate: filorosso uguale; Messina uguale in 69 shot su 70 (sh010 per l'impostazione «pannelli al secondo»).
+- [x] `ztorySamePicture` guarda anche filtro colore, maschera e fx; l'occhio resta fuori apposta.
+- [x] L'undo di Razor, Merge, Delete e Add tiene i testi scritti dopo.
+- [x] Merge di tre shot con una colonna bloccata nel mezzo.
+- [x] Merge porta legami, pegbar e plastic del secondo shot (le cartelle restano aperte in ANIMATIC_TASKS).
+- [x] Kitsu: un asset rifiutato si salta con un avviso (rifiuto vero non provato, resta in ANIMATIC_TASKS).
+- [x] Una nota nel Board costava quattro undo: ora uno.
