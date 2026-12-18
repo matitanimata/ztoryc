@@ -1,3 +1,37 @@
+## [2026-12-18] — Razor, Merge e Clone; Kitsu cambia tipo agli asset; tutorial storyboard «Nib and Dot»
+
+### Added
+- **Razor agganciato ai cambi di pannello** (`ba6f0a638`, idea e collaudo di Franco): con la calamita accesa il taglio
+  cade sull'inizio del pannello entro 8 pixel. La linea diventa magenta, piena e piu' spessa, dove inizia un pannello
+  (anche a calamita spenta e sulle tracce audio). Non provato con le dissolvenze.
+- **Miniature nella scheda Assets** del Production Tracker (`128848449`).
+- **Tutorial storyboard «Nib and Dot»** (inglese, 7:42): versione 2, uno shot per inquadratura, tagliato col Razor in
+  video. In `reference/tutorial_storyboard/` (`tutorial_storyboard_en.mp4`, la prima in `_v1.mp4`).
+
+### Fixed
+- **Razor / Merge / Clone** (`faafaa225`): pannelli e testi della seconda meta' vanno nello shot nuovo; Merge riporta i
+  pannelli degli shot che unisce e fa un pannello solo di due disegni uguali con la stessa camera; la selezione segue
+  gli shot e non i numeri di colonna (un secondo Delete non toglie piu' lo shot dopo); la miniatura di uno shot nuovo
+  non e' piu' quella di uno cancellato.
+- **Kitsu**: un asset gia' collegato che cambia tipo in Ztoryc cambia tipo anche su Kitsu (`41bd9010c`, verificato da
+  Franco su filorosso).
+- **`production.ztrack`** non viene piu' riscritto decine di volte a ogni avvio: 69 scritture prima, 4 dopo (`aed3766f7`).
+
+### Decisioni di Franco
+- Due disegni uguali con la stessa camera, uniti con Merge, diventano un pannello solo.
+- Thumbs: dopo Merge il pannello puo' restare deselezionato (SOSPESI).
+- Il Clone copia solo l'immagine, non dialogo/azione/note (riconfermata la decisione del 24/09).
+- Uno shot e' una ripresa continua: cambio d'inquadratura = shot nuovo.
+
+### Notes
+- ZioSam: file system danneggiato la mattina del 18/12 (errno 92, «Couldn't save»), riparato; copie di sicurezza su
+  miniVip. Un controllo automatico scrive `~/Library/Application Support/ControlloZioSam/registro.csv`.
+- Non riprodotti sulla copia: viewer bianco oltre la fine e barra «75 Frames (Sub)» (ANIMATIC_TASKS, 18/12).
+
+### Review
+- ztoryc-reviewer: nessun bloccante, quattro punti importanti in ANIMATIC_TASKS; il primo da provare e' il Razor su uno
+  shot con dissolvenza in ingresso. license-guard: OK, ma SCANOSS e' sospeso e la scansione non e' stata fatta.
+
 ## [2026-12-13 sera] — Export Layout: la camera nei valori di Ztoryc (filorosso, voci 8 e 9)
 
 ### Modified

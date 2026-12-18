@@ -87,12 +87,18 @@ degli status).
 
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
+- **Thumbs: tenere selezionato il pannello dopo Merge** — «no, direi che non serve» (Franco, 18/12). Per dividere si riclicca il pannello.
+
 > Leggere PRIMA di proporre qualsiasi cosa. Sono voci ancora aperte piu' in
 > basso, ma Franco ha deciso di lasciarle stare: una sessione che le rilancia
 > gli fa perdere tempo. Si riaprono solo se **lui** le riapre, o se il sintomo
 > ricapita da solo lavorando.
 
 
+- **Edit in Place nello shot editor** (14/12): NON si tocca. Dentro una sotto-scena, con Edit in Place
+  acceso, spostare la camera fa scorrere il disegno al contrario nel viewer (`sceneviewer.cpp:2527-2537`,
+  `viewAff * aff.inv()`: l'affine della sotto-scena nella madre contiene la camera dello shot). E' Toonz di
+  serie e i dati restano giusti. Franco lo spegne a mano (Scene → Toggle Edit In Place) quando anima la camera.
 - **Upload automatico delle anteprime degli asset su Kitsu** (13/12): NON si fa. Le anteprime dei file
   linkati vanno gia' su Kitsu al passo 6 della sincronizzazione (`ztorykitsusync.cpp`, dal 27/09), e
   ricaricate solo se il file cambia. Franco: «se basta sincronizzare lasciamo cosi'». Niente watcher,
@@ -131,7 +137,7 @@ degli status).
   e li sostituisce, Cascina e' ripulita.
 
 - **Il Clone NON copia dialoghi, azione e note dello shot — SI LASCIA COSI'**
-  (Franco, 2026-09-24). Lo shot clonato non si porta dietro l'audio, che resta
+  (Franco, 2026-09-24; riconfermato il 18/12: «clona solo l'immagine»). Lo shot clonato non si porta dietro l'audio, che resta
   nella timeline: *«non ha senso che cloni anche il testo dello shot»*. Il
   testo (dialogo/azione/note per pannello, note e note VFX dello shot)
   descrive il MOMENTO del racconto, non il disegno; copiarlo attribuirebbe due
@@ -230,6 +236,27 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🆕 Aperti il 18/12 — visti registrando il tutorial storyboard («Nib and Dot»)
+
+- [ ] **Viewer bianco «oltre la fine» (712 su 711): NON riprodotto** il 18/12 sera su `prova_razor_1812`: riproduzione,
+  Last Frame e Next Frame si fermano a 711. Bianco solo cliccando il righello oltre la fine (contatore fermo a 711).
+- [ ] **Barra ferma su «75 Frames (Sub)» dopo Back to Animatic: NON riprodotto** (4 uscite, SH010 compreso: sempre «711 Frames»).
+  Ipotesi dal codice, non verificata: uscendo, `ZtoryLeftPanel` nasconde l'xsheet prima di `notifyXsheetChanged()`, e l'xsheet e'
+  l'unico che aggiorna la scritta (`XsheetViewer::changeWindowTitle`); si salva se cambia il livello corrente.
+
+### 🆕 Aperti il 18/12 — dalla review dei cinque commit (`reviews/2026-12-18_reviewer.md`)
+
+- [ ] **P1 — Razor (e Merge) su shot con dissolvenza in ingresso**: il taglio potrebbe cadere sfasato della lunghezza della
+  dissolvenza e i testi finire nella meta' sbagliata (`onRazorRequested`, `movePanelsToSecondHalf`, `mergeShotColumns` non
+  contano `xdInHeadOffset`). Letto nel codice, NON provato. Prima riprodurre su una copia, poi un solo helper riga timeline → sotto-scena.
+- [ ] **Scene gia' salvate: il conto dei pannelli puo' calare** (lo stop frame ora vale «vuoto», `ztoryExposedSignature`):
+  aprire una copia di un corto vero e confrontare pannelli e testi prima/dopo. Da fare prima del rilascio.
+- [ ] **`ztorySamePicture` non guarda fx e visibilita' della colonna**: Merge potrebbe unire due pannelli diversi solo per quello.
+- [ ] **Kitsu, cambio tipo asset**: se Kitsu rifiuta un asset il push si ferma; saltarlo e proseguire con un avviso.
+- [ ] **Chiave delle miniature con l'indirizzo del livello** (`shotThumbKey`): un indirizzo riusato ridarebbe la miniatura vecchia.
+- [ ] Debito: spezzare `detectAndUpdatePanels`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
+- [ ] SCANOSS sospeso il 18/12: rifare la scansione dei cinque commit quando il servizio torna.
+
 ### 🆕 Aperti il 13/12 sera — camera nell'Export Layout (dalla review di `ac12e09e5`)
 
 Report: `~/ZtorYc/reviews/2026-12-13_reviewer.md`.
@@ -246,6 +273,24 @@ Report: `~/ZtorYc/reviews/2026-12-13_reviewer.md`.
 - [ ] **Collaudo**: deploy della build con le correzioni della review (compilato solo l'oggetto, l'app era
   aperta) e riesportare sh070; poi il parere di filorosso (nota in
   `reference/prove_export_camera/NOTA_PER_FILOROSSO.md`).
+  ✓ Deploy fatto la sera del 13/12 (la build contiene anche le miniature); resta da riesportare sh070.
+
+### 🆕 Aperti il 13/12 tarda sera — miniature nella scheda Assets (dalla review di `128848449`)
+
+- [ ] **Un PSD pesante blocca comunque la UI**: si legge una miniatura per tick, ma ogni lettura e'
+  sincrona (`ztoryReadAssetPicture`, piu' la scansione della trasparenza). Lettura in un worker solo dopo aver
+  provato che i reader Tahoma dei PSD reggono i thread.
+- [ ] **Le miniature si caricano anche a scheda chiusa**: `rebuildAssets` parte su `assetsChanged` anche se
+  la scheda Assets non e' mai stata aperta. Avviare la coda solo quando la scheda e' visibile.
+- [ ] **Risoluzione del file fatta due volte per riga** (`showAssetLink` + `ztoryAssetPictureFile`): far
+  passare il file gia' risolto. Solo se si misura lentezza su un progetto vero.
+- [ ] **Cache `~/Library/Caches/Ztoryc/Ztoryc/asset_thumbs` mai potata**: ogni file modificato lascia un PNG
+  orfano (chiave con la data). Bassa priorita'.
+- [ ] **Scrittura del `production.ztrack` vero alle 23:07:34** durante la prima prova delle miniature: Ztoryc
+  aveva riaperto il progetto vero prima della copia. Contenuto = dati del progetto vero (titolo sh010-030),
+  scritto dal salvataggio normale; non verificabile byte per byte (Drive non scarica revisioni vecchie).
+  Se Franco nota qualcosa di diverso nel tracker di filorosso, partire da qui.
+
 
 ### 🆕 Aperti il 13/12 — trovati registrando il tutorial panoramica (Altopascio, copia)
 
