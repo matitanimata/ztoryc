@@ -87,6 +87,8 @@ degli status).
 
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
+- **Exclude from Panels: i testi di un pannello che sparisce passano al pannello prima, senza chiedere** —
+  «va bene così» (Franco, 18/12). Niente richiesta di conferma in piu'.
 - **Thumbs: tenere selezionato il pannello dopo Merge** — «no, direi che non serve» (Franco, 18/12). Per dividere si riclicca il pannello.
 
 > Leggere PRIMA di proporre qualsiasi cosa. Sono voci ancora aperte piu' in
