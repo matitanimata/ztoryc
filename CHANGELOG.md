@@ -1,6 +1,6 @@
 ## [2026-12-18 notte] — Dissolvenze: undo, Razor, Merge e Clone non cambiano piu' il film
 
-Commit `77077fb2c` e `1a2dbc010` (Kitsu).
+Commit `77077fb2c` e `1a2dbc010` (Kitsu). Preparazione della **0.22.0**.
 
 ### Fixed
 - **⌘Z con le dissolvenze allungava gli shot** di circa mezza dissolvenza a ogni passo (711 → 718 → 725...): l'istantanea
@@ -18,6 +18,8 @@ Commit `77077fb2c` e `1a2dbc010` (Kitsu).
 - **Una nota scritta nel Board costava quattro ⌘Z**: ogni Board di ogni stanza registrava il suo passo «Edit Text».
   Ora e' uno solo. Trovato provando a mano.
 - **Kitsu**: un asset rifiutato non ferma piu' l'invio degli altri. Il rifiuto vero non e' stato provato.
+- **Dalla review**: una colonna bloccata e poi cancellata durante Merge o Razor (la nota XD) non si tocca piu' dopo la
+  cancellazione (`ColumnsUnlocked`); il Razor rimette le dissolvenze anche se si ferma.
 
 ### Notes
 - Provato da Claude su copie (`ZTORYC_SCENETEST=dissolveops`), confrontando ogni fotogramma: 0 differenze. Poi anche dall'interfaccia, sulla
@@ -27,6 +29,11 @@ Commit `77077fb2c` e `1a2dbc010` (Kitsu).
   l'impostazione «pannelli al secondo» oggi e' 5.
 - Per le note di rilascio: le dissolvenze fatte prima vanno tolte e rimesse per riallineare i movimenti; unire due shot con
   una dissolvenza fra loro la trasforma in uno stacco.
+- CI: le tre build macOS dal 13/12 risultano fallite solo perche' GitHub non aveva macchine Apple Silicon libere.
+
+### Review
+- ztoryc-reviewer: nessun bloccante, due punti corretti. license-guard: approvato con riserva, SCANOSS e' sospeso.
+  Report `2026-12-18c_*`.
 
 ## [2026-12-18 sera] — Exclude from Panels; Merge e Razor non cambiano piu' colonne e movimenti
 

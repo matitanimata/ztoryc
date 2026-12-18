@@ -257,8 +257,8 @@ degli status).
 - [ ] **Kitsu: asset rifiutato** (cambio di tipo o creazione): ora si salta con un avviso e l'invio continua. Compila, ma il
   rifiuto vero NON e' stato provato.
 - [ ] **Chiave delle miniature con l'indirizzo del livello** (`shotThumbKey`): un indirizzo riusato ridarebbe la miniatura vecchia.
-- [ ] Debito: spezzare `detectAndUpdatePanels`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
-- [ ] SCANOSS sospeso il 18/12: rifare la scansione dei cinque commit (e di `c4f133d6a`, `0ae42679e`, `7a28bedef`) quando il servizio torna.
+- [ ] Debito: spezzare `detectAndUpdatePanels`, `mergeShotColumns`, `onRazorRequested` e `runDissolveOpsTest`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
+- [ ] SCANOSS sospeso il 18/12 (504): quando torna, scansionare tutto `v0.21.0..v0.22.0` (30 file di codice, `reviews/2026-12-18c_license.md`).
 
 ### 🆕 Aperti il 13/12 sera — camera nell'Export Layout (dalla review di `ac12e09e5`)
 
