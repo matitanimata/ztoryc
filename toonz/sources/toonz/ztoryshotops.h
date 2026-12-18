@@ -159,8 +159,13 @@ int colDuration(TXsheet *xsh, int col);
 // Board passes 0, the MARK IN (you come to draw the shot from the start).
 void positionCursorInsideShot(int outFrame);
 
-// The key under which the Animatic caches a shot's thumbnail (the sub-scene
-// level name) for the shot whose sub-xsheet is \a sub, or an empty string if
+// The key under which the Animatic caches a shot's thumbnail: the sub-scene
+// level's name AND identity. The name alone is not enough: a deleted or undone
+// shot frees it, the next sub-scene created takes it, and the new shot showed
+// the old one's picture (or the white of an undone empty shot).
+QString shotThumbKey(const TXshLevel *level);
+
+// The same key, for the shot whose sub-xsheet is \a sub, or an empty string if
 // no column of the main xsheet exposes it. Used on the way back from a shot to
 // drop only THAT shot's thumbnail: the others cannot have changed.
 QString shotThumbKeyForXsheet(TXsheet *mainXsh, TXsheet *sub);

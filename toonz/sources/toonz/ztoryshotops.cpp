@@ -152,6 +152,12 @@ double cameraAspect(ToonzScene *scene) {
 
 static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col);  // below
 
+QString shotThumbKey(const TXshLevel *level) {
+  if (!level) return QString();
+  return QString::fromStdWString(level->getName()) + "@" +
+         QString::number((quintptr)level, 16);
+}
+
 QString shotThumbKeyForXsheet(TXsheet *mainXsh, TXsheet *sub) {
   if (!mainXsh || !sub) return QString();
   for (int col = 0; col < mainXsh->getColumnCount(); col++)
@@ -161,7 +167,7 @@ QString shotThumbKeyForXsheet(TXsheet *mainXsh, TXsheet *sub) {
       for (int r = r0; r <= r1; r++) {
         TXshCell cell = mainXsh->getCell(r, col);
         if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
-          return QString::fromStdWString(cell.m_level->getName());
+          return shotThumbKey(cell.m_level.getPointer());
       }
     }
   return QString();

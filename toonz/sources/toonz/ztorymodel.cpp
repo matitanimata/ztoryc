@@ -4435,6 +4435,13 @@ void ZtoryModel::reconcileWithXsheet() {
     }
 
   const int n = (int)m_shots.size();
+  // Which entries are selected, by the column they had until now: the shared
+  // selection holds column numbers, and after a delete, a merge or an undo the
+  // same number is another shot — the next Delete would have removed it.
+  std::vector<bool> selected(n, false);
+  for (int k = 0; k < n; k++)
+    selected[k] = m_sharedSelection.count(
+        m_shotIds[k].column ? m_shotIds[k].col : m_shots[k].xsheetColumn);
   std::vector<bool> taken(n, false);
   ZtoryShotList next;
   std::vector<std::vector<QPixmap>> nextPreviews;
@@ -4526,6 +4533,14 @@ void ZtoryModel::reconcileWithXsheet() {
   m_shots    = std::move(next);
   m_previews = std::move(nextPreviews);
   m_shotIds  = std::move(nextIds);
+
+  std::set<int> selection;
+  for (int j = 0; j < J; j++)
+    if (match[j] >= 0 && selected[match[j]]) selection.insert(cols[j]);
+  if (selection != m_sharedSelection) {
+    m_sharedSelection = std::move(selection);
+    emit sharedSelectionFollowedShots();
+  }
 }
 
 void ZtoryModel::updateColumnName(int si) {

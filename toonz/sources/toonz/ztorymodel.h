@@ -1460,6 +1460,10 @@ signals:
   // must NOT re-apply (it already shows the selection); appliers must not
   // write back to setSharedSelection or an update loop forms.
   void sharedSelectionChanged();
+  // The selected shots are the same, but their columns moved (or some shots
+  // are gone). Only for the timelines: the Boards already reset their own
+  // selection in each operation, and must not get an old one back.
+  void sharedSelectionFollowedShots();
   // A (non-preview) movie render has finished. Emitted from
   // OnRenderCompleted::onDeliver in rendercommand.cpp via notifyRenderFinished().
   // The per-shot animatic export (StoryboardPanel::onExportAnimatic) listens to

@@ -2502,6 +2502,15 @@ ZtoryAnimaticTrack::ZtoryAnimaticTrack(QWidget *parent) : QWidget(parent) {
   connect(TApp::instance()->getCurrentScene(), &TSceneHandle::sceneSwitched,
           this, &ZtoryAnimaticTrack::clearThumbCache);
 
+  // Shots were added, removed or moved: the selection follows the shots.
+  connect(ZtoryModel::instance(), &ZtoryModel::sharedSelectionFollowedShots,
+          this, [this]() {
+            const std::set<int> &sel =
+                ZtoryModel::instance()->sharedSelection();
+            m_lastClickedCol = sel.size() == 1 ? *sel.begin() : -1;
+            setSelectedColsFromShared(sel);
+          });
+
   // Lock button is painted in paintEvent and activated via mousePressEvent
   // hit-test — no child QToolButton needed.
 }
@@ -2606,11 +2615,10 @@ void ZtoryAnimaticTrack::refreshFromScene() {
     b.transitionFrames = xdNoteHalfCount(cl->getXsheet(), kXDOutName) * 2;
 
     // Thumbnail: render the composed sub-xsheet frame (all layers) at a small
-    // fixed size.  Cached by the sub-scene level NAME, which survives reorders
-    // and duration changes — so trimming a shot reuses the renders instead of
+    // fixed size.  Cached by the sub-scene level (shotThumbKey), which survives
+    // reorders and duration changes — so trimming a shot reuses the renders instead of
     // rebuilding an offline GL context per shot.
-    const QString thumbKey =
-        cl ? QString::fromStdWString(cl->getName()) : QString();
+    const QString thumbKey = ZtoryShotOps::shotThumbKey(cl);
     if (!thumbKey.isEmpty() && m_thumbCache.contains(thumbKey)) {
       b.thumbnail = m_thumbCache.value(thumbKey);
     } else if (cl) {
@@ -3602,7 +3610,7 @@ void ZtoryStoryStrip::refreshFromScene() {
     if (!colName.isEmpty()) e.shotNumber = colName;
     // Render composed frame — cached by sub-scene level name, so trims and
     // reorders reuse the render instead of rebuilding an offline GL context.
-    const QString thumbKey = QString::fromStdWString(cl->getName());
+    const QString thumbKey = ZtoryShotOps::shotThumbKey(cl);
     if (!thumbKey.isEmpty() && m_thumbCache.contains(thumbKey)) {
       e.thumb = m_thumbCache.value(thumbKey);
     } else {
@@ -7809,11 +7817,17 @@ void trimChildXsheetTo(TXshChildLevel *cl, int keepFrames) {
   if (!cl) return;
   TXsheet *xsh = cl->getXsheet();
   if (!xsh) return;
-  int maxF  = xsh->getFrameCount();
   int nCols = xsh->getColumnCount();
-  for (int c = 0; c < nCols; c++)
-    for (int r = keepFrames; r < maxF; r++)
-      xsh->clearCells(r, c);
+  for (int c = 0; c < nCols; c++) {
+    // Up to the column's own last cell, not getFrameCount(): that one leaves
+    // out a closing stop frame. The razor puts one at the cut, and merging the
+    // two halves back left it in the middle of the shot, as a 1-frame panel.
+    TXshColumn *column = xsh->getColumn(c);
+    if (!column) continue;
+    const int last = column->getMaxFrame();
+    if (last >= keepFrames)
+      xsh->clearCells(keepFrames, c, last - keepFrames + 1);
+  }
   TStageObjectTree *tree = xsh->getStageObjectTree();
   if (tree) {
     auto trim = [&](TStageObject *obj) {
@@ -7838,9 +7852,14 @@ static void shiftChildXsheetBy(TXshChildLevel *cl, int offset) {
   if (!cl || offset <= 0) return;
   TXsheet *xsh = cl->getXsheet();
   if (!xsh) return;
-  int maxF  = xsh->getFrameCount();
   int nCols = xsh->getColumnCount();
-  int keep  = maxF - offset;
+  // Including the closing stop frames, which getFrameCount() leaves out: they
+  // must move with the cells they close, not stay behind at the old row.
+  int maxF = xsh->getFrameCount();
+  for (int c = 0; c < nCols; c++)
+    if (TXshColumn *column = xsh->getColumn(c))
+      maxF = std::max(maxF, column->getMaxFrame() + 1);
+  int keep = maxF - offset;
   if (keep <= 0) { /* nothing would remain */ return; }
   for (int c = 0; c < nCols; c++) {
     std::vector<TXshCell> buf(keep);
@@ -7983,6 +8002,12 @@ std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
     }
     return nullptr;
   };
+  auto shotAt = [](int col) -> ShotData * {
+    ZtoryModel *m = ZtoryModel::instance();
+    for (int i = 0; i < m->shotCount(); i++)
+      if (m->shot(i).xsheetColumn == col) return &m->shot(i);
+    return nullptr;
+  };
   // In timeline order.
   std::sort(cols.begin(), cols.end(), [xsh](int a, int b) {
     int r0a = 0, r1a = 0, r0b = 0, r1b = 0;
@@ -8017,6 +8042,15 @@ std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
     srcColumn->getRange(r0, r1, /*ignoreLastStop=*/true);
     const int duration    = r1 - r0 + 1;
     TXshChildLevel *srcCl = childOf(srcCol, r0, r1);
+    // Its panels follow, with their texts and lights: they went away with the
+    // source shot, and the dialogue of every shot but the first was lost.
+    ShotData *dstShot = shotAt(dstCol), *srcShot = shotAt(srcCol);
+    if (dstShot && srcShot)
+      for (PanelData pd : srcShot->panels) {
+        if (pd.startFrame >= duration) continue;
+        pd.startFrame += lastFrameNum;
+        dstShot->panels.push_back(pd);
+      }
     // New columns per shot, shared camera, boundary keys at the junction.
     mergeChildXsheetContent(dstCl, srcCl, lastFrameNum, duration);
     for (int r = 0; r < duration; r++)
@@ -8144,6 +8178,37 @@ void ZtoryAnimaticPanel::onMergeWithNext(int col) {
 }
 
 // Helper: log column range to debug file
+
+// The panels after a razor cut go with the second half, texts and lights too:
+// the new shot used to start blank, and their dialogue stayed in the first.
+static void movePanelsToSecondHalf(int col, int newCol, int splitRel) {
+  ZtoryModel *model = ZtoryModel::instance();
+  model->reconcileWithXsheet();  // the model's entry for the new column
+  const int from = model->shotIndexForCol(col),
+            to   = model->shotIndexForCol(newCol);
+  if (from < 0 || to < 0 || from == to) return;
+  std::vector<PanelData> &first = model->shot(from).panels;
+  if (first.empty()) return;
+
+  std::vector<PanelData> kept, moved;
+  for (const PanelData &pd : first)
+    (pd.startFrame < splitRel ? kept : moved).push_back(pd);
+  if (kept.empty()) return;
+  for (PanelData &pd : moved) pd.startFrame -= splitRel;
+  if (moved.empty() || moved.front().startFrame > 0) {
+    // The cut falls inside a drawing: the second half opens on the same one,
+    // with its light. What is said there stays where it was written.
+    PanelData pd = kept.back();
+    pd.startFrame = 0;
+    pd.dialog.clear();
+    pd.action.clear();
+    pd.notes.clear();
+    moved.insert(moved.begin(), pd);
+  }
+  // Durations are counted again by the Board, from the two sub-scenes.
+  first                  = std::move(kept);
+  model->shot(to).panels = std::move(moved);
+}
 
 void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
@@ -8277,6 +8342,7 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   }
 
   mainXsh->updateFrameCount();
+  movePanelsToSecondHalf(col, newCol, splitRel);
   app->getCurrentXsheet()->notifyXsheetChanged();
   ZtoryModel::instance()->resequenceXsheet();
 

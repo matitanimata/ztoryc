@@ -3256,7 +3256,9 @@ static QString ztoryExposedSignature(TXsheet *xsh, int row, int col,
                                      int depth) {
   if (!xsh) return QString("-");
   const TXshCell cell = xsh->getCell(row, col);
-  if (cell.isEmpty() || !cell.m_level) return QString("-");
+  // A stop frame shows nothing, exactly like the empty cells after it.
+  if (cell.isEmpty() || !cell.m_level || cell.getFrameId().isStopFrame())
+    return QString("-");
 
   TXshChildLevel *cl = cell.m_level->getChildLevel();
   if (!cl || depth <= 0)
@@ -3275,6 +3277,53 @@ static QString ztoryExposedSignature(TXsheet *xsh, int row, int col,
     sig += "|" + ztoryExposedSignature(sub, subRow, c, depth - 1);
   }
   return sig;
+}
+
+// True when two rows of a shot show the same picture: the same drawings,
+// bottom to top, in the same place, under the same camera. WHICH columns hold
+// them does not matter: a merge puts the second shot in columns of its own.
+static bool ztorySamePicture(TXsheet *xsh, int rowA, int rowB) {
+  auto samePlace = [&](const TStageObjectId &a, const TStageObjectId &b) {
+    const TAffine p = xsh->getPlacement(a, rowA), q = xsh->getPlacement(b, rowB);
+    const double eps = 1e-4;
+    return fabs(p.a11 - q.a11) < eps && fabs(p.a12 - q.a12) < eps &&
+           fabs(p.a13 - q.a13) < eps && fabs(p.a21 - q.a21) < eps &&
+           fabs(p.a22 - q.a22) < eps && fabs(p.a23 - q.a23) < eps &&
+           fabs(xsh->getZ(a, rowA) - xsh->getZ(b, rowB)) < eps;
+  };
+  const TStageObjectId camera = TStageObjectId::CameraId(0);
+  if (!samePlace(camera, camera)) return false;
+
+  struct Drawing {
+    QString sig;
+    int col;
+  };
+  auto visible = [&](int row) {
+    std::vector<Drawing> drawings;
+    for (int c = 0; c < xsh->getColumnCount(); c++) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (!column || column->getSoundColumn() || column->getSoundTextColumn())
+        continue;
+      const QString sig = ztoryExposedSignature(xsh, row, c, kZtoryExposedDepth);
+      if (sig != "-") drawings.push_back({sig, c});
+    }
+    return drawings;
+  };
+  const std::vector<Drawing> a = visible(rowA), b = visible(rowB);
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    const TStageObjectId idA = TStageObjectId::ColumnId(a[i].col),
+                         idB = TStageObjectId::ColumnId(b[i].col);
+    if (a[i].sig != b[i].sig || !samePlace(idA, idB) ||
+        xsh->getColumn(a[i].col)->getOpacity() !=
+            xsh->getColumn(b[i].col)->getOpacity())
+      return false;
+    // A Plastic pose is not in the placement: if there is one, do not guess.
+    if (xsh->getStageObject(idA)->getPlasticSkeletonDeformation() ||
+        xsh->getStageObject(idB)->getPlasticSkeletonDeformation())
+      return false;
+  }
+  return true;
 }
 
 // Spreadsheet-style camera-position letter: 0→A, 1→B … 25→Z, 26→AA …
@@ -4890,6 +4939,35 @@ void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
     for (int r = step; r < numFrames; r += step) boundaries.insert(r);
   }
 
+  // Where a drawing only passes from one column to another — the join of a
+  // merge — and nothing moves on either side, the two panels would be
+  // identical: one is enough (Franco, 2026-12-18). Only there: a key placed
+  // by hand still opens its panel.
+  {
+    const int end = timelineDuration + ZtoryShotOps::xdInHeadOffset(xsh);
+    int from      = 0;  // where the panel before the boundary starts
+    for (auto it = std::next(boundaries.begin()); it != boundaries.end();) {
+      const int r = *it;
+      if (r >= end) break;
+      auto next    = std::next(it);
+      const int to = next == boundaries.end() ? end : std::min(*next, end);
+      bool columnsChange = false;
+      for (int c = 0; c < numCols && !columnsChange; c++)
+        columnsChange =
+            isCountedCol(c) &&
+            ztoryExposedSignature(xsh, r - 1, c, kZtoryExposedDepth) !=
+                ztoryExposedSignature(xsh, r, c, kZtoryExposedDepth);
+      if (columnsChange && ztorySamePicture(xsh, r - 1, r) &&
+          ztorySamePicture(xsh, from, r - 1) &&
+          ztorySamePicture(xsh, r, to - 1)) {
+        it = boundaries.erase(it);
+      } else {
+        from = r;
+        it   = next;
+      }
+    }
+  }
+
   std::vector<int> allPanelFrames(boundaries.begin(), boundaries.end());
 
   // Keep only panels whose start frame falls within the timeline-visible range.
@@ -4917,7 +4995,9 @@ void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
 
   Shot &shot = m_shots[shotIdx];
   int newPanelCount = (int)panelFrames.size();
-  bool sameStarts = newPanelCount == (int)shot.data->panels.size();
+  // The widgets too: a merge adds the second shot's panels to the data.
+  bool sameStarts = newPanelCount == (int)shot.data->panels.size() &&
+                    newPanelCount == (int)shot.panels.size();
   for (int i = 0; sameStarts && i < newPanelCount; i++)
     sameStarts = shot.data->panels[i].startFrame == panelFrames[i];
 
@@ -5179,6 +5259,9 @@ void StoryboardPanel::onModelResequenced() {
         bindShotsToModel();
         renumberAll();
         rebuildGrid();
+        // A merge of two shots looks just like a removal, but the shot that is
+        // left took in the other one.
+        recountDriftedPanels();
         return;
       }
     }
@@ -5389,8 +5472,10 @@ bool StoryboardPanel::reconcileShotsWithScene(
       int sum = 0;
       for (const PanelData &pd : s.data->panels) sum += pd.duration;
       // Its length changed (the destination of a merge): the panels are
-      // counted again from the sub-scene.
-      if (sum != dur) toDetect.push_back(j);
+      // counted again from the sub-scene. Also when it has panels without a
+      // widget: the merge brings in those of the other shot.
+      if (sum != dur || s.panels.size() != s.data->panels.size())
+        toDetect.push_back(j);
       next.push_back(std::move(s));
     } else {
       // A new shot: the model's object for the column (step 2b).  It may
@@ -5490,6 +5575,29 @@ bool StoryboardPanel::reconcileShotsWithScene(
   return true;
 }
 
+// Count again the panels of the shots whose data no longer covers their column
+// or has panels without a widget: after a merge the shot that is left took in
+// another one, after a razor cut it lost its tail.
+void StoryboardPanel::recountDriftedPanels() {
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  // detectAndUpdatePanels reads the sub-scene from the main xsheet only.
+  if (!scene || scene->getChildStack()->getAncestorCount() > 0) return;
+  TXsheet *xsh  = scene->getChildStack()->getTopXsheet();
+  bool detected = false;
+  for (int i = 0; i < (int)m_shots.size(); i++) {
+    const ShotData &data = *m_shots[i].data;
+    int start = 0, dur = 0;
+    const bool known =
+        ZtoryShotOps::shotTrueSpan(xsh, data.xsheetColumn, start, dur);
+    if ((!known || data.totalDuration() == dur) &&
+        m_shots[i].panels.size() == data.panels.size())
+      continue;
+    detectAndUpdatePanels(i);
+    detected = true;
+  }
+  if (detected) QTimer::singleShot(0, this, &StoryboardPanel::onRefreshPreviews);
+}
+
 void StoryboardPanel::onShotInserted(int col) {
   if (m_updating) return;  // skip if THIS Board emitted the signal (already updated)
   // Called when the animatic razor (or any external op) inserts a new shot
@@ -5554,14 +5662,16 @@ void StoryboardPanel::onShotInserted(int col) {
   bindShotsToModel();
   // A pasted Cut comes back with its data.  Its panels are re-detected only if
   // they no longer cover the column (as reconcileShotsWithScene does).
-  bool redetect = false;
+  // A fresh shot is always counted: a clone, or the second half of a razor
+  // cut, can hold several drawings and came in with one panel.
+  bool redetect = ZtoryModel::instance()->isFreshShot(m_shots[col].data.get()) &&
+                  scene->getChildStack()->getAncestorCount() == 0;
   const bool adoptedHere = adoptCutShot(m_shots[col]);
   ZtoryModel::instance()->markShotLoaded(m_shots[col].data.get());
   if (adoptedHere) {
     int start = 0, dur = 0;
-    if (ZtoryShotOps::shotTrueSpan(xsh, col, start, dur) &&
-        m_shots[col].data->totalDuration() != dur)
-      redetect = true;
+    redetect = ZtoryShotOps::shotTrueSpan(xsh, col, start, dur) &&
+               m_shots[col].data->totalDuration() != dur;
   }
   for (int pi = 0; pi < (int)m_shots[col].data->panels.size(); pi++)
     addPanelWidget(col, pi);
@@ -5569,6 +5679,7 @@ void StoryboardPanel::onShotInserted(int col) {
   renumberAll();
   rebuildGrid();
   if (redetect) detectAndUpdatePanels(col);
+  recountDriftedPanels();  // the first half of a razor cut is shorter now
 
   // Render the new panels' thumbnails. Deferred so the insertion returns at
   // once (updatePreview renders synchronously) but without waiting for the user

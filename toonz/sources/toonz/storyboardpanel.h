@@ -376,6 +376,7 @@ struct Shot {
   void applySharedSelection();
   int  currentShotIndex() const;
   void detectAndUpdatePanels(int shotIdx);
+  void recountDriftedPanels();
   // After a shot operation: bring m_shots in line with the scene's shot
   // columns by IDENTITY (the sub-scene each one exposes) — keep, move, add,
   // drop — instead of rebuilding the whole Board. false = not attempted
