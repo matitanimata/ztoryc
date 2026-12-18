@@ -3353,12 +3353,26 @@ static bool ztorySamePicture(TXsheet *xsh, int rowA, int rowB) {
     }
     return drawings;
   };
+  // Two columns with the same drawing can still look different.  The eye is
+  // left out on purpose: switching it never changes the panels.
+  auto sameLook = [&](int colA, int colB) {
+    if (colA == colB) return true;
+    TXshColumn *ca = xsh->getColumn(colA), *cb = xsh->getColumn(colB);
+    if (ca->getColorFilterId() != cb->getColorFilterId() ||
+        ca->isMask() != cb->isMask())
+      return false;
+    for (TXshColumn *column : {ca, cb})  // an effect: do not guess
+      if (column->getFx() && column->getFx()->getOutputConnectionCount() > 0)
+        return false;
+    return true;
+  };
   const std::vector<Drawing> a = visible(rowA), b = visible(rowB);
   if (a.size() != b.size()) return false;
   for (size_t i = 0; i < a.size(); i++) {
     const TStageObjectId idA = TStageObjectId::ColumnId(a[i].col),
                          idB = TStageObjectId::ColumnId(b[i].col);
     if (a[i].sig != b[i].sig || !samePlace(idA, idB) ||
+        !sameLook(a[i].col, b[i].col) ||
         xsh->getColumn(a[i].col)->getOpacity() !=
             xsh->getColumn(b[i].col)->getOpacity())
       return false;
@@ -4938,8 +4952,10 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
   // panels (Franco, 2026-09-28, sh220+sh230 of an episode).
   const int lastFrame =
       timelineDuration + ZtoryShotOps::xdInHeadOffset(xsh) - 1;
+  const int head = ZtoryShotOps::xdInHeadOffset(xsh);
   for (int r : keyFrames) {
-    if (r >= lastFrame) continue;
+    // Up to the first frame after a dissolve's held head it is the shot's start.
+    if (r <= head || r >= lastFrame) continue;
     if (keyFrames.count(r + 1) || boundaries.count(r + 1)) continue;
     boundaries.insert(r);
   }
@@ -6108,8 +6124,17 @@ bool StoryboardPanel::eventFilter(QObject *obj, QEvent *e) {
 
   // ── Text field undo: capture snapshot before editing, push on focus out ──
   if (t == QEvent::FocusIn || t == QEvent::FocusOut) {
-    if (qobject_cast<QTextEdit *>(obj)) {
-      if (t == QEvent::FocusIn && !m_textEditing) {
+    if (QTextEdit *field = qobject_cast<QTextEdit *>(obj)) {
+      // Every Board of every room filters the whole application: only one may
+      // record the edit, or a single text takes as many undos as the Boards.
+      static QPointer<StoryboardPanel> recorder;
+      StoryboardPanel *owner = nullptr;  // none for the shot panel's own fields
+      for (QWidget *w = field; w && !owner; w = w->parentWidget())
+        owner = qobject_cast<StoryboardPanel *>(w);
+      const bool taken = recorder && recorder != this && recorder->m_textEditing;
+      if (t == QEvent::FocusIn && !m_textEditing && !taken &&
+          (!owner || owner == this)) {
+        recorder         = this;
         m_textEditing    = true;
         m_textUndoBefore = captureSnapshot();
       } else if (t == QEvent::FocusOut && m_textEditing) {
@@ -6331,6 +6356,12 @@ ZtoryBoardSnap ztoryCaptureShotSnapshot() {
         }
       }
     }
+    // The net length.  Counted cell by cell, the rows a dissolve exposes over
+    // the neighbours were part of it, and every undo made the shots longer by
+    // half a dissolve (2026-12-18: 711 frames, then 718, 725...).
+    int start = 0, net = 0;
+    if (s.level && ZtoryShotOps::shotTrueSpan(xsh, col, start, net))
+      s.duration = net;
     if (s.duration == 0) s.duration = 24;
     snap.push_back(std::move(s));
   }
@@ -6391,8 +6422,12 @@ void ztoryRestoreShotSnapshot(const ZtoryBoardSnap &snapRef) {
     int col = s.data.xsheetColumn;
     if (col < 0 || col > xsh->getColumnCount()) col = xsh->getColumnCount();
     xsh->insertColumn(col);
+    // Past the head of an incoming dissolve, as resequenceXsheet() lays it: from
+    // frame 1 the teardown would take the head for an overlap and strip it.
+    const int head =
+        ZtoryShotOps::xdInHeadOffset(s.level->getChildLevel()->getXsheet());
     for (int r = 0; r < s.duration; r++)
-      xsh->setCell(r, col, TXshCell(s.level.getPointer(), TFrameId(r + 1)));
+      xsh->setCell(r, col, TXshCell(s.level.getPointer(), TFrameId(r + 1 + head)));
   }
   xsh->updateFrameCount();
   // The model's object for each restored column gets back the contents it had
@@ -6529,7 +6564,9 @@ void UndoBoardState::undo() const {
       for (const TXshLevelP &lvl : m_removedLevels)
         if (!ls->getLevel(lvl->getName())) ls->insertLevel(lvl.getPointer());
   }
-  ztoryRestoreShotSnapshot(m_before);
+  ZtoryBoardSnap target = m_before;
+  ztoryKeepLaterEdits(m_after, target, m_before.moves, /*undoing=*/true);
+  ztoryRestoreShotSnapshot(target);
   if (ztoryAudioSnapDiffers(m_before.audio, m_after.audio))
     ztoryRestoreAudioSnap(m_before.audio);
   // The insert above skips a level whose name was taken meanwhile; this one
@@ -6557,7 +6594,9 @@ void UndoBoardState::redo() const {
       for (const TXshLevelP &lvl : m_addedLevels)
         if (!ls->getLevel(lvl->getName())) ls->insertLevel(lvl.getPointer());
   }
-  ztoryRestoreShotSnapshot(m_after);
+  ZtoryBoardSnap target = m_after;
+  ztoryKeepLaterEdits(m_before, target, m_before.moves, /*undoing=*/false);
+  ztoryRestoreShotSnapshot(target);
   if (ztoryAudioSnapDiffers(m_before.audio, m_after.audio))
     ztoryRestoreAudioSnap(m_after.audio);
   // Drop them from the cast again once nothing exposes them; the smart

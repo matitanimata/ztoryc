@@ -6,6 +6,7 @@
 #include "toonz/txshsoundcolumn.h"  // ColumnLevel
 
 #include <QString>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -24,7 +25,15 @@ StoryboardPanel *ztoryFindBoardPanel();
 struct ZtoryShotSnap {
     ShotData   data;
     TXshLevelP level;
-    int        duration;
+    int        duration;  // net: without the rows exposed by a dissolve
+};
+
+// A command that cuts or joins shots moves ROWS of their sub-scenes from one
+// shot to another: |rows| rows that were at |beforeRow| of the shot number
+// |beforeShot| are at |afterRow| of |afterShot|.  The undo needs it to find the
+// panel a text written after the command belongs to.
+struct ZtoryRowsMove {
+    int afterShot, afterRow, beforeShot, beforeRow, rows;
 };
 
 // UN livello audio, copiato PER VALORE.
@@ -70,9 +79,10 @@ struct ZtoryAudioColSnap {
 struct ZtoryBoardSnap {
     std::vector<ZtoryShotSnap>     shots;
     std::vector<ZtoryAudioColSnap> audio;
+    std::vector<ZtoryRowsMove>     moves;  // only in the snapshot taken BEFORE
 
     bool   empty() const { return shots.empty(); }
-    void   clear()       { shots.clear(); audio.clear(); }
+    void   clear()       { shots.clear(); audio.clear(); moves.clear(); }
     size_t size()  const { return shots.size(); }
     const ZtoryShotSnap &operator[](size_t i) const { return shots[i]; }
 };
@@ -93,6 +103,20 @@ bool ztoryAudioSnapDiffers(const std::vector<ZtoryAudioColSnap> &a,
 // shots' data back, then the Boards rebuild (ZtoryModel::shotsRestored).
 ZtoryBoardSnap ztoryCaptureShotSnapshot();
 void ztoryRestoreShotSnapshot(const ZtoryBoardSnap &snap);
+
+// A text typed in the shot's own fields, the lip sync's dialogue and a light
+// are not steps of the undo: what was written after a command has to survive
+// its undo and its redo.  |left| is how the command (or its undo) left the
+// panels, |now| how they are: every text and light that differs goes into
+// |target|, in the panel that starts at that row or in the one covering it.
+// |rowInTarget| (optional) gives the row in |target|, or -1 for none.
+void ztoryKeepLaterPanelData(const std::vector<PanelData> &left,
+                             const std::vector<PanelData> &now,
+                             std::vector<PanelData> &target,
+                             const std::function<int(int)> &rowInTarget = {});
+// The same for every shot of the model, following the rows the command moved.
+void ztoryKeepLaterEdits(const ZtoryBoardSnap &left, ZtoryBoardSnap &target,
+                         const std::vector<ZtoryRowsMove> &moves, bool undoing);
 
 // Generic undo item for Board CRUD operations.
 // Stores full before/after snapshots and calls restoreFromSnapshot on undo/redo.

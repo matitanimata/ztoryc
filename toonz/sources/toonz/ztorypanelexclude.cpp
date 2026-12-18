@@ -1,6 +1,7 @@
 #include "ztorypanelexclude.h"
 #include "ztorymodel.h"
 #include "ztorystoryboardlock.h"
+#include "ztoryundo.h"
 
 // Tnz6 includes
 #include "tapp.h"
@@ -118,35 +119,6 @@ void notifyMarks(const QVector<int> &mainCols) {
   app->getCurrentXsheet()->notifyXsheetChanged();
 }
 
-// Typing in a panel is not an undoable step: what was written after the command
-// has to survive its undo.  |left| is how the command left the panels, |now|
-// how they are: every text that differs goes into |target|, in the panel that
-// starts there or in the one that covers that frame.
-void keepLaterTexts(const std::vector<PanelData> &left,
-                    const std::vector<PanelData> &now,
-                    std::vector<PanelData> &target) {
-  for (const PanelData &panel : now) {
-    const PanelData *old = nullptr;
-    for (const PanelData &p : left)
-      if (p.startFrame == panel.startFrame) old = &p;
-    PanelData *to = nullptr;
-    for (PanelData &p : target)
-      if (p.startFrame <= panel.startFrame &&
-          (!to || p.startFrame >= to->startFrame))
-        to = &p;
-    if (!to) continue;
-    for (QString PanelData::*text :
-         {&PanelData::dialog, &PanelData::action, &PanelData::notes}) {
-      const QString written = panel.*text;
-      if (written == (old ? old->*text : QString())) continue;
-      if (to->startFrame == panel.startFrame)
-        to->*text = written;
-      else if (!written.isEmpty())
-        to->*text += (to->*text).isEmpty() ? written : "\n" + written;
-    }
-  }
-}
-
 // The panels are kept, not counted again: a panel that goes away gives its
 // texts to the one before it, and counting could not tell them apart later.
 class UndoPanelExclude final : public TUndo {
@@ -164,7 +136,7 @@ class UndoPanelExclude final : public TUndo {
       std::vector<PanelData> restored = entry.second;
       const auto was                  = left.find(entry.first);
       if (was != left.end())
-        keepLaterTexts(was->second, shot->panels, restored);
+        ztoryKeepLaterPanelData(was->second, shot->panels, restored);
       shot->panels = std::move(restored);
       ZtoryModel::instance()->notifyShotEdited(shot.get());
       cols.push_back(entry.first);

@@ -5,6 +5,8 @@
 #include "toonzqt/menubarcommand.h"
 
 #include "tapp.h"
+#include "tstroke.h"
+#include "toonz/tstageobjectspline.h"
 #include "toonz/toonzscene.h"
 #include "toonz/childstack.h"
 #include "toonz/txsheet.h"
@@ -29,6 +31,8 @@
 #include "toonz/tcolumnfx.h"
 #include "toonz/txshcell.h"
 #include "toonz/txshcolumn.h"
+#include "toonz/txshsoundtextcolumn.h"
+#include "toonz/txshsoundtextlevel.h"
 
 #include "tfx.h"
 #include "tfxattributes.h"
@@ -268,6 +272,27 @@ TXshChildLevel *cloneChildLevel(ToonzScene *scene, TXshChildLevel *childLevel) {
       dstObj->assignParams(p, /*doParametersClone=*/true);
       delete p;
       dstObj->setParent(childXsh->getStageObjectParent(id));
+      // A motion path of its own: assignParams() shares the source's, and
+      // moving a point in the clone moved it in the first shot too.
+      if (TStageObjectSpline *path = srcObj->getSpline()) {
+        TStageObjectSpline *copy =
+            newChildXsh->getStageObjectTree()->createSpline();
+        copy->addRef();
+        copy->setStroke(new TStroke(*path->getStroke()));
+        dstObj->setSpline(copy);
+      }
+    }
+    // restoreObjects() was given the columns alone: one hanging from a pegbar
+    // came out hanging from the table, and the clone lost its movement.
+    for (int c = 0; c < childXsh->getColumnCount(); c++) {
+      const TStageObjectId id = TStageObjectId::ColumnId(c);
+      TStageObject *srcObj    = srcTree->getStageObject(id, false);
+      TStageObject *dstObj =
+          newChildXsh->getStageObjectTree()->getStageObject(id, false);
+      if (!srcObj || !dstObj) continue;
+      dstObj->setParent(srcObj->getParent());
+      dstObj->setParentHandle(srcObj->getParentHandle());
+      dstObj->setHandle(srcObj->getHandle());
     }
   }
 
@@ -460,6 +485,120 @@ int xdInHeadOffset(TXsheet *subXsh) { return xdNoteRows(subXsh, "XD-in"); }
 
 int xdOutTailCount(TXsheet *subXsh) { return xdNoteRows(subXsh, "XD-out"); }
 
+bool isDissolveNote(TXsheet *subXsh, int col) {
+  TXshColumn *column = subXsh ? subXsh->getColumn(col) : nullptr;
+  if (!column || !column->getSoundTextColumn()) return false;
+  const std::string name =
+      subXsh->getStageObject(subXsh->getColumnObjectId(col))->getName();
+  return name == "XD-in" || name == "XD-out";
+}
+
+//-----------------------------------------------------------------------------
+
+ColumnsUnlocked::ColumnsUnlocked(TXsheet *subXsh) {
+  for (int c = 0; subXsh && c < subXsh->getColumnCount(); c++) {
+    TXshColumn *column = subXsh->getColumn(c);
+    if (!column || !column->isLocked(false)) continue;
+    column->lock(false);
+    m_relock.push_back(column);
+  }
+}
+
+ColumnsUnlocked::ColumnsUnlocked(TXsheet *subXsh, const std::vector<int> &cols) {
+  for (int c : cols) {
+    TXshColumn *column = subXsh->getColumn(c);
+    if (!column || !column->isLocked(false)) continue;
+    column->lock(false);
+    m_relock.push_back(column);
+  }
+}
+
+ColumnsUnlocked::~ColumnsUnlocked() {
+  for (TXshColumn *column : m_relock) column->lock(true);
+}
+
+//-----------------------------------------------------------------------------
+
+SubSceneKeys::SubSceneKeys(TXsheet *subXsh) : m_xsh(subXsh) {
+  TStageObjectTree *tree = subXsh ? subXsh->getStageObjectTree() : nullptr;
+  for (int i = 0; tree && i < tree->getStageObjectCount(); i++) {
+    TStageObject *obj = tree->getStageObject(i);
+    TStageObject::KeyframeMap keys;
+    if (obj) obj->getKeyframes(keys);
+    if (obj) m_keys.push_back({obj, keys});
+  }
+}
+
+void SubSceneKeys::shiftBy(int delta) {
+  for (auto &entry : m_keys) {
+    TStageObject::KeyframeMap now;
+    entry.first->getKeyframes(now);
+    for (const auto &key : now) entry.first->removeKeyframeWithoutUndo(key.first);
+    for (const auto &key : entry.second)
+      if (key.first + delta >= 0)
+        entry.first->setKeyframeWithoutUndo(key.first + delta, key.second);
+  }
+  if (delta == 0) return;
+  for (int c = 0; c < m_xsh->getColumnCount(); c++) {
+    TXshColumn *column = m_xsh->getColumn(c);
+    TDoubleParam *curve = column ? column->getOpacityCurve() : nullptr;
+    if (!curve || curve->getKeyframeCount() == 0) continue;
+    // All of them, also before row 0: they shape the curve after it.
+    std::vector<TDoubleKeyframe> keys;
+    for (int k = 0; k < curve->getKeyframeCount(); k++) {
+      keys.push_back(curve->getKeyframe(k));
+      keys.back().m_frame += delta;
+    }
+    curve->clearKeyframes();
+    for (const TDoubleKeyframe &key : keys) curve->setKeyframe(key);
+  }
+}
+
+//-----------------------------------------------------------------------------
+
+const char *const kKeysMovedNote = "keys";
+
+bool headMovedKeys(TXsheet *subXsh) {
+  for (int c = 0; subXsh && c < subXsh->getColumnCount(); c++) {
+    if (!isDissolveNote(subXsh, c) ||
+        subXsh->getStageObject(subXsh->getColumnObjectId(c))->getName() !=
+            "XD-in")
+      continue;
+    int r0 = 0, r1 = -1;
+    if (!subXsh->getColumn(c)->getRange(r0, r1)) continue;
+    const TXshCell cell = subXsh->getCell(r0, c);
+    TXshSoundTextLevel *note =
+        cell.m_level ? cell.m_level->getSoundTextLevel() : nullptr;
+    return note && note->getFrameText(cell.getFrameId().getNumber() - 1)
+                       .contains(kKeysMovedNote);
+  }
+  return true;
+}
+
+void shiftSubSceneHead(TXsheet *subXsh, int rows, bool moveKeys) {
+  if (!subXsh || rows == 0) return;
+  ColumnsUnlocked unlocked(subXsh);
+  SubSceneKeys keys(subXsh);
+  for (int c = 0; c < subXsh->getColumnCount(); c++) {
+    TXshColumn *column = subXsh->getColumn(c);
+    if (!column || column->isEmpty() || column->getSoundColumn() ||
+        column->getSoundTextColumn())
+      continue;
+    if (rows < 0) {
+      // From row 0, where they were inserted: from the column's first CELL a
+      // drawing that appears later in the shot lost its first real frames
+      // (2026-12-03).
+      subXsh->removeCells(0, c, -rows);
+      continue;
+    }
+    subXsh->insertCells(0, c, rows);
+    const TXshCell first = subXsh->getCell(rows, c);
+    if (first.isEmpty()) continue;
+    for (int r = 0; r < rows; r++) subXsh->setCell(r, c, first);
+  }
+  if (moveKeys) keys.shiftBy(rows);
+}
+
 //-----------------------------------------------------------------------------
 // Real cross-dissolve rendering — CELL side (see header).  We only EXPOSE the
 // overlap material on the two shot columns so each has content to render during
@@ -509,11 +648,12 @@ static void stripCloneDissolves(TXsheet *mainXsh, int col, int net) {
     last = std::max(last, sr1);
   }
   // Tail first: its rows are counted before the head is taken away.
-  if (tail > 0 && last >= tail)
+  if (tail > 0 && last >= tail) {
+    ColumnsUnlocked unlocked(sub);
     for (int c : cols) sub->clearCells(last - tail + 1, c, tail);
-  // Head: the hold copies inserted at row 0 (insertCells, so removeCells).
-  if (head > 0)
-    for (int c : cols) sub->removeCells(0, c, head);
+  }
+  // Head: the hold copies inserted at row 0.
+  if (head > 0) shiftSubSceneHead(sub, -head, headMovedKeys(sub));
   for (int c = sub->getColumnCount() - 1; c >= 0; c--) {
     TXshColumn *sc = sub->getColumn(c);
     if (!sc || !sc->getSoundTextColumn()) continue;

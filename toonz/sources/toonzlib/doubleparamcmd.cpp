@@ -237,8 +237,14 @@ int KeyframeSetter::createKeyframe(double frame, bool keepCurve) {
     if (ka.m_type == TDoubleKeyframe::SpeedInOut) {
       m_undo->addKeyframe(a);
       m_undo->addKeyframe(a + 1);
-      if (ka.m_speedIn.y != 0.0) ka.m_linkedHandles = false;
-      if (kb.m_speedOut.y != 0.0) kb.m_linkedHandles = false;
+      // A linked handle also takes the slope of a segment of another type on
+      // the other side of the key (TDoubleParam::Imp::getSpeedIn).
+      if (ka.m_speedIn.y != 0.0 ||
+          (a > 0 && ka.m_prevType != TDoubleKeyframe::SpeedInOut))
+        ka.m_linkedHandles = false;
+      if (kb.m_speedOut.y != 0.0 ||
+          (a + 2 < kCount && kb.m_type != TDoubleKeyframe::SpeedInOut))
+        kb.m_linkedHandles = false;
       ka.m_speedOut.y = 0.0;
       kb.m_speedIn.y  = 0.0;
       std::map<int, TDoubleKeyframe> keyframes;

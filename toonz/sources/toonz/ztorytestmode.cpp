@@ -80,7 +80,8 @@ static void ztoryArmRoundtripWatchdog() {
   // Copies of real storyboards miss their panel drawings, and Tahoma stops the load with a
   // modal «file missing» box.  Nobody is there to press OK, so close it: only
   // the .ztoryc matters to the round trip.
-  if (qEnvironmentVariableIsSet("ZTORYC_ROUNDTRIP")) {
+  if (qEnvironmentVariableIsSet("ZTORYC_ROUNDTRIP") ||
+      qEnvironmentVariableIsSet("ZTORYC_TEST_CLOSE_DIALOGS")) {
     QTimer *dismiss = new QTimer(qApp);
     dismiss->setInterval(50);
     // ZTORYC_DIALOG_HOLD_MS: leave each box up that long before closing it,
@@ -107,6 +108,250 @@ static void ztoryArmRoundtripWatchdog() {
   }
 }
 Q_COREAPP_STARTUP_FUNCTION(ztoryArmRoundtripWatchdog)
+
+// ── «dissolveops» ────────────────────────────────────────────────────────────
+// The drawings and the camera the film shows at every frame, read through the
+// shots' true spans: it does not depend on how the film is cut into shots.
+static QStringList filmFrames() {
+  QStringList film;
+  TXsheet *top   = TApp::instance()->getCurrentXsheet()->getXsheet();
+  ZtoryModel *m  = ZtoryModel::instance();
+  for (int i = 0; i < m->shotCount(); i++) {
+    const int col = m->shot(i).xsheetColumn;
+    int start = 0, length = 0;
+    if (!ZtoryShotOps::shotTrueSpan(top, col, start, length)) continue;
+    for (int r = start; r < start + length; r++) {
+      const TXshCell cell = top->getCell(r, col);
+      if (cell.isEmpty() || !cell.m_level->getChildLevel()) {
+        film << "(empty)";
+        continue;
+      }
+      TXsheet *sub  = cell.m_level->getChildLevel()->getXsheet();
+      const int row = cell.getFrameId().getNumber() - 1;
+      QStringList shown;
+      for (int c = 0; c < sub->getColumnCount(); c++) {
+        TXshColumn *column = sub->getColumn(c);
+        if (!column || column->getSoundColumn() || column->getSoundTextColumn())
+          continue;
+        const TXshCell drawing = sub->getCell(row, c);
+        if (drawing.isEmpty() || drawing.getFrameId().isStopFrame()) continue;
+        TStageObject *obj = sub->getStageObject(TStageObjectId::ColumnId(c));
+        TStageObject *parent = sub->getStageObject(obj->getParent());
+        shown << QString("%1#%2@%3 o%4 p%5")
+                     .arg(QString::fromStdWString(drawing.m_level->getName()))
+                     .arg(drawing.getFrameId().getNumber())
+                     .arg(obj->getParam(TStageObject::T_X, row), 0, 'f', 3)
+                     .arg(column->getOpacityAt(row))
+                     .arg(parent ? parent->getParam(TStageObject::T_Y, row) : 0, 0,
+                          'f', 3);
+      }
+      TStageObject *cam = sub->getStageObject(TStageObjectId::CameraId(0));
+      shown << QString("cam@%1").arg(cam->getParam(TStageObject::T_X, row), 0, 'f', 3);
+      film << shown.join(' ');
+    }
+  }
+  return film;
+}
+
+static void printDissolveState(const char *when, const QStringList &reference) {
+  TXsheet *top  = TApp::instance()->getCurrentXsheet()->getXsheet();
+  ZtoryModel *m = ZtoryModel::instance();
+  const QStringList film = filmFrames();
+  int different = 0, first = -1;
+  for (int i = 0; i < std::max(film.size(), reference.size()); i++)
+    if (film.value(i) != reference.value(i)) {
+      if (first < 0) first = i;
+      different++;
+    }
+  fprintf(stderr, "[ZTORY] dissolve: == %s: %d frames (%d), %d different\n", when,
+          (int)film.size(), (int)reference.size(), different);
+  if (first >= 0)
+    fprintf(stderr, "[ZTORY] dissolve:    at %d: '%s' was '%s'\n", first,
+            qPrintable(film.value(first)), qPrintable(reference.value(first)));
+  for (int i = 0; i < m->shotCount(); i++) {
+    const ShotData &sd = m->shot(i);
+    int start = -1, length = -1, r0 = 0, r1 = -1;
+    ZtoryShotOps::shotTrueSpan(top, sd.xsheetColumn, start, length);
+    top->getColumn(sd.xsheetColumn)->getRange(r0, r1);
+    TXsheet *sub = nullptr;
+    for (int r = r0; r <= r1 && !sub; r++) {
+      const TXshCell cell = top->getCell(r, sd.xsheetColumn);
+      if (!cell.isEmpty() && cell.m_level->getChildLevel())
+        sub = cell.m_level->getChildLevel()->getXsheet();
+    }
+    QStringList panels;
+    for (const PanelData &pd : sd.panels)
+      panels << QString("%1+%2 '%3'").arg(pd.startFrame).arg(pd.duration)
+                    .arg(pd.dialog.simplified().left(24));
+    fprintf(stderr,
+            "[ZTORY] dissolve:    %s start=%d length=%d in=%d out=%d trans=%d | %s\n",
+            qPrintable(sd.label()), start, length,
+            sub ? ZtoryShotOps::xdInHeadOffset(sub) : -1,
+            sub ? ZtoryShotOps::xdOutTailCount(sub) : -1, sd.transitionFrames,
+            qPrintable(panels.join(" ; ")));
+  }
+}
+
+static void runDissolveOpsTest(ZtoryModel *m) {
+  QWidget *animatic = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (w->inherits("ZtoryAnimaticPanel")) animatic = w;
+  if (!animatic || m->shotCount() < 3) {
+    fprintf(stderr, "[ZTORY] dissolve: no Animatic, or fewer than 3 shots\n");
+    return;
+  }
+  auto settle = [m]() {  // the deferred refreshes, then the panels counted again
+    QVector<int> cols;
+    for (int i = 0; i < m->shotCount(); i++) cols << m->shot(i).xsheetColumn;
+    emit m->panelRulesChanged(cols);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 400) qApp->processEvents(QEventLoop::AllEvents, 50);
+  };
+  auto unlock = [m]() { m->shotDocumentState().animaticVideoLocked = false; };
+  auto span = [m](int shot, int &start, int &length) {
+    ZtoryShotOps::shotTrueSpan(TApp::instance()->getCurrentXsheet()->getXsheet(),
+                               m->shot(shot).xsheetColumn, start, length);
+  };
+  auto setDissolve = [&](int shot, int frames) {
+    unlock();
+    QMetaObject::invokeMethod(animatic, "onTransitionChanged",
+                              Q_ARG(int, m->shot(shot).xsheetColumn),
+                              Q_ARG(int, m->shot(shot + 1).xsheetColumn),
+                              Q_ARG(int, frames));
+    settle();
+  };
+  // Operation, a text typed afterwards as the shot's dialogue fields do (no
+  // undo step), undo, redo, undo.
+  auto roundTrip = [&](const QString &name, int typedShot, const QStringList &film) {
+    settle();
+    printDissolveState(qPrintable(name), film);
+    ShotData &sd = m->shot(std::min(typedShot, m->shotCount() - 1));
+    if (!sd.panels.empty()) {
+      sd.panels.back().notes = "LATER NOTE";
+      m->notifyShotEdited(&sd);
+    }
+    auto later = [m](const char *when) {
+      QStringList where;
+      for (int i = 0; i < m->shotCount(); i++)
+        for (const PanelData &pd : m->shot(i).panels)
+          if (pd.notes.contains("LATER NOTE"))
+            where << QString("%1@%2").arg(m->shot(i).label()).arg(pd.startFrame);
+      fprintf(stderr, "[ZTORY] dissolve:    later note %s: %s\n", when,
+              where.isEmpty() ? "LOST" : qPrintable(where.join(' ')));
+    };
+    later("typed");
+    TUndoManager::manager()->undo();
+    settle();
+    printDissolveState(qPrintable(name + ", undo"), film);
+    later("undo");
+    TUndoManager::manager()->redo();
+    settle();
+    printDissolveState(qPrintable(name + ", redo"), film);
+    later("redo");
+    TUndoManager::manager()->undo();
+    settle();
+    printDissolveState(qPrintable(name + ", undo again"), film);
+    for (int i = 0; i < m->shotCount(); i++)
+      for (PanelData &pd : m->shot(i).panels) pd.notes.remove("LATER NOTE");
+  };
+  auto razor = [&](int shot, int at, const QStringList &film) {
+    unlock();
+    int start = 0, length = 0;
+    span(shot, start, length);
+    QMetaObject::invokeMethod(animatic, "onRazorRequested",
+                              Q_ARG(int, m->shot(shot).xsheetColumn),
+                              Q_ARG(int, start + at));
+    roundTrip(QString("razor shot %1 at %2").arg(shot).arg(at), shot + 1, film);
+  };
+  auto mergeNext = [&](int shot, const QStringList &film) {
+    unlock();
+    QMetaObject::invokeMethod(animatic, "onMergeWithNext",
+                              Q_ARG(int, m->shot(shot).xsheetColumn));
+    roundTrip(QString("merge shot %1 with next").arg(shot), shot, film);
+  };
+
+  // What the scene does not have: in the second and third shot a camera move, a
+  // pegbar move and an opacity going past the cuts, and a locked column.
+  for (int shot : {1, 2}) {
+    TXsheet *top = TApp::instance()->getCurrentXsheet()->getXsheet();
+    int r0 = 0, r1 = 0;
+    top->getColumn(m->shot(shot).xsheetColumn)->getRange(r0, r1);
+    TXsheet *sub = nullptr;
+    for (int r = r0; r <= r1 && !sub; r++) {
+      const TXshCell cell = top->getCell(r, m->shot(shot).xsheetColumn);
+      if (!cell.isEmpty()) sub = cell.m_level->getChildLevel()->getXsheet();
+    }
+    int c = 0;
+    while (c < sub->getColumnCount() &&
+           (!sub->getColumn(c) || sub->getColumn(c)->isEmpty()))
+      c++;
+    TStageObject *cam = sub->getStageObject(TStageObjectId::CameraId(0));
+    TStageObject *peg = sub->getStageObject(TStageObjectId::PegbarId(0));
+    sub->getStageObject(TStageObjectId::ColumnId(c))
+        ->setParent(TStageObjectId::PegbarId(0));
+    cam->getParam(TStageObject::T_X)->setValue(0, 0);
+    cam->getParam(TStageObject::T_X)->setValue(130, 3);
+    peg->getParam(TStageObject::T_Y)->setValue(10, 0);
+    peg->getParam(TStageObject::T_Y)->setValue(400, 5);
+    sub->getColumn(c)->getOpacityCurve()->setValue(0, 1.0);
+    sub->getColumn(c)->getOpacityCurve()->setValue(140, 0.2);
+    sub->getColumn(c)->lock(true);
+  }
+  settle();
+  printDissolveState("start", filmFrames());
+  const QStringList plain = filmFrames();
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_PLAIN")) {
+    razor(1, 73, plain);
+    razor(1, 90, plain);
+    mergeNext(1, plain);
+    return;
+  }
+  setDissolve(0, 12);
+  setDissolve(1, 8);
+  printDissolveState("two dissolves", plain);
+  const QStringList film = filmFrames();
+  razor(1, 73, film);   // on a panel change
+  razor(1, 90, film);   // inside a panel
+  razor(1, 3, film);    // right after the incoming dissolve
+  razor(0, 40, film);   // only a dissolve going out
+  razor(2, 45, film);   // only one coming in
+  mergeNext(0, film);
+  mergeNext(1, film);
+  mergeNext(2, film);
+  {  // three at once: the middle one has a locked column
+    ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+    std::vector<TXshLevelP> removed = ZtoryShotOps::mergeShotColumns(
+        {m->shot(0).xsheetColumn, m->shot(1).xsheetColumn,
+         m->shot(2).xsheetColumn}, &before);
+    m->resequenceXsheet();
+    TUndoManager::manager()->add(new UndoBoardState(
+        nullptr, "Merge", before, ztoryCaptureShotSnapshot(), removed));
+    roundTrip("merge three shots", 0, film);
+  }
+  {  // a clone of the shot with both dissolves, at the end: the same frames
+    TXsheet *top      = TApp::instance()->getCurrentXsheet()->getXsheet();
+    ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+    int start = 0, length = 0;
+    span(1, start, length);
+    ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+    ZtoryShotOps::pasteSharedClip(
+        ZtoryShotOps::makeShotClip(top, {m->shot(1).xsheetColumn},
+                                   ZtoryShotOps::ClipKind::Clone),
+        m->shot(m->shotCount() - 1).xsheetColumn + 1, top, scene);
+    m->resequenceXsheet();
+    settle();
+    printDissolveState("clone of shot 1 at the end", film + film.mid(start, length));
+    UndoBoardState(nullptr, "Clone", before, ztoryCaptureShotSnapshot(), {}).undo();
+    settle();
+    printDissolveState("clone undone", film);
+  }
+  setDissolve(0, 4);  // shorter, then gone: the film is the first one again
+  printDissolveState("first dissolve shorter", plain);
+  setDissolve(0, 0);
+  setDissolve(1, 0);
+  printDissolveState("no dissolves", plain);
+}
 
 // Test mode (ZTORYC_SCENETEST, docs/SHOT_DOCUMENT_PLAN.md): the shot and
 // character scenes the round trip never covers — the path that emptied a real
@@ -680,6 +925,56 @@ static void ztoryArmSceneTest() {
         }
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      // «dissolveops»: Razor and Merge on shots with cross-dissolves.  What the
+      // film shows, frame by frame, must not change; nothing is saved.
+      if (action == "dissolveops") {
+        runDissolveOpsTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      // «panelcount»: the panels of every shot as opened, then counted again.
+      if (action == "panelcount") {
+        auto print = [m](const char *when) {
+          int panels = 0;
+          QStringList counts;
+          for (int i = 0; i < m->shotCount(); i++) {
+            panels += (int)m->shot(i).panels.size();
+            counts << QString("%1=%2").arg(m->shot(i).label())
+                          .arg(m->shot(i).panels.size());
+          }
+          fprintf(stderr, "[ZTORY] scenetest: panelcount %s %d %s\n", when,
+                  panels, qPrintable(counts.join(' ')));
+        };
+        print("opened");
+        QVector<int> cols;
+        for (int i = 0; i < m->shotCount(); i++) cols << m->shot(i).xsheetColumn;
+        emit m->panelRulesChanged(cols);
+        QTimer::singleShot(1000, qApp, [print]() {
+          print("counted");
+          fflush(stderr);
+          _exit(0);
+        });
+        return;
+      }
+      // «opendissolve:<shot>:<frames>»: the cross-dissolve after that shot (from
+      // 0), as dragging the cut does; the app stays open for a test by hand.
+      if (action.startsWith("opendissolve:")) {
+        const int shot = action.section(':', 1, 1).toInt();
+        const int rows = action.section(':', 2, 2).toInt();
+        for (QWidget *w : QApplication::allWidgets())
+          if (w->inherits("ZtoryAnimaticPanel") && shot >= 0 &&
+              shot + 1 < m->shotCount()) {
+            QMetaObject::invokeMethod(w, "onTransitionChanged",
+                                      Q_ARG(int, m->shot(shot).xsheetColumn),
+                                      Q_ARG(int, m->shot(shot + 1).xsheetColumn),
+                                      Q_ARG(int, rows));
+            break;
+          }
+        printDissolveState("by hand", filmFrames());
+        fflush(stderr);
         return;
       }
       if (action == "probe") {  // look only: nothing is written

@@ -15,13 +15,16 @@
 //=============================================================================
 
 #include "ztorymodel.h"  // ZtoryClipEntry
+#include "toonz/tstageobject.h"
 #include "tgeometry.h"   // TDimension
 
+#include <utility>
 #include <vector>
 
 struct ZtoryBoardSnap;
 
 class TXsheet;
+class TXshColumn;
 class ToonzScene;
 class TXshChildLevel;
 
@@ -250,5 +253,50 @@ int shotMarkOut(TXsheet *mainXsh, int col);
 // resequenceXsheet(), before the layout loop measures durations.  A no-op when
 // no dissolves are present, so it is always safe to call.
 void teardownCrossDissolves(TXsheet *mainXsh);
+
+// Is this sub-scene column one of the two dissolve notes (XD-in / XD-out)?
+// They measure the dissolve by their length: nothing may hold, trim or copy
+// them along with the drawings.
+bool isDissolveNote(TXsheet *subXsh, int col);
+
+// setCell / clearCells / insertCells do nothing on a locked column: unlock the
+// columns of a sub-scene for an edit, then lock them again.
+class ColumnsUnlocked {
+  std::vector<TXshColumn *> m_relock;
+
+public:
+  explicit ColumnsUnlocked(TXsheet *subXsh);
+  ColumnsUnlocked(TXsheet *subXsh, const std::vector<int> &cols);
+  ~ColumnsUnlocked();
+  ColumnsUnlocked(const ColumnsUnlocked &) = delete;
+  ColumnsUnlocked &operator=(const ColumnsUnlocked &) = delete;
+};
+
+// Every key of a sub-scene — columns, pegbars, cameras, and the opacity of the
+// columns — as it was at construction; shiftBy() writes them |delta| rows
+// later.  Built BEFORE the cells move: with «Keyframes Follow Exposure» on,
+// insertCells/removeCells already move the keys of the columns, only those.
+// Stage keys that would fall before row 0 are dropped.  shiftBy(0) puts back
+// the stage keys as they were.
+class SubSceneKeys {
+  TXsheet *m_xsh;
+  std::vector<std::pair<TStageObject *, TStageObject::KeyframeMap>> m_keys;
+
+public:
+  explicit SubSceneKeys(TXsheet *subXsh);
+  void shiftBy(int delta);
+};
+
+// The head of an incoming dissolve: |rows| held copies of the first frame at
+// the top of the sub-scene (rows > 0), or taken away again (rows < 0), with
+// the keys and the texts' rows following the drawings.  In a dissolve made by
+// a version that left the keys behind they stay where they are:
+// |moveKeys| says which one it is (see headMovedKeys).
+void shiftSubSceneHead(TXsheet *subXsh, int rows, bool moveKeys);
+// Whether the XD-in note says the keys were moved with the drawings.  True
+// when there is no incoming dissolve yet.
+bool headMovedKeys(TXsheet *subXsh);
+// Written in the XD-in note of a dissolve whose keys moved with the drawings.
+extern const char *const kKeysMovedNote;
 
 }  // namespace ZtoryShotOps

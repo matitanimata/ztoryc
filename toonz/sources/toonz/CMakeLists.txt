@@ -300,6 +300,7 @@ set(SOURCES
     ztorymouthlibrary.cpp
     ztoryautomatte.cpp
     ztorypanelexclude.cpp
+    ztoryundo.cpp
     ztoriglibrary.cpp
     ztorigclips.cpp
     ztorylipsync.cpp

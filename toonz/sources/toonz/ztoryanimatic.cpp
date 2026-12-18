@@ -12,6 +12,7 @@
 #include "ztorywordtag.h"
 #include "ztoryshotops.h"
 #include "ztoryaudiowatch.h"
+#include "ext/plasticskeletondeformation.h"
 #include "toonz/tcolumnhandle.h"
 #include "subscenecommand.h"
 #include "toonzqt/menubarcommand.h"
@@ -7750,9 +7751,20 @@ static void addRazorKeyframes(TXshChildLevel *cl, int frame) {
   if (!tree) return;
   int numCols = childXsh->getColumnCount();
   for (int c = 0; c < numCols; c++) {
+    if (ZtoryShotOps::isDissolveNote(childXsh, c)) continue;
     TStageObject *obj =
         tree->getStageObject(TStageObjectId::ColumnId(c), false);
     if (obj) obj->setKeyframeWithoutUndo(frame, /*keepCurves=*/true);
+  }
+  // What else moves: pegbars and the other cameras, when they have keys.
+  for (int i = 0; i < tree->getStageObjectCount(); i++) {
+    TStageObject *obj = tree->getStageObject(i);
+    if (!obj || obj->getId().isColumn() ||
+        obj->getId() == TStageObjectId::CameraId(0))
+      continue;
+    TStageObject::KeyframeMap kfs;
+    obj->getKeyframes(kfs);
+    if (!kfs.empty()) obj->setKeyframeWithoutUndo(frame, /*keepCurves=*/true);
   }
   TStageObject *cam =
       tree->getStageObject(TStageObjectId::CameraId(0), false);
@@ -7777,6 +7789,8 @@ void materializeCells(TXshChildLevel *cl, int duration, bool fillToEnd = false) 
   if (!xsh) return;
   int nCols = xsh->getColumnCount();
   for (int c = 0; c < nCols; c++) {
+    // Held to the end, a dissolve note would say the whole shot is dissolve.
+    if (ZtoryShotOps::isDissolveNote(xsh, c)) continue;
     // Find the last row that actually has content in this column.
     int lastContent = -1;
     for (int r = std::min(duration, xsh->getFrameCount()) - 1; r >= 0; r--) {
@@ -7874,9 +7888,8 @@ void trimChildXsheetTo(TXshChildLevel *cl, int keepFrames) {
         if (kv.first >= keepFrames)
           obj->removeKeyframeWithoutUndo(kv.first);
     };
-    for (int c = 0; c < nCols; c++)
-      trim(tree->getStageObject(TStageObjectId::ColumnId(c), false));
-    trim(tree->getStageObject(TStageObjectId::CameraId(0), false));
+    for (int i = 0; i < tree->getStageObjectCount(); i++)
+      trim(tree->getStageObject(i));
   }
   xsh->updateFrameCount();
 }
@@ -7905,24 +7918,7 @@ static void shiftChildXsheetBy(TXshChildLevel *cl, int offset) {
     for (int r = 0; r < keep; r++)
       if (!buf[r].isEmpty()) xsh->setCell(r, c, buf[r]);
   }
-  TStageObjectTree *tree = xsh->getStageObjectTree();
-  if (tree) {
-    auto shift = [&](TStageObject *obj) {
-      if (!obj) return;
-      TStageObject::KeyframeMap kfs;
-      obj->getKeyframes(kfs);
-      // Remove all existing keyframes first (collect positions, then remove).
-      for (auto &kv : kfs) obj->removeKeyframeWithoutUndo(kv.first);
-      // Re-add with offset applied; discard those that fall before frame 0.
-      for (auto &kv : kfs) {
-        int newF = kv.first - offset;
-        if (newF >= 0) obj->setKeyframeWithoutUndo(newF, kv.second);
-      }
-    };
-    for (int c = 0; c < nCols; c++)
-      shift(tree->getStageObject(TStageObjectId::ColumnId(c), false));
-    shift(tree->getStageObject(TStageObjectId::CameraId(0), false));
-  }
+  ZtoryShotOps::SubSceneKeys(xsh).shiftBy(-offset);
   xsh->updateFrameCount();
 }
 
@@ -7988,23 +7984,61 @@ static void copyObjectRestState(const TStageObject *src, TStageObject *dst) {
 //      dstOffset+srcDuration-1 : added AFTER (end of the new segment, needed
 //                                for 3+-shot merges where it becomes a middle).
 //  - srcCl's cells are materialized (held cells → explicit) before copying.
+//  - |srcHead| rows at the top of srcCl are left out: the held frames of an
+//    incoming dissolve, which ends with the cut it belonged to.
 void mergeChildXsheetContent(TXshChildLevel *dstCl,
                                     TXshChildLevel *srcCl,
-                                    int dstOffset, int srcDuration) {
+                                    int dstOffset, int srcDuration,
+                                    int srcHead = 0) {
   if (!dstCl || !srcCl) return;
   TXsheet *dstXsh = dstCl->getXsheet();
   TXsheet *srcXsh = srcCl->getXsheet();
   if (!dstXsh || !srcXsh) return;
 
+  // The columns to copy, and which of them are locked: an edit needs them all
+  // unlocked, the copies take the lock back at the end.
+  std::vector<int> srcCols;
+  std::vector<bool> srcLocked;
+  for (int c = 0; c < srcXsh->getColumnCount(); c++) {
+    if (ZtoryShotOps::isDissolveNote(srcXsh, c)) continue;
+    srcCols.push_back(c);
+    srcLocked.push_back(srcXsh->getColumn(c) && srcXsh->getColumn(c)->isLocked());
+  }
+  ZtoryShotOps::ColumnsUnlocked unlockedSrc(srcXsh), unlockedDst(dstXsh);
+
   // Step 1: materialize srcCl's held cells for its full duration.
-  materializeCells(srcCl, srcDuration);
+  materializeCells(srcCl, srcHead + srcDuration);
+  // Keys at both ends of what is copied, so that nothing outside them is
+  // needed.  The source goes back as it was: the undo shows it again.
+  ZtoryShotOps::SubSceneKeys srcKeys(srcXsh);
+  addRazorKeyframes(srcCl, srcHead);
+  addRazorKeyframes(srcCl, srcHead + srcDuration - 1);
+  auto copyKeys = [=](const TStageObject *from, TStageObject *to) {
+    TStageObject::KeyframeMap kfs;
+    from->getKeyframes(kfs);
+    for (const auto &kv : kfs)
+      if (kv.first >= srcHead && kv.first < srcHead + srcDuration)
+        to->setKeyframeWithoutUndo(kv.first - srcHead + dstOffset, kv.second);
+  };
 
   // Step 2: keyframe at end of previous content — BEFORE inserting new cols.
   // This pins only the already-existing dst columns at that boundary.
   addRazorKeyframes(dstCl, dstOffset - 1);
+  // With «Implicit Hold» on, the last drawings would stay under the next shot.
+  if (Preferences::instance()->isImplicitHoldEnabled())
+    for (int c = 0; c < dstXsh->getColumnCount(); c++) {
+      TXshColumn *column = dstXsh->getColumn(c);
+      if (!column || column->isEmpty() || column->getSoundColumn() ||
+          column->getSoundTextColumn())
+        continue;
+      const TXshCell last = dstXsh->getCell(dstOffset - 1, c);
+      if (!last.isEmpty() && !last.getFrameId().isStopFrame())
+        dstXsh->setCell(dstOffset, c,
+                        TXshCell(last.m_level, TFrameId(TFrameId::STOP_FRAME)));
+    }
 
   // Step 3: append new columns in dstXsh for each drawing column of srcCl.
-  int srcNCols    = srcXsh->getColumnCount();
+  int srcNCols    = (int)srcCols.size();
   int dstColBase  = dstXsh->getColumnCount(); // first new column index
   for (int c = 0; c < srcNCols; c++)
     dstXsh->insertColumn(dstColBase + c);
@@ -8012,33 +8046,70 @@ void mergeChildXsheetContent(TXshChildLevel *dstCl,
   // Step 4: copy cells into the new columns at dstOffset.
   for (int c = 0; c < srcNCols; c++) {
     for (int r = 0; r < srcDuration; r++) {
-      TXshCell cell = srcXsh->getCell(r, c);
+      TXshCell cell = srcXsh->getCell(srcHead + r, srcCols[c]);
       if (!cell.isEmpty())
         dstXsh->setCell(dstOffset + r, dstColBase + c, cell);
     }
     // After the cells: a locked column takes none.
-    TXshColumn *srcColumn = srcXsh->getColumn(c);
+    TXshColumn *srcColumn = srcXsh->getColumn(srcCols[c]);
     TXshColumn *dstColumn = dstXsh->getColumn(dstColBase + c);
-    if (srcColumn && dstColumn && !srcColumn->getFolderColumn())
-      copyColumnState(srcColumn, dstColumn, dstOffset);
+    if (srcColumn && dstColumn && !srcColumn->getFolderColumn()) {
+      copyColumnState(srcColumn, dstColumn, dstOffset - srcHead);
+      dstColumn->lock(srcLocked[c]);
+    }
   }
 
-  // Step 5: copy stage-object keyframes for drawing columns (shifted).
+  // Step 5: position, plastic deformation and keys of the columns, the pegbars
+  // they hang from, and who hangs from whom.
   TStageObjectTree *srcTree = srcXsh->getStageObjectTree();
   TStageObjectTree *dstTree = dstXsh->getStageObjectTree();
-  if (srcTree && dstTree) {
-    for (int c = 0; c < srcNCols; c++) {
-      TStageObject *srcObj =
-          srcTree->getStageObject(TStageObjectId::ColumnId(c), false);
-      TStageObject *dstObj =
-          dstTree->getStageObject(TStageObjectId::ColumnId(dstColBase + c), false);
-      if (!srcObj || !dstObj) continue;
-      copyObjectRestState(srcObj, dstObj);
-      TStageObject::KeyframeMap kfs;
-      srcObj->getKeyframes(kfs);
-      for (auto &kv : kfs)
-        dstObj->setKeyframeWithoutUndo(kv.first + dstOffset, kv.second);
+  std::map<TStageObjectId, TStageObjectId> copies;
+  for (int c = 0; c < srcNCols; c++)
+    copies[TStageObjectId::ColumnId(srcCols[c])] =
+        TStageObjectId::ColumnId(dstColBase + c);
+  for (int c = 0; c < srcNCols; c++) {
+    TStageObject *obj =
+        srcTree->getStageObject(TStageObjectId::ColumnId(srcCols[c]), false);
+    for (int depth = 0; obj && depth < 100; depth++) {
+      const TStageObjectId id = obj->getParent();
+      if (id.isPegbar() && !copies.count(id)) {
+        int n = 0;  // one the first shot does not have
+        while (dstTree->getStageObject(TStageObjectId::PegbarId(n), false)) n++;
+        copies[id] = TStageObjectId::PegbarId(n);
+        dstTree->getStageObject(copies[id], true);
+      }
+      obj = id == TStageObjectId::NoneId ? nullptr
+                                         : srcTree->getStageObject(id, false);
     }
+  }
+  for (const auto &copy : copies) {
+    const TStageObject *srcObj = srcTree->getStageObject(copy.first, false);
+    TStageObject *dstObj       = dstTree->getStageObject(copy.second, false);
+    if (!srcObj || !dstObj) continue;
+    copyObjectRestState(srcObj, dstObj);
+    if (PlasticSkeletonDeformationP sd = srcObj->getPlasticSkeletonDeformation()) {
+      dstObj->setPlasticSkeletonDeformation(new PlasticSkeletonDeformation(*sd));
+      // It brings its keys, at the rows of the source.
+      TStageObject::KeyframeMap kfs;
+      dstObj->getKeyframes(kfs);
+      for (const auto &kv : kfs) dstObj->removeKeyframeWithoutUndo(kv.first);
+    }
+    copyKeys(srcObj, dstObj);
+  }
+  for (const auto &copy : copies) {
+    const TStageObject *srcObj = srcTree->getStageObject(copy.first, false);
+    TStageObject *dstObj       = dstTree->getStageObject(copy.second, false);
+    if (!srcObj || !dstObj) continue;
+    const TStageObjectId parent = srcObj->getParent();
+    const auto it               = copies.find(parent);
+    if (it != copies.end())
+      dstObj->setParent(it->second);
+    else if (parent.isTable() || parent == TStageObjectId::CameraId(0))
+      dstObj->setParent(parent);  // shared by the two shots
+    else
+      continue;
+    dstObj->setParentHandle(srcObj->getParentHandle());
+    dstObj->setHandle(srcObj->getHandle());
   }
 
   // Step 7a: boundary keyframe at start of new segment — pins all columns
@@ -8048,35 +8119,28 @@ void mergeChildXsheetContent(TXshChildLevel *dstCl,
   // so it would overwrite the correct second-shot camera value if called after.
   addRazorKeyframes(dstCl, dstOffset);
 
-  // Step 6: merge camera keyframes (shared camera track).
-  // Runs AFTER addRazorKeyframes so the correct srcCam value at dstOffset
-  // overwrites the interpolated first-shot value written by step 7a.
-  if (srcTree && dstTree) {
+  // Step 6: the camera, one for both shots.  After step 7a, whose key at the
+  // junction holds the first shot's framing; the second starts from its own,
+  // also when its camera never moves.
+  {
     TStageObject *srcCam =
         srcTree->getStageObject(TStageObjectId::CameraId(0), false);
     TStageObject *dstCam =
         dstTree->getStageObject(TStageObjectId::CameraId(0), false);
-    if (srcCam && dstCam) {
-      TStageObject::KeyframeMap kfs;
-      srcCam->getKeyframes(kfs);
-      for (auto &kv : kfs)
-        dstCam->setKeyframeWithoutUndo(kv.first + dstOffset, kv.second);
-      // The junction keyframe at dstOffset was set by addRazorKeyframes (step 7a)
-      // to the first-shot's interpolated value. Override it with the second shot's
-      // first camera keyframe value so the junction is clean.
-      // If srcCam has no explicit keyframe at frame 0, we use its first keyframe;
-      // if it has no keyframes at all, addRazorKeyframes already set the right hold.
-      if (!kfs.empty()) {
-        dstCam->setKeyframeWithoutUndo(dstOffset, kfs.begin()->second);
-      }
-    }
+    if (srcCam && dstCam) copyKeys(srcCam, dstCam);
   }
+
+  srcKeys.shiftBy(0);
 
   // Step 7b: boundary keyframe at end of new segment.
   addRazorKeyframes(dstCl, dstOffset + srcDuration - 1);
 
   dstXsh->updateFrameCount();
 }
+
+static void removeXDNoteCol(TXsheet *subXsh, const std::string &name);
+static void addXDNoteCol(TXsheet *subXsh, int startRow, int count,
+                         const std::string &name, bool keysMoved = false);
 
 namespace ZtoryShotOps {
 std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
@@ -8099,6 +8163,9 @@ std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
       if (m->shot(i).xsheetColumn == col) return &m->shot(i);
     return nullptr;
   };
+  // Without the rows a dissolve exposes over the neighbours, every column is as
+  // long as its shot.  The caller's resequence puts them back.
+  teardownCrossDissolves(xsh);
   // In timeline order.
   std::sort(cols.begin(), cols.end(), [xsh](int a, int b) {
     int r0a = 0, r1a = 0, r0b = 0, r1b = 0;
@@ -8116,14 +8183,35 @@ std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
   TXshChildLevel *dstCl = childOf(dstCol, dstR0, dstR1);
   if (!dstCl) return removed;
   int appendAt     = dstR1 + 1;
-  int dstDuration  = dstR1 - dstR0 + 1;
-  int lastFrameNum = dstDuration;  // 1-based frame index for continuation
+  // Rows of its sub-scene: the held frames of an incoming dissolve stay at the
+  // top, those of the outgoing one go with the cut they belonged to.
+  const int dstHead = xdInHeadOffset(dstCl->getXsheet());
+  int dstDuration   = dstHead + dstR1 - dstR0 + 1;
+  int lastFrameNum  = dstDuration;  // 1-based frame index for continuation
   if (before) backupChildForUndo(dstCol, *before);
+  // Where the rows of each shot end up, for the undo (ZtoryRowsMove).
+  auto snapIndex = [before](int col) {
+    for (int i = 0; before && i < (int)before->shots.size(); i++)
+      if (before->shots[i].data.xsheetColumn == col) return i;
+    return -1;
+  };
+  const int dstBefore = snapIndex(dstCol);
+  int dstAfter        = dstBefore;
+  for (int i = 1; i < (int)cols.size(); i++)
+    if (snapIndex(cols[i]) >= 0 && snapIndex(cols[i]) < dstBefore) dstAfter--;
+  if (before) before->moves = {{dstAfter, 0, dstBefore, 0, dstDuration}};
   // Materialize held cells, then trim to the timeline duration: frames of the
   // sub-scene beyond it (hidden from the main xsheet) would overlap the
   // incoming content, inserted from row dstDuration.
-  materializeCells(dstCl, dstDuration);
-  trimChildXsheetTo(dstCl, dstDuration);
+  {
+    ColumnsUnlocked unlocked(dstCl->getXsheet());
+    materializeCells(dstCl, dstDuration);
+    // A movement that goes on past the cut keeps its value there.
+    addRazorKeyframes(dstCl, dstDuration - 1);
+    trimChildXsheetTo(dstCl, dstDuration);
+    removeXDNoteCol(dstCl->getXsheet(), kXDOutName);
+  }
+  if (ShotData *dstShot = shotAt(dstCol)) dstShot->transitionFrames = 0;
   std::vector<int> srcCols;
   for (int i = 1; i < (int)cols.size(); i++) {
     const int srcCol      = cols[i];
@@ -8133,17 +8221,28 @@ std::vector<TXshLevelP> mergeShotColumns(std::vector<int> cols,
     srcColumn->getRange(r0, r1, /*ignoreLastStop=*/true);
     const int duration    = r1 - r0 + 1;
     TXshChildLevel *srcCl = childOf(srcCol, r0, r1);
+    TXsheet *srcXsh       = srcCl ? srcCl->getXsheet() : nullptr;
+    const int srcHead     = xdInHeadOffset(srcXsh);
+    // The last shot's outgoing dissolve becomes the merged shot's.
+    const int tail = i + 1 == (int)cols.size() ? xdOutTailCount(srcXsh) : 0;
     // Its panels follow, with their texts and lights: they went away with the
     // source shot, and the dialogue of every shot but the first was lost.
     ShotData *dstShot = shotAt(dstCol), *srcShot = shotAt(srcCol);
     if (dstShot && srcShot)
       for (PanelData pd : srcShot->panels) {
+        pd.startFrame = std::max(0, pd.startFrame - srcHead);
         if (pd.startFrame >= duration) continue;
         pd.startFrame += lastFrameNum;
         dstShot->panels.push_back(pd);
       }
+    if (dstShot && srcShot && tail > 0)
+      dstShot->transitionFrames = srcShot->transitionFrames;
+    if (before)
+      before->moves.push_back(
+          {dstAfter, lastFrameNum, snapIndex(srcCol), srcHead, duration});
     // New columns per shot, shared camera, boundary keys at the junction.
-    mergeChildXsheetContent(dstCl, srcCl, lastFrameNum, duration);
+    mergeChildXsheetContent(dstCl, srcCl, lastFrameNum, duration + tail, srcHead);
+    addXDNoteCol(dstCl->getXsheet(), lastFrameNum + duration, tail, kXDOutName);
     for (int r = 0; r < duration; r++)
       xsh->setCell(appendAt + r, dstCol, TXshCell(dstCl, TFrameId(++lastFrameNum)));
     appendAt += duration;
@@ -8296,6 +8395,9 @@ static void movePanelsToSecondHalf(int col, int newCol, int splitRel) {
     pd.notes.clear();
     moved.insert(moved.begin(), pd);
   }
+  // The outgoing dissolve is the second half's now.
+  model->shot(to).transitionFrames   = model->shot(from).transitionFrames;
+  model->shot(from).transitionFrames = 0;
   // Durations are counted again by the Board, from the two sub-scenes.
   first                  = std::move(kept);
   model->shot(to).panels = std::move(moved);
@@ -8328,12 +8430,19 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   // ignoreLastStop=true: exclude the trailing SFH placed by resequenceXsheet()
   // so that totalDuration and secondHalf are the real frame counts.
   srcColumn->getRange(r0, r1, /*ignoreLastStop=*/true);
-  // splitRel = # frames that stay in the original shot (rows r0..splitFrame-1)
-  int splitRel = splitFrame - r0;
-  if (splitRel <= 0 || splitRel >= r1 - r0 + 1) return;
-
+  {
+    int start = r0, length = r1 - r0 + 1;
+    ZtoryShotOps::shotTrueSpan(mainXsh, col, start, length);
+    if (splitFrame <= start || splitFrame >= start + length) return;
+  }
+  // Without the rows a dissolve exposes over the neighbours; resequenceXsheet()
+  // puts them back.
+  ZtoryShotOps::teardownCrossDissolves(mainXsh);
+  srcColumn->getRange(r0, r1, /*ignoreLastStop=*/true);
+  // frames that stay in the original shot (rows r0..splitFrame-1)
+  const int splitMain = splitFrame - r0;
   int totalDuration = r1 - r0 + 1;
-  int secondHalf    = totalDuration - splitRel;  // frames for the new shot
+  int secondHalf    = totalDuration - splitMain;  // frames for the new shot
 
   // Grab original child level before cloning.
   TXshChildLevel *origCL = nullptr;
@@ -8344,6 +8453,12 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
       break;
     }
   }
+  if (!origCL) return;
+  // The same cut in ROWS of the sub-scene, where the held frames of the
+  // incoming dissolve come first and those of the outgoing one last.
+  const int splitRel = ZtoryShotOps::xdInHeadOffset(origCL->getXsheet()) + splitMain;
+  const int subRows  = splitRel + secondHalf +
+                      ZtoryShotOps::xdOutTailCount(origCL->getXsheet());
 
   // ── Step 0: pristine backup of the original sub-scene for a lossless undo ──
   // The split mutates origCL IN PLACE (trimChildXsheetTo below removes the tail
@@ -8352,7 +8467,17 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   // gone.  Clone origCL into a standalone level NOW (cloneChild deep-copies the
   // whole sub-scene), orphan its column, and repoint the `before` snapshot at the
   // clone — so undo restores every original drawing.
-  if (origCL) backupChildForUndo(col, before);  // same helper as the merges
+  backupChildForUndo(col, before);  // same helper as the merges
+  for (int i = 0; i < (int)before.shots.size(); i++)
+    if (before.shots[i].data.xsheetColumn == col)
+      before.moves = {{i, 0, i, 0, splitRel}, {i + 1, 0, i, splitRel, secondHalf}};
+
+  // The clone copies the columns unlocked: it takes its locks at the end.
+  std::vector<int> lockedCols;
+  for (int c = 0; c < origCL->getXsheet()->getColumnCount(); c++)
+    if (TXshColumn *column = origCL->getXsheet()->getColumn(c))
+      if (column->isLocked(false)) lockedCols.push_back(c);
+  ZtoryShotOps::ColumnsUnlocked unlocked(origCL->getXsheet());
 
   // ── Step 1: materialize held cells for the full shot duration ──────────────
   // Tahoma2D stores drawing cells only at transition points; intermediate
@@ -8360,7 +8485,7 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   // after trim/shift neither shot has gaps at the cut boundary.
   // fillToEnd=true: fill holds all the way to totalDuration-1 so that
   // shiftChildXsheetBy can find real cells even when splitRel > lastContent.
-  materializeCells(origCL, totalDuration, /*fillToEnd=*/true);
+  materializeCells(origCL, subRows, /*fillToEnd=*/true);
 
   // ── Step 2: bake boundary keyframes BEFORE cloning ────────────────────────
   // Adding keyframes to origCL now means the clone inherits them automatically.
@@ -8386,6 +8511,7 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   // ── Step 4: Trim original child xsheet to splitRel frames ─────────────────
   // Also removes stage-object keyframes beyond the cut point.
   trimChildXsheetTo(origCL, splitRel);
+  removeXDNoteCol(origCL->getXsheet(), kXDOutName);
 
   // ── Step 4b: Place SFH at frame splitRel in Shot 1's sub-scene columns ─────
   // After materialization + trim, every frame 0..splitRel-1 that had content
@@ -8397,7 +8523,8 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
     int origNCols = origXsh->getColumnCount();
     for (int c = 0; c < origNCols; c++) {
       TXshColumn *oc = origXsh->getColumn(c);
-      if (!oc || oc->isEmpty()) continue;
+      if (!oc || oc->isEmpty() || ZtoryShotOps::isDissolveNote(origXsh, c))
+        continue;
       int cr0 = 0, cr1 = 0;
       oc->getRange(cr0, cr1);
       if (cr1 < 0) continue;
@@ -8420,10 +8547,17 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
   // ── Step 5: Shift clone child xsheet left by splitRel ─────────────────────
   // Cells and keyframes at [splitRel..end] become [0..secondHalf-1].
   shiftChildXsheetBy(cloneCL, splitRel);
+  if (cloneCL) {
+    for (int c : lockedCols)
+      if (TXshColumn *column = cloneCL->getXsheet()->getColumn(c))
+        column->lock(true);
+    // Last: it may shift the columns after it.
+    removeXDNoteCol(cloneCL->getXsheet(), kXDInName);
+  }
 
   // ── Step 6: Fix main-xsheet columns ───────────────────────────────────────
   // Trim original column: remove the tail (secondHalf cells).
-  mainXsh->removeCells(r0 + splitRel, col, secondHalf);
+  mainXsh->removeCells(r0 + splitMain, col, secondHalf);
 
   // Rebuild clone column: wipe then repopulate with TFrameId(1..secondHalf).
   mainXsh->clearCells(r0, newCol, totalDuration + 2);
@@ -8759,14 +8893,16 @@ static void removeXDNoteCol(TXsheet *subXsh, const std::string &name) {
 }
 
 static void addXDNoteCol(TXsheet *subXsh, int startRow, int count,
-                         const std::string &name) {
+                         const std::string &name, bool keysMoved) {
   if (count <= 0) return;
   TXshSoundTextColumn *col = new TXshSoundTextColumn();
   col->setXsheet(subXsh);
   QList<QString> textList;
-  textList << QString("[ %1 %2f ]")
+  textList << QString("[ %1 %2f%3 ]")
                   .arg(QString::fromStdString(name))
-                  .arg(count);
+                  .arg(count)
+                  .arg(keysMoved ? QString(", ") + ZtoryShotOps::kKeysMovedNote
+                                 : QString());
   for (int i = 1; i < count; i++) textList << "";
   col->createSoundTextLevel(startRow, textList);
   // Append at the end so existing column indices are never shifted.
@@ -8923,6 +9059,7 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
 
   // ── Tail of A: extend / shrink hold at end of sub-scene ──────────────────
   if (subA) {
+    ZtoryShotOps::ColumnsUnlocked unlocked(subA);
     int lastRow = subLastRow(subA);
     if (lastRow >= 0) {
       if (delta > 0) {
@@ -8958,35 +9095,23 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
 
   // ── Head of B: insert / remove hold at start of sub-scene ────────────────
   int actualBDelta = 0; // actual shift applied (may be clamped per-column)
+  // The keys go with the drawings, unless the dissolve is an old one that left
+  // them behind: that one is taken away as it was made.
+  const bool keysMoved = ZtoryShotOps::headMovedKeys(subB);
   if (subB) {
-    if (delta > 0) {
-      actualBDelta = delta;
-      for (int c = 0; c < subB->getColumnCount(); c++) {
-        TXshColumn *sc = subB->getColumn(c);
-        if (!sc || sc->isEmpty() || sc->getSoundColumn() || sc->getSoundTextColumn()) continue;
-        subB->insertCells(0, c, delta);
-        TXshCell firstCell = subB->getCell(delta, c);
-        if (firstCell.isEmpty()) continue;
-        for (int r = 0; r < delta; r++)
-          subB->setCell(r, c, firstCell);
-      }
-    } else {
-      // The head holds were inserted at ROW 0 of every column (insertCells
-      // above), so they come away from row 0.  This used to remove from each
-      // column's FIRST cell: a column starting later in the shot (a drawing
-      // that appears in panel 3) lost its first real frames (2026-12-03).
-      // How many: the XD-in note says; A's XD-out half if the note is missing
-      // (the two are always written together).
-      const int headNow = xdNoteHalfCount(subB, kXDInName);
-      const int n       = qMin(-delta, headNow > 0 ? headNow : prevHalf);
-      actualBDelta      = -n;
-      if (n > 0) {
-        for (int c = 0; c < subB->getColumnCount(); c++) {
-          TXshColumn *sc = subB->getColumn(c);
-          if (!sc || sc->isEmpty() || sc->getSoundColumn() || sc->getSoundTextColumn()) continue;
-          subB->removeCells(0, c, n);
-        }
-      }
+    // How many rows to take away: the XD-in note says; A's XD-out half if the
+    // note is missing (the two are always written together).
+    const int headNow = xdNoteHalfCount(subB, kXDInName);
+    actualBDelta =
+        delta > 0 ? delta : -qMin(-delta, headNow > 0 ? headNow : prevHalf);
+    ZtoryShotOps::shiftSubSceneHead(subB, actualBDelta, keysMoved);
+    // The panels start at rows of the sub-scene: left where they were, the
+    // next count gave their texts to the panel before.
+    for (int si = 0; si < model->shotCount(); si++) {
+      if (getSubXsh(model->shot(si).xsheetColumn) != subB) continue;
+      for (PanelData &pd : model->shot(si).panels)
+        if (pd.startFrame > 0)
+          pd.startFrame = qMax(1, pd.startFrame + actualBDelta);
     }
     // Shift main-xsheet frame IDs for colB by actualBDelta
     if (actualBDelta != 0) {
@@ -9022,7 +9147,7 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
   if (subB) {
     removeXDNoteCol(subB, kXDInName);
     if (newHalf > 0)
-      addXDNoteCol(subB, 0, newHalf, kXDInName);
+      addXDNoteCol(subB, 0, newHalf, kXDInName, keysMoved);
   }
 
   // Live-update the play range if colA or colB is currently open in SHOTEDITOR,
@@ -9109,24 +9234,6 @@ int subContentLastRow(TXsheet *sub) {
   return last;
 }
 
-// clearCells/setCell refuse a locked column: a locked background would stay
-// short while the rest of the panel grows.  Unlock for the edit only.
-struct PanelFitUnlock {
-  std::vector<TXshColumn *> m_relock;
-  PanelFitUnlock(TXsheet *sub, const std::vector<int> &cols) {
-    for (int c : cols) {
-      TXshColumn *column = sub->getColumn(c);
-      if (column && column->isLocked(false)) {
-        column->lock(false);
-        m_relock.push_back(column);
-      }
-    }
-  }
-  ~PanelFitUnlock() {
-    for (TXshColumn *column : m_relock) column->lock(true);
-  }
-};
-
 struct PanelFitCells {
   int fromRow = 0, rowCount = 0;
   std::vector<std::pair<int, std::vector<TXshCell>>> cols;
@@ -9148,7 +9255,7 @@ PanelFitCells capturePanelFitCells(TXsheet *sub, const std::vector<int> &cols,
 void restorePanelFitCells(TXsheet *sub, const PanelFitCells &s) {
   std::vector<int> cols;
   for (auto &pc : s.cols) cols.push_back(pc.first);
-  PanelFitUnlock unlock(sub, cols);
+  ZtoryShotOps::ColumnsUnlocked unlock(sub, cols);
   for (auto &pc : s.cols) {
     sub->clearCells(s.fromRow, pc.first, s.rowCount);
     for (int i = 0; i < s.rowCount; i++)
@@ -9278,7 +9385,7 @@ TUndo *fitLastPanel(TXshChildLevel *cl, int netDuration) {
   const int span = end + std::max(delta, 0) - from;
   PanelFitCells before = capturePanelFitCells(sub, cols, from, span);
   {
-    PanelFitUnlock unlock(sub, cols);
+    ZtoryShotOps::ColumnsUnlocked unlock(sub, cols);
     for (int c : cols) {
       std::vector<TXshCell> moved;
       for (int r = insertRow; r < end; r++) moved.push_back(sub->getCell(r, c));
