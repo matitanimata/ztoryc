@@ -94,7 +94,9 @@ protected:
     eCamstandTransparent43 = 0x20,  // obsoleto, solo per retrocompatibilita'
     eInvertedMask          = 0x80,
     eRenderMask            = 0x100, // Obsolete but don't remove or it may impact older scens
-    eAlphaLocked           = 0x200
+    eAlphaLocked           = 0x200,
+    // Ztoryc. Far from the bits above, which Tahoma2D adds in sequence.
+    ePanelExcluded         = 0x10000
   };
 
   TRaster32P m_icon;
@@ -212,6 +214,14 @@ Set column status look to \b on.
 \sa isLocked()
 */
   void lock(bool on);
+
+  /*!
+Ztoryc: true if the column, or the folder it is in, opens no storyboard panel
+with its drawings and keys. It says nothing about visibility.
+\sa setExcludedFromPanels()
+*/
+  bool isExcludedFromPanels(bool checkFolder = true) const;
+  void setExcludedFromPanels(bool on);
 
   /*!
 Return true if column is a mask.

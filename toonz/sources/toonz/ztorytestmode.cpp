@@ -13,6 +13,13 @@
 #include "ztorymouthapply.h"
 #include "ztorymouthlibrary.h"
 #include "ztoryautomatte.h"
+#include "ztorypanelexclude.h"
+#include "ztoryundo.h"
+#include "subscenecommand.h"
+#include "toonz/txshfoldercolumn.h"
+#include "toonz/tcolumnhandle.h"
+#include "toonz/tframehandle.h"
+#include <QMenu>
 #include "tvectorimage.h"
 #include "tstroke.h"
 #include "toonz/palettecontroller.h"
@@ -53,6 +60,7 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QTextStream>
+#include <QCryptographicHash>
 #include <QTimer>
 #include <QWidget>
 
@@ -375,6 +383,105 @@ static void ztoryArmSceneTest() {
                 cols2, xsh->getColumnCount());
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      // «excludehidden[:save]»: the Board's «Exclude Hidden Columns» with no
+      // dialog, then undo and redo; every step prints the panels and a digest
+      // of their texts, so before and after the undo can be compared.
+      if (action.startsWith("excludehidden")) {
+        auto print = [m](const char *when) {
+          int panels = 0;
+          QCryptographicHash texts(QCryptographicHash::Sha1);
+          QStringList counts;
+          for (int i = 0; i < m->shotCount(); i++) {
+            panels += (int)m->shot(i).panels.size();
+            counts << QString("%1=%2").arg(m->shot(i).label())
+                          .arg(m->shot(i).panels.size());
+            for (const PanelData &pd : m->shot(i).panels)
+              texts.addData(QString("%1|%2|%3|%4\n").arg(pd.startFrame)
+                                .arg(pd.dialog, pd.action, pd.notes).toUtf8());
+          }
+          fprintf(stderr, "[ZTORY] scenetest: %s panels=%d texts=%s | %s\n",
+                  when, panels, texts.result().toHex().left(10).constData(),
+                  qPrintable(counts.join(' ')));
+        };
+        print("start");
+        const int marked = ZtoryPanelExclude::excludeHiddenForTest();
+        fprintf(stderr, "[ZTORY] scenetest: marked %d columns\n", marked);
+        print("excluded");
+        if (marked) {
+          TUndoManager::manager()->undo();
+          print("undo");
+          TUndoManager::manager()->redo();
+          print("redo");
+        }
+        // «excludehidden:inside»: the column menu's item from inside sh030,
+        // the eye switched on and off, a folder, then a merge.
+        if (action.endsWith(":inside")) {
+          TUndoManager::manager()->undo();
+          TApp *app = TApp::instance();
+          TXsheet *top = app->getCurrentXsheet()->getXsheet();
+          const int shotCol = m->shot(2).xsheetColumn;
+          int r0 = 0, r1 = 0;
+          top->getColumn(shotCol)->getRange(r0, r1);
+          app->getCurrentColumn()->setColumnIndex(shotCol);
+          app->getCurrentFrame()->setFrame(r0);
+          ztoryOpenSubXsheet();
+          TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
+          auto toggle = [&](int c) {
+            QMenu menu;
+            ZtoryPanelExclude::addColumnActions(&menu, xsh, c);
+            if (menu.actions().isEmpty()) return QString("no item");
+            QAction *a = menu.actions().first();
+            const QString text = QString("%1 checked=%2 enabled=%3").arg(a->text())
+                                     .arg(a->isChecked()).arg(a->isEnabled());
+            a->trigger();
+            return text;
+          };
+          for (int c = 0; c < xsh->getColumnCount(); c++) {
+            if (!xsh->getColumn(c) || xsh->getColumn(c)->isEmpty() ||
+                xsh->getColumn(c)->isCamstandVisible())
+              continue;
+            const QString text = toggle(c);
+            print(qPrintable(QString("inside=%1 col %2 [%3]")
+                                 .arg(xsh != top).arg(c).arg(text)));
+          }
+          TUndoManager::manager()->undo();
+          print("inside, undo one");
+          TUndoManager::manager()->redo();
+          for (int c = 0; c < xsh->getColumnCount(); c++)
+            if (xsh->getColumn(c))
+              xsh->getColumn(c)->setCamstandVisible(
+                  !xsh->getColumn(c)->isCamstandVisible(false));
+          emit m->panelRulesChanged({shotCol});
+          print("every eye switched");
+          while (m->shot(2).panels.size() < 21 &&
+                 TUndoManager::manager()->undo()) {}
+          print("inside, all undone");
+          const int folderId = xsh->getNewFolderId(), last = xsh->getColumnCount();
+          for (int c = 0; c < last; c++)
+            if (xsh->getColumn(c) && !xsh->getColumn(c)->isEmpty())
+              xsh->getColumn(c)->setFolderId(folderId);
+          xsh->insertColumn(last, TXshColumn::eFolderType);
+          xsh->getColumn(last)->getFolderColumn()->setFolderColumnFolderId(folderId);
+          const QString folder = toggle(last), child = toggle(0);
+          print(qPrintable("all in a folder [" + folder + "] child [" + child + "]"));
+          fprintf(stderr, "[ZTORY] scenetest: child excluded=%d own=%d\n",
+                  xsh->getColumn(0)->isExcludedFromPanels(),
+                  xsh->getColumn(0)->isExcludedFromPanels(false));
+          ZtoryShotOps::closeSubScenes();
+          ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+          ZtoryShotOps::mergeShotColumns(
+              {m->shot(1).xsheetColumn, m->shot(2).xsheetColumn}, &before);
+          m->resequenceXsheet();
+          print("sh020 merged with sh030");
+        }
+        if (action.endsWith(":save")) {
+          const bool ok = IoCmd::saveAll();
+          fprintf(stderr, "[ZTORY] scenetest: %s\n", ok ? "saved" : "FAILED");
+        }
+        fflush(stderr);
+        QTimer::singleShot(3000, qApp, []() { _exit(0); });
         return;
       }
       if (action == "probe") {  // look only: nothing is written

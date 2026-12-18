@@ -119,6 +119,7 @@ set(MOC_HEADERS
     ztoryassetpreview.h
     ztorymouthlibrary.h
     ztoryautomatte.h
+    ztorypanelexclude.h
     ztoriglibrary.h
     ztorigclips.h
     ztorylipsync.h
@@ -298,6 +299,7 @@ set(SOURCES
     ztoryassetpreview.cpp
     ztorymouthlibrary.cpp
     ztoryautomatte.cpp
+    ztorypanelexclude.cpp
     ztoriglibrary.cpp
     ztorigclips.cpp
     ztorylipsync.cpp

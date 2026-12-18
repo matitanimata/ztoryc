@@ -1479,6 +1479,9 @@ signals:
   void sceneSaved();
   // Undo/redo of a shot operation (step 6): the model restores the xsheet and
   // the shots; the Boards stop following the xsheet meanwhile, then rebuild.
+  // Which columns open panels changed: the shots in these main columns have
+  // to be counted again (ztorypanelexclude.h).
+  void panelRulesChanged(const QVector<int> &mainCols);
   void shotsRestoreStarted();
   void shotsRestored();
 

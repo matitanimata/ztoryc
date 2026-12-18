@@ -897,6 +897,25 @@ void TXshColumn::lock(bool on) {
 
 //-----------------------------------------------------------------------------
 
+bool TXshColumn::isExcludedFromPanels(bool checkFolder) const {
+  if (checkFolder && !m_folderId.isEmpty()) {
+    TXshColumn *folder = getParentFolder();
+    if (folder && folder->isExcludedFromPanels()) return true;
+  }
+  return (m_status & ePanelExcluded) != 0;
+}
+
+//-----------------------------------------------------------------------------
+
+void TXshColumn::setExcludedFromPanels(bool on) {
+  if (on)
+    m_status |= ePanelExcluded;
+  else
+    m_status &= ~ePanelExcluded;
+}
+
+//-----------------------------------------------------------------------------
+
 bool TXshColumn::isMask() const { return (m_status & eMasked) != 0; }
 
 //-----------------------------------------------------------------------------

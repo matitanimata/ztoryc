@@ -228,6 +228,7 @@ QToolButton *m_lockBoardBtn = nullptr;  // Lock Storyboard (approved)
   // Tetto ai pannelli generati dai livelli in animazione piena — vedi
   // detectAndUpdatePanels(). Persistito in Ztoryc/MaxPanelsPerSecond.
   QSpinBox    *m_maxPanelsPerSecSpin;
+  QToolButton *m_excludeHiddenButton;
   // "Compact view": one card per shot (show only the current panel), with
   // ◀ ▶ to navigate panels in place.  Useful for animated scenes that generate
   // one panel per keyframe/frame.  Persisted in QSettings.

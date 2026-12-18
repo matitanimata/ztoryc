@@ -7965,6 +7965,12 @@ void mergeChildXsheetContent(TXshChildLevel *dstCl,
       if (!cell.isEmpty())
         dstXsh->setCell(dstOffset + r, dstColBase + c, cell);
     }
+    // «Exclude from Panels» goes with the drawings, also when it comes from
+    // the column's folder (the folder itself is not rebuilt here).
+    TXshColumn *srcColumn = srcXsh->getColumn(c);
+    TXshColumn *dstColumn = dstXsh->getColumn(dstColBase + c);
+    if (srcColumn && dstColumn && srcColumn->isExcludedFromPanels())
+      dstColumn->setExcludedFromPanels(true);
   }
 
   // Step 5: copy stage-object keyframes for drawing columns (shifted).

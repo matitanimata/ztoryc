@@ -2,6 +2,7 @@
 #include "xshcolumnviewer.h"
 #include "ztorymouthlibrary.h"
 #include "ztoryautomatte.h"
+#include "ztorypanelexclude.h"
 
 // Tnz6 includes
 #include "xsheetviewer.h"
@@ -1525,6 +1526,10 @@ void ColumnArea::DrawHeader::drawColumnName() const {
 
   if (o->isVerticalTimeline() && (col < 0 || isPegNarrow)) {
     QString rotatedName = QString::fromStdString(name);
+    if (ZtoryPanelExclude::showsSymbol(column))
+      ZtoryPanelExclude::drawSymbol(
+          p, QRect(columnName.center().x() - 6, columnName.bottom() - 14, 12, 12),
+          p.pen().color());
     p.save();
     p.translate(columnName.topRight());
     p.rotate(90);
@@ -1547,6 +1552,22 @@ void ColumnArea::DrawHeader::drawColumnName() const {
       else if (Preferences::instance()->getTimelineLayoutPreference() == "Roomy")
         vertAdj -= 3;
     }
+  }
+
+  // Ztoryc: this column opens no panel (ztorypanelexclude.h).
+  if (!isEmpty && col >= 0 && ZtoryPanelExclude::showsSymbol(column)) {
+    const int side = 12;
+    // In the timeline the name's rect runs past the visible header.
+    const int nameRight = columnName.right() + rightadj;
+    const int right     = o->isVerticalTimeline()
+                              ? nameRight
+                              : std::min(nameRight, area->visibleRegion()
+                                                            .boundingRect()
+                                                            .right() - 4);
+    const QRect symbol(right - side, columnName.center().y() - side / 2, side,
+                       side);
+    ZtoryPanelExclude::drawSymbol(p, symbol, p.pen().color());
+    rightadj -= nameRight - right + side + 3;
   }
 
   p.drawText(columnName.adjusted(leftadj, vertAdj, rightadj, vertAdj),
@@ -3901,6 +3922,9 @@ void ColumnArea::mouseMoveEvent(QMouseEvent *event) {
                Preferences::LoadOnDemand)
       m_tooltip = tr("%1 + Click to Toggle Thumbnail").arg(trModKey("Alt"));
   }
+  if (col >= 0 && ZtoryPanelExclude::showsSymbol(column))
+    m_tooltip += (m_tooltip.isEmpty() ? "" : "\n") +
+                 tr("Excluded from Panels: it opens no storyboard panel");
   update();
 }
 
@@ -4337,6 +4361,8 @@ void ColumnArea::contextMenuEvent(QContextMenuEvent *event) {
         folderToggle->setText(tr("Open Folder"));
       menu.addAction(folderToggle);
     }
+
+    ZtoryPanelExclude::addColumnActions(&menu, xsh, m_menuCol);
 
     menu.addAction(cmdManager->getAction(MI_FoldColumns));
     if (Preferences::instance()->isShowKeyframesOnXsheetCellAreaEnabled()) {

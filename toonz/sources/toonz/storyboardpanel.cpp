@@ -1,4 +1,5 @@
 #include "ztorymaingate.h"  // kInsideShotColor, currentShotName
+#include "ztorypanelexclude.h"
 #include "toonzqt/ztorytheme.h"
 #include "storyboardpanel.h"
 #include "ztorystoryboardlock.h"
@@ -1950,6 +1951,20 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   m_maxPanelsPerSecSpin->setToolTip(ppsLabel->toolTip());
   m_maxPanelsPerSecSpin->setStyleSheet("background:#333;color:#ddd;border:1px solid #555;");
 
+  m_excludeHiddenButton = new QToolButton();
+  m_excludeHiddenButton->setIcon(
+      ZtoryPanelExclude::symbolIcon(QColor("#ddd")));
+  m_excludeHiddenButton->setIconSize(QSize(18, 18));
+  m_excludeHiddenButton->setFixedSize(28, 28);
+  m_excludeHiddenButton->setToolTip(
+      tr("Exclude Hidden Columns from Panels...\n"
+         "The columns hidden now in the shots (references) stop opening "
+         "panels.\n"
+         "For one column: right-click its header, Exclude from Panels."));
+  m_excludeHiddenButton->setStyleSheet(
+      "QToolButton{background:transparent;border:none;border-radius:4px;}"
+      "QToolButton:hover{background:#555;}");
+
   // "Compact view" toggle: one card per shot (collapse panels), with ◀ ▶ on the
   // card to flip panels in place — keeps the Board light on animated scenes.
   m_collapsePanelsButton = new QToolButton();
@@ -2172,6 +2187,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   tb->addSpacing(8);
   tb->addWidget(ppsLabel);
   tb->addWidget(m_maxPanelsPerSecSpin);
+  tb->addWidget(m_excludeHiddenButton);
   tb->addSpacing(8);
   tb->addWidget(m_collapsePanelsButton);
   // No stretch here: the toolbar is wrapped in a DvScrollWidget below, so its
@@ -2398,6 +2414,26 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
     for (int si = 0; si < (int)m_shots.size(); si++) detectAndUpdatePanels(si);
     updateVisiblePreviews();
   });
+  // «Exclude from Panels» on a column (or its undo): count again the panels of
+  // the shots that use it.
+  connect(ZtoryModel::instance(), &ZtoryModel::panelRulesChanged, this,
+          [this](const QVector<int> &mainCols) {
+    for (int si = 0; si < (int)m_shots.size(); si++) {
+      if (!mainCols.contains(m_shots[si].data->xsheetColumn)) continue;
+      detectAndUpdatePanels(si);
+      for (PanelWidget *pw : m_shots[si].panels) pw->setPreviewPixmap(QPixmap());
+    }
+    QTimer::singleShot(0, this, [this]() { updateVisiblePreviews(); });
+  });
+  // The exclusion belongs to the storyboard workflow only (Franco).
+  m_excludeHiddenButton->setVisible(
+      ZtoryModel::instance()->isStoryboardWorkflow());
+  connect(ZtoryModel::instance(), &ZtoryModel::workflowChanged, this, [this]() {
+    m_excludeHiddenButton->setVisible(
+        ZtoryModel::instance()->isStoryboardWorkflow());
+  });
+  connect(m_excludeHiddenButton, &QToolButton::clicked, this,
+          [this]() { ZtoryPanelExclude::excludeHiddenColumns(this); });
   connect(m_numberingCombo, QOverload<int>::of(&QComboBox::activated),
           this, &StoryboardPanel::onNumberingChanged);
   // Locking checks the approvals and saves the file locked; unlocking asks
@@ -3243,6 +3279,17 @@ static void applyCameraOverlay(QPixmap &, const PanelData &, int panelIdx,
 // bastano (shot → personaggio → gruppo) e mettono un tetto al costo.
 static const int kZtoryExposedDepth = 3;
 
+// Does this column open panels? Not sound and notes (the cross-dissolve note
+// columns would add a boundary where they start and end), nor the columns
+// marked «Exclude from Panels» (references, see ztorypanelexclude.h). Whether
+// the column is VISIBLE does not matter: an eye switched off for a moment must
+// not add and remove panels (Franco, 2026-12-18).
+static bool ztoryOpensPanels(TXsheet *xsh, int col) {
+  TXshColumn *column = xsh->getColumn(col);
+  return column && !column->getSoundColumn() && !column->getSoundTextColumn() &&
+         !column->isExcludedFromPanels();
+}
+
 // Firma del disegno che una colonna ESPONE DAVVERO a una data riga.
 //
 // Per una colonna normale e' la cella. Per una colonna che espone una
@@ -3272,8 +3319,7 @@ static QString ztoryExposedSignature(TXsheet *xsh, int row, int col,
   const int subRow = cell.m_frameId.getNumber() - 1;
   QString sig;
   for (int c = 0; c < sub->getColumnCount(); c++) {
-    TXshColumn *sc = sub->getColumn(c);
-    if (!sc || sc->getSoundColumn() || sc->getSoundTextColumn()) continue;
+    if (!ztoryOpensPanels(sub, c)) continue;
     sig += "|" + ztoryExposedSignature(sub, subRow, c, depth - 1);
   }
   return sig;
@@ -3301,9 +3347,7 @@ static bool ztorySamePicture(TXsheet *xsh, int rowA, int rowB) {
   auto visible = [&](int row) {
     std::vector<Drawing> drawings;
     for (int c = 0; c < xsh->getColumnCount(); c++) {
-      TXshColumn *column = xsh->getColumn(c);
-      if (!column || column->getSoundColumn() || column->getSoundTextColumn())
-        continue;
+      if (!ztoryOpensPanels(xsh, c)) continue;
       const QString sig = ztoryExposedSignature(xsh, row, c, kZtoryExposedDepth);
       if (sig != "-") drawings.push_back({sig, c});
     }
@@ -4753,92 +4797,58 @@ static void applyCameraOverlay(QPixmap &px, const PanelData &pd, int panelIdx,
   p.end();
 }
 
-void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
-  if (shotIdx < 0 || shotIdx >= (int)m_shots.size()) return;
-  TApp *app = TApp::instance();
-  ToonzScene *scene = app->getCurrentScene()->getScene();
-  if (!scene) return;
+// What a shot's panels should be, read from its sub-scene: no panel, widget or
+// text is touched, so «Exclude Hidden Columns» can also ask it «what if».
+struct ZtoryPanelScan {
+  TXsheet *xsh    = nullptr;  // the shot's sub-scene; null = nothing to read
+  int duration    = 0;        // net, in timeline frames
+  bool emptySub   = false;    // the sub-scene has no frames at all
+  bool cameraMove = false;
+  int headHalf    = 0;      // sub rows before the shot (incoming dissolve)
+  std::vector<int> starts;  // sub-scene rows where a panel starts
+};
 
-  int mainCol = m_shots[shotIdx].data->xsheetColumn;
-  TXsheet *xsh = app->getCurrentXsheet()->getXsheet();
-  int timelineDuration;
+static ZtoryPanelScan ztoryScanPanels(int mainCol) {
+  ZtoryPanelScan scan;
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  if (!scene) return scan;
 
-  if (scene->getChildStack()->getAncestorCount() == 0) {
-    // Called from main-xsheet context (e.g. showEvent after sub-scene closed).
-    // Read the sub-scene xsheet directly from the shot's child level — do NOT
-    // iterate main-xsheet cells, which change m_frameId on every row and would
-    // create one panel per frame (thousands of bogus panels → hang).
-    TXsheet *mainXsh = xsh;
-    TXshColumn *mc = mainXsh ? mainXsh->getColumn(mainCol) : nullptr;
-    if (!mc) return;
-    int r0 = 0, r1 = 0;
-    // ignoreLastStop=true: drop the trailing Stop Frame Hold so timelineDuration
-    // is the shot's true length. Without it the +1 widens the panel-visibility
-    // filter (f < visibleEnd) below and lets a boundary frame through as a
-    // phantom 1-frame panel. r0/r1 are also reused below to locate the child
-    // level, so getRange always runs.
-    mc->getRange(r0, r1, /*ignoreLastStop=*/true);
-    timelineDuration = (r1 >= r0) ? r1 - r0 + 1 : 0;
-    // NET duration: shotTrueSpan excludes any exposed cross-dissolve overlap
-    // cells (the gross getRange above would inflate every panel's duration).
-    int ts = 0, td = 0;
-    if (ZtoryShotOps::shotTrueSpan(mainXsh, mainCol, ts, td))
-      timelineDuration = td;
-    if (timelineDuration <= 0) return;
-    xsh = nullptr;
-    for (int r = r0; r <= r1 && !xsh; r++) {
-      TXshCell cell = mainXsh->getCell(r, mainCol);
-      if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
-        xsh = cell.m_level->getChildLevel()->getXsheet();
-    }
-    if (!xsh) return;
-  } else {
-    // Called while inside the sub-scene — existing logic.
-    int depth = scene->getChildStack()->getAncestorCount();
-    timelineDuration = xsh->getFrameCount();  // fallback
-    AncestorNode *anc = scene->getChildStack()->getAncestorInfo(depth - 1);
-    if (anc && anc->m_xsheet) {
-      // NET duration (dissolve overlap excluded) — same as the main branch.
-      int ts = 0, td = 0;
-      if (ZtoryShotOps::shotTrueSpan(anc->m_xsheet, mainCol, ts, td)) {
-        timelineDuration = td;
-      } else if (TXshColumn *mc = anc->m_xsheet->getColumn(mainCol)) {
-        int r0 = 0, r1 = 0;
-        // ignoreLastStop=true: same SFH-inflation guard as the main-xsheet branch.
-        mc->getRange(r0, r1, /*ignoreLastStop=*/true);
-        if (r1 >= r0) timelineDuration = r1 - r0 + 1;
-      }
-    }
+  // Always from the TOP xsheet, also when a sub-scene is open: the open xsheet
+  // is the shot's own only one level down, and only for the open shot.
+  TXsheet *mainXsh = scene->getChildStack()->getTopXsheet();
+  TXshColumn *mc   = mainXsh ? mainXsh->getColumn(mainCol) : nullptr;
+  if (!mc) return scan;
+  int r0 = 0, r1 = 0;
+  // ignoreLastStop=true: drop the trailing Stop Frame Hold so timelineDuration
+  // is the shot's true length. Without it the +1 widens the panel-visibility
+  // filter (f < visibleEnd) below and lets a boundary frame through as a
+  // phantom 1-frame panel.
+  mc->getRange(r0, r1, /*ignoreLastStop=*/true);
+  int timelineDuration = (r1 >= r0) ? r1 - r0 + 1 : 0;
+  // NET duration: shotTrueSpan excludes any exposed cross-dissolve overlap
+  // cells (the gross getRange above would inflate every panel's duration).
+  int ts = 0, td = 0;
+  if (ZtoryShotOps::shotTrueSpan(mainXsh, mainCol, ts, td))
+    timelineDuration = td;
+  if (timelineDuration <= 0) return scan;
+  TXsheet *xsh = nullptr;
+  for (int r = r0; r <= r1 && !xsh; r++) {
+    TXshCell cell = mainXsh->getCell(r, mainCol);
+    if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
+      xsh = cell.m_level->getChildLevel()->getXsheet();
   }
+  if (!xsh) return scan;
+  scan.xsh      = xsh;
+  scan.duration = timelineDuration;
 
   int numCols = xsh->getColumnCount();
   int numFrames = xsh->getFrameCount();
   if (numFrames <= 0 || numCols <= 0) {
-    // Sub-scene completely empty (e.g. all drawings undone). Collapse to 1 panel
-    // so ghost widgets from a previous multi-panel state are removed (task 50).
-    Shot &shot = m_shots[shotIdx];
-    if ((int)shot.data->panels.size() != 1) {
-      while ((int)shot.data->panels.size() > 1) shot.data->panels.pop_back();
-      if (shot.data->panels.empty()) { PanelData pd; shot.data->panels.push_back(pd); }
-      shot.data->panels[0].startFrame = 0;
-      shot.data->panels[0].duration   = timelineDuration;
-      for (PanelWidget *pw : shot.panels) ztoryRetirePanelWidget(m_grid, pw);
-      shot.panels.clear();
-      addPanelWidget(shotIdx, 0);
-      renumberAll();
-      rebuildGrid();
-      ZtoryModel::instance()->notifyShotEdited(shot.data.get());
-    }
-    return;
+    scan.emptySub = true;
+    return scan;
   }
 
-  // Sound and SoundText (note) columns must not drive panel detection: the
-  // cross-dissolve XD-out/XD-in note columns would otherwise create a spurious
-  // panel boundary where they start/end.
-  auto isCountedCol = [&](int c) -> bool {
-    TXshColumn *col = xsh->getColumn(c);
-    return col && !col->getSoundColumn() && !col->getSoundTextColumn();
-  };
+  auto isCountedCol = [&](int c) { return ztoryOpensPanels(xsh, c); };
 
   // A single camera keyframe means a static framing — no actual movement,
   // so it must not create a panel boundary.  Only trigger on camera keyframes
@@ -4980,6 +4990,49 @@ void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
   for (int f : allPanelFrames)
     if (f < visibleEnd) panelFrames.push_back(f);
   if (panelFrames.empty()) panelFrames.push_back(0);
+
+  scan.starts     = panelFrames;
+  scan.headHalf   = headHalf;
+  scan.cameraMove = useCameraKeys;
+  return scan;
+}
+
+int ZtoryPanelExclude::countPanels(int mainCol) {
+  const ZtoryPanelScan scan = ztoryScanPanels(mainCol);
+  return scan.xsh ? std::max(1, (int)scan.starts.size()) : 0;
+}
+
+void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
+  if (shotIdx < 0 || shotIdx >= (int)m_shots.size()) return;
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  const ZtoryPanelScan scan =
+      ztoryScanPanels(m_shots[shotIdx].data->xsheetColumn);
+  if (!scene || !scan.xsh) return;
+  TXsheet *xsh               = scan.xsh;
+  const int timelineDuration = scan.duration;
+  if (scan.emptySub) {
+    // Sub-scene completely empty (e.g. all drawings undone). Collapse to 1 panel
+    // so ghost widgets from a previous multi-panel state are removed (task 50).
+    Shot &shot = m_shots[shotIdx];
+    if ((int)shot.data->panels.size() != 1) {
+      while ((int)shot.data->panels.size() > 1) shot.data->panels.pop_back();
+      if (shot.data->panels.empty()) { PanelData pd; shot.data->panels.push_back(pd); }
+      shot.data->panels[0].startFrame = 0;
+      shot.data->panels[0].duration   = timelineDuration;
+      for (PanelWidget *pw : shot.panels) ztoryRetirePanelWidget(m_grid, pw);
+      shot.panels.clear();
+      addPanelWidget(shotIdx, 0);
+      renumberAll();
+      rebuildGrid();
+      ZtoryModel::instance()->notifyShotEdited(shot.data.get());
+    }
+    return;
+  }
+
+  const std::vector<int> &panelFrames = scan.starts;
+  const bool useCameraKeys            = scan.cameraMove;
+  const int headHalf                  = scan.headHalf;
+  const int visibleEnd                = timelineDuration + headHalf;
 
   // Per-panel durations in TIMELINE frames. Boundaries are sub rows, but the
   // partials must add up to the NET timelineDuration: the first panel absorbs
