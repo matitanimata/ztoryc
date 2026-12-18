@@ -118,6 +118,35 @@ void notifyMarks(const QVector<int> &mainCols) {
   app->getCurrentXsheet()->notifyXsheetChanged();
 }
 
+// Typing in a panel is not an undoable step: what was written after the command
+// has to survive its undo.  |left| is how the command left the panels, |now|
+// how they are: every text that differs goes into |target|, in the panel that
+// starts there or in the one that covers that frame.
+void keepLaterTexts(const std::vector<PanelData> &left,
+                    const std::vector<PanelData> &now,
+                    std::vector<PanelData> &target) {
+  for (const PanelData &panel : now) {
+    const PanelData *old = nullptr;
+    for (const PanelData &p : left)
+      if (p.startFrame == panel.startFrame) old = &p;
+    PanelData *to = nullptr;
+    for (PanelData &p : target)
+      if (p.startFrame <= panel.startFrame &&
+          (!to || p.startFrame >= to->startFrame))
+        to = &p;
+    if (!to) continue;
+    for (QString PanelData::*text :
+         {&PanelData::dialog, &PanelData::action, &PanelData::notes}) {
+      const QString written = panel.*text;
+      if (written == (old ? old->*text : QString())) continue;
+      if (to->startFrame == panel.startFrame)
+        to->*text = written;
+      else if (!written.isEmpty())
+        to->*text += (to->*text).isEmpty() ? written : "\n" + written;
+    }
+  }
+}
+
 // The panels are kept, not counted again: a panel that goes away gives its
 // texts to the one before it, and counting could not tell them apart later.
 class UndoPanelExclude final : public TUndo {
@@ -125,14 +154,18 @@ class UndoPanelExclude final : public TUndo {
   bool m_on;
   ShotPanels m_before, m_after;
 
-  void apply(bool on, const ShotPanels &panels) const {
+  void apply(bool on, const ShotPanels &panels, const ShotPanels &left) const {
     setMarks(m_paths, on);
     QVector<int> cols;
     for (const auto &entry : panels) {
       ZtoryShotList::Ptr shot =
           ZtoryModel::instance()->shotPtrForColumn(entry.first);
       if (!shot) continue;
-      shot->panels = entry.second;
+      std::vector<PanelData> restored = entry.second;
+      const auto was                  = left.find(entry.first);
+      if (was != left.end())
+        keepLaterTexts(was->second, shot->panels, restored);
+      shot->panels = std::move(restored);
       ZtoryModel::instance()->notifyShotEdited(shot.get());
       cols.push_back(entry.first);
     }
@@ -147,8 +180,8 @@ public:
       , m_before(std::move(before))
       , m_after(std::move(after)) {}
 
-  void undo() const override { apply(!m_on, m_before); }
-  void redo() const override { apply(m_on, m_after); }
+  void undo() const override { apply(!m_on, m_before, m_after); }
+  void redo() const override { apply(m_on, m_after, m_before); }
   int getSize() const override { return sizeof(*this); }
   QString getHistoryString() override {
     return m_on ? QObject::tr("Exclude from Panels")

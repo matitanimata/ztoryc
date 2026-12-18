@@ -419,6 +419,30 @@ static void ztoryArmSceneTest() {
         // «excludehidden:inside»: the column menu's item from inside sh030,
         // the eye switched on and off, a folder, then a merge.
         if (action.endsWith(":inside")) {
+          // Texts written after the command, in the first and last panel of
+          // sh030: they stay after the undo and after the redo.
+          auto written = [m](const char *when) {
+            int found = 0;
+            for (const PanelData &p : m->shot(2).panels)
+              found += p.dialog.count("WRITTEN LATER") +
+                       p.notes.count("LATER NOTE");
+            fprintf(stderr, "[ZTORY] scenetest: later texts %s: %d of 2 (%d panels)\n",
+                    when, found, (int)m->shot(2).panels.size());
+          };
+          ShotData &typed = m->shot(2);
+          const QString oldDialog = typed.panels.front().dialog,
+                        oldNotes  = typed.panels.back().notes;
+          typed.panels.front().dialog = "WRITTEN LATER";
+          typed.panels.back().notes   = "LATER NOTE";
+          m->notifyShotEdited(&typed);
+          written("typed");
+          TUndoManager::manager()->undo();
+          written("undo");
+          TUndoManager::manager()->redo();
+          written("redo");
+          m->shot(2).panels.front().dialog = oldDialog;
+          m->shot(2).panels.back().notes   = oldNotes;
+          m->notifyShotEdited(&m->shot(2));
           TUndoManager::manager()->undo();
           TApp *app = TApp::instance();
           TXsheet *top = app->getCurrentXsheet()->getXsheet();

@@ -1477,11 +1477,11 @@ signals:
   // only a scene save makes that copy official — so "close without saving"
   // discards the thumbnails too (Franco, 2026-09-23).
   void sceneSaved();
-  // Undo/redo of a shot operation (step 6): the model restores the xsheet and
-  // the shots; the Boards stop following the xsheet meanwhile, then rebuild.
   // Which columns open panels changed: the shots in these main columns have
   // to be counted again (ztorypanelexclude.h).
   void panelRulesChanged(const QVector<int> &mainCols);
+  // Undo/redo of a shot operation (step 6): the model restores the xsheet and
+  // the shots; the Boards stop following the xsheet meanwhile, then rebuild.
   void shotsRestoreStarted();
   void shotsRestored();
 
