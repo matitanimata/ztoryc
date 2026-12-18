@@ -140,7 +140,7 @@ void KeyframeSetter::selectKeyframe(int kIndex) {
 }
 
 // set key frame at frame and returns its index
-int KeyframeSetter::createKeyframe(double frame) {
+int KeyframeSetter::createKeyframe(double frame, bool keepCurve) {
   /*--- If there is already a keyframe there, just return its Index ---*/
   int kIndex = m_param->getClosestKeyframe(frame);
   if (kIndex >= 0 && m_param->getKeyframe(kIndex).m_frame == frame) {
@@ -156,7 +156,8 @@ int KeyframeSetter::createKeyframe(double frame) {
   // Remembered before the branches below decide the new key's type: with the
   // option on, the tangents get recomputed at the end and the type they chose
   // is replaced by SpeedInOut anyway.
-  const bool autoBezier = Preferences::instance()->isAutoBezierKeysEnabled();
+  const bool autoBezier =
+      !keepCurve && Preferences::instance()->isAutoBezierKeysEnabled();
 
   setStep(Preferences::instance()->getAnimationStep());
 
@@ -222,6 +223,28 @@ int KeyframeSetter::createKeyframe(double frame) {
         setType(ka.m_type);
       } else
         setType(ka.m_type);
+    }
+  }
+
+  // Outside the old keys the curve was constant.  setType() above lines the
+  // handles up with the ones on the other side of the old key, so a movement
+  // arriving at speed would run past its last value: flatten only the new
+  // segment, and leave the movement as it is.
+  if (keepCurve && kCount >= 2 && (m_kIndex == 0 || m_kIndex == kCount - 1)) {
+    const int a        = m_kIndex == 0 ? 0 : kCount - 2;
+    TDoubleKeyframe ka = m_param->getKeyframe(a);
+    TDoubleKeyframe kb = m_param->getKeyframe(a + 1);
+    if (ka.m_type == TDoubleKeyframe::SpeedInOut) {
+      m_undo->addKeyframe(a);
+      m_undo->addKeyframe(a + 1);
+      if (ka.m_speedIn.y != 0.0) ka.m_linkedHandles = false;
+      if (kb.m_speedOut.y != 0.0) kb.m_linkedHandles = false;
+      ka.m_speedOut.y = 0.0;
+      kb.m_speedIn.y  = 0.0;
+      std::map<int, TDoubleKeyframe> keyframes;
+      keyframes[a]     = ka;
+      keyframes[a + 1] = kb;
+      m_param->setKeyframes(keyframes);
     }
   }
 

@@ -375,7 +375,9 @@ with the frame.
   Keyframe getKeyframe(int frame) const;
 
   void setKeyframeWithoutUndo(int frame, const Keyframe &);
-  void setKeyframeWithoutUndo(int frame);
+  //! keepCurves (Ztoryc): for the keys that a cut or a merge puts at the
+  //! boundary; they must not change any movement, whatever the preferences.
+  void setKeyframeWithoutUndo(int frame, bool keepCurves = false);
   //! Ztoryc: every segment from the keys at frame to a neighbour key of the
   //! SAME value becomes a hold (Linear), on the stage channels and the
   //! plastic pose: two identical poses must not move between them. Called

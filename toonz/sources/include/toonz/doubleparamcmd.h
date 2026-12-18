@@ -89,7 +89,10 @@ public:
   // (if a keyframe already exists at frame then it is equivalent to
   // selectKeyframe)
   // note: call createKeyframe() when no other keyframes are selected
-  int createKeyframe(double frame);
+  // keepCurve (Ztoryc): the new key must not change any value of the curve, as
+  // the keys a cut or a merge puts at the boundary: no auto bezier tangents,
+  // and a flat segment when the key falls before the first or after the last
+  int createKeyframe(double frame, bool keepCurve = false);
 
   bool isSelected(int index) const { return m_indices.count(index) > 0; }
 

@@ -78,6 +78,8 @@
 #include "toonz/levelset.h"
 #include <QXmlStreamReader>
 #include "toonz/tstageobject.h"
+#include "tdoubleparam.h"
+#include "tdoublekeyframe.h"
 #include "toonz/tstageobjecttree.h"
 #include "toonz/tstageobjectid.h"
 #include "toonz/txshleveltypes.h"
@@ -7750,11 +7752,11 @@ static void addRazorKeyframes(TXshChildLevel *cl, int frame) {
   for (int c = 0; c < numCols; c++) {
     TStageObject *obj =
         tree->getStageObject(TStageObjectId::ColumnId(c), false);
-    if (obj) obj->setKeyframeWithoutUndo(frame);
+    if (obj) obj->setKeyframeWithoutUndo(frame, /*keepCurves=*/true);
   }
   TStageObject *cam =
       tree->getStageObject(TStageObjectId::CameraId(0), false);
-  if (cam) cam->setKeyframeWithoutUndo(frame);
+  if (cam) cam->setKeyframeWithoutUndo(frame, /*keepCurves=*/true);
 }
 
 // Helper: materialize "hold" cells in a child xsheet.
@@ -7924,6 +7926,55 @@ static void shiftChildXsheetBy(TXshChildLevel *cl, int offset) {
   xsh->updateFrameCount();
 }
 
+// Gives a column created by the merge the state of the one it comes from: eye,
+// preview, lock, opacity, mask, filter, «Exclude from Panels».  Without it a
+// reference hidden in the second shot came back visible.  Folders are not
+// rebuilt by the merge, so what a column got from its folder becomes its own;
+// insertColumn() may have put the new one in a folder of the first shot.
+static void copyColumnState(const TXshColumn *src, TXshColumn *dst,
+                            int frameOffset) {
+  dst->removeFromAllFolders();
+  dst->setCamstandVisible(src->isCamstandVisible());
+  dst->setPreviewVisible(src->isPreviewVisible());
+  dst->lock(src->isLocked());
+  dst->setExcludedFromPanels(src->isExcludedFromPanels());
+  dst->setIsMask(src->isMask());
+  dst->setInvertedMask(src->isInvertedMask());
+  dst->setMaskScope(src->getMaskScope());
+  dst->setAlphaLocked(src->isAlphaLocked());
+  dst->setOpacity(src->getOpacity());
+  dst->setColorFilterId(src->getColorFilterId());
+  dst->setColorTag(src->getColorTag());
+
+  const TDoubleParam *srcCurve = src->getOpacityCurve();
+  TDoubleParam *dstCurve       = dst->getOpacityCurve();
+  dstCurve->setDefaultValue(srcCurve->getDefaultValue());
+  std::map<int, TDoubleKeyframe> keys;
+  for (int k = 0; k < srcCurve->getKeyframeCount(); k++) {
+    keys[k] = srcCurve->getKeyframe(k);
+    keys[k].m_frame += frameOffset;
+  }
+  if (!keys.empty()) {
+    dstCurve->clearKeyframes();
+    for (const auto &key : keys) dstCurve->setKeyframe(key.second);
+  }
+}
+
+// The same for its stage object: the name, and the position, scale and centre
+// set without a key (the keys are copied one by one by the caller).
+static void copyObjectRestState(const TStageObject *src, TStageObject *dst) {
+  if (src->hasSpecifiedName()) dst->setName(src->getName());
+  TPointD center, offset;
+  src->getCenterAndOffset(center, offset);
+  dst->setCenterAndOffset(center, offset);
+  dst->setNoScaleZ(src->getNoScaleZ());
+  for (int c = 0; c < TStageObject::T_ChannelCount; c++) {
+    const auto channel = (TStageObject::Channel)c;
+    TDoubleParam *from = src->getParam(channel), *to = dst->getParam(channel);
+    if (from && to) to->setDefaultValue(from->getDefaultValue());
+  }
+}
+
 // Helper: merge srcCl's content into dstCl starting at |dstOffset|.
 //
 // Design rules (matching the cut behaviour):
@@ -7965,12 +8016,11 @@ void mergeChildXsheetContent(TXshChildLevel *dstCl,
       if (!cell.isEmpty())
         dstXsh->setCell(dstOffset + r, dstColBase + c, cell);
     }
-    // «Exclude from Panels» goes with the drawings, also when it comes from
-    // the column's folder (the folder itself is not rebuilt here).
+    // After the cells: a locked column takes none.
     TXshColumn *srcColumn = srcXsh->getColumn(c);
     TXshColumn *dstColumn = dstXsh->getColumn(dstColBase + c);
-    if (srcColumn && dstColumn && srcColumn->isExcludedFromPanels())
-      dstColumn->setExcludedFromPanels(true);
+    if (srcColumn && dstColumn && !srcColumn->getFolderColumn())
+      copyColumnState(srcColumn, dstColumn, dstOffset);
   }
 
   // Step 5: copy stage-object keyframes for drawing columns (shifted).
@@ -7983,6 +8033,7 @@ void mergeChildXsheetContent(TXshChildLevel *dstCl,
       TStageObject *dstObj =
           dstTree->getStageObject(TStageObjectId::ColumnId(dstColBase + c), false);
       if (!srcObj || !dstObj) continue;
+      copyObjectRestState(srcObj, dstObj);
       TStageObject::KeyframeMap kfs;
       srcObj->getKeyframes(kfs);
       for (auto &kv : kfs)

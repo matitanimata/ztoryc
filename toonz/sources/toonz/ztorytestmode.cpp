@@ -7,6 +7,7 @@
 // Q_COREAPP_STARTUP_FUNCTION, so nothing calls into this file.
 
 #include "ztorymodel.h"
+#include "toonz/preferences.h"
 #include "ztorycharacter.h"
 #include "ztoryshotops.h"
 #include "ztorysceneclass.h"
@@ -482,6 +483,179 @@ static void ztoryArmSceneTest() {
         }
         fflush(stderr);
         QTimer::singleShot(3000, qApp, []() { _exit(0); });
+        return;
+      }
+      // «mergecolumns»: the state of every column of sh020 and sh030, then of
+      // the shot they become, then after the undo.  Nothing is saved.
+      if (action == "mergecolumns") {
+        // |row|: the frame of the sub-scene to look at; its picture is kept.
+        auto print = [m](const char *when, int shot, int row) {
+          ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+          TXsheet *top  = TApp::instance()->getCurrentXsheet()->getXsheet();
+          const int col = m->shot(shot).xsheetColumn;
+          int r0 = 0, r1 = 0;
+          top->getColumn(col)->getRange(r0, r1);
+          TXsheet *xsh = top->getCell(r0, col).m_level->getChildLevel()->getXsheet();
+          TRaster32P ras(960, 540);
+          ras->fill(TPixel32::White);
+          scene->renderFrame(ras, row, xsh);
+          ras->lock();
+          QImage((const uchar *)ras->getRawData(), 960, 540, ras->getWrap() * 4,
+                 QImage::Format_ARGB32_Premultiplied)
+              .mirrored()
+              .save(QString("%1/%2_%3.png")
+                        .arg(QString::fromLocal8Bit(qgetenv("ZTORYC_TESTDIR")))
+                        .arg(when)
+                        .arg(m->shot(shot).label()));
+          ras->unlock();
+          for (int c = 0; c < xsh->getColumnCount(); c++) {
+            TXshColumn *cc = xsh->getColumn(c);
+            if (!cc || cc->isEmpty()) continue;
+            TStageObject *obj = xsh->getStageObject(TStageObjectId::ColumnId(c));
+            fprintf(stderr,
+                    "[ZTORY] scenetest: %s %s col %d '%s' eye=%d preview=%d "
+                    "opacity=%d lock=%d mask=%d filter=%d parent=%s x=%.2f "
+                    "scale=%.2f cx=%.2f folder=%d\n",
+                    when, qPrintable(m->shot(shot).label()), c,
+                    obj->getName().c_str(), cc->isCamstandVisible(),
+                    cc->isPreviewVisible(), cc->getOpacityAt(row), cc->isLocked(),
+                    cc->isMask(), cc->getColorFilterId(),
+                    obj->getParent().toString().c_str(),
+                    obj->getParam(TStageObject::T_X, row),
+                    obj->getParam(TStageObject::T_Scale, row),
+                    obj->getCenter(row).x, cc->folderDepth());
+          }
+        };
+        // Every channel of the columns from |firstCol| and of the camera, frame
+        // by frame: the cut keys must not change any movement.
+        typedef std::vector<std::vector<double>> Curves;
+        auto curves = [m](int shot, int firstCol, int colCount, int from,
+                          int count) {
+          TXsheet *top  = TApp::instance()->getCurrentXsheet()->getXsheet();
+          const int col = m->shot(shot).xsheetColumn;
+          int r0 = 0, r1 = 0;
+          top->getColumn(col)->getRange(r0, r1);
+          TXsheet *xsh = top->getCell(r0, col).m_level->getChildLevel()->getXsheet();
+          if (colCount < 0) colCount = xsh->getColumnCount() - firstCol;
+          Curves out;
+          for (int c = 0; c <= colCount; c++) {
+            TStageObject *obj = xsh->getStageObject(
+                c == colCount ? TStageObjectId::CameraId(0)
+                              : TStageObjectId::ColumnId(firstCol + c));
+            for (int ch = 0; ch < TStageObject::T_ChannelCount; ch++) {
+              std::vector<double> row;
+              for (int f = 0; f < count; f++)
+                row.push_back(obj->getParam((TStageObject::Channel)ch, from + f));
+              out.push_back(row);
+            }
+          }
+          return out;
+        };
+        auto compare = [](const char *what, const Curves &a, const Curves &b) {
+          int changed = 0;
+          double worst = 0;
+          for (size_t i = 0; i < a.size() && i < b.size(); i++) {
+            double d = 0;
+            for (size_t f = 0; f < a[i].size(); f++)
+              d = std::max(d, std::abs(a[i][f] - b[i][f]));
+            if (d > 1e-6) changed++;
+            worst = std::max(worst, d);
+          }
+          fprintf(stderr,
+                  "[ZTORY] scenetest: curves %s: %d of %d changed (sizes %d %d), "
+                  "worst %g\n",
+                  what, changed, (int)a.size(), (int)a.size(), (int)b.size(),
+                  worst);
+        };
+        fprintf(stderr, "[ZTORY] scenetest: curves auto bezier keys %d\n",
+                Preferences::instance()->isAutoBezierKeysEnabled());
+        // What the scene does not have: an unkeyed position, scale and centre,
+        // an animated opacity, a locked column.
+        {
+          TXsheet *top = TApp::instance()->getCurrentXsheet()->getXsheet();
+          int r0 = 0, r1 = 0;
+          top->getColumn(m->shot(2).xsheetColumn)->getRange(r0, r1);
+          TXsheet *xsh = top->getCell(r0, m->shot(2).xsheetColumn)
+                             .m_level->getChildLevel()->getXsheet();
+          TStageObject *obj = xsh->getStageObject(TStageObjectId::ColumnId(4));
+          obj->getParam(TStageObject::T_X)->setDefaultValue(1.5);
+          obj->getParam(TStageObject::T_Scale)->setDefaultValue(0.8);
+          obj->setCenterAndOffset(TPointD(0.5, 0), TPointD(0.5, 0));
+          xsh->getColumn(5)->getOpacityCurve()->setValue(0, 0.3);
+          xsh->getColumn(5)->getOpacityCurve()->setValue(40, 1.0);
+          xsh->getColumn(7)->lock(true);
+          // a movement that stops dead, arriving at speed
+          TDoubleParam *rot = obj->getParam(TStageObject::T_Angle);
+          TDoubleKeyframe key;
+          key.m_frame = 10;
+          key.m_type  = TDoubleKeyframe::SpeedInOut;
+          rot->setKeyframe(key);
+          key.m_frame   = 30;
+          key.m_value   = 45;
+          key.m_speedIn = TPointD(-6, -20);
+          key.m_linkedHandles = true;
+          rot->setKeyframe(key);
+        }
+        int first0 = 0, first1 = 0;
+        TApp::instance()->getCurrentXsheet()->getXsheet()
+            ->getColumn(m->shot(1).xsheetColumn)->getRange(first0, first1, true);
+        const int joint = first1 - first0 + 1;
+        const int second = m->shot(2).panels.empty() ? 0 : [m]() {
+          int a = 0, b = 0;
+          TApp::instance()->getCurrentXsheet()->getXsheet()
+              ->getColumn(m->shot(2).xsheetColumn)->getRange(a, b, true);
+          return b - a + 1;
+        }();
+        const Curves a = curves(1, 0, -1, 0, joint);
+        const Curves b = curves(2, 0, -1, 0, second);
+        const int aCols = (int)a.size() / TStageObject::T_ChannelCount - 1;
+        const int bCols = (int)b.size() / TStageObject::T_ChannelCount - 1;
+        print("before", 1, 20);
+        print("before", 2, 20);
+        ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+        std::vector<TXshLevelP> removed = ZtoryShotOps::mergeShotColumns(
+            {m->shot(1).xsheetColumn, m->shot(2).xsheetColumn}, &before);
+        m->resequenceXsheet();
+        print("first", 1, 20);
+        print("merged", 1, joint + 20);
+        compare("merge, first shot", a, curves(1, 0, aCols, 0, joint));
+        compare("merge, second shot", b, curves(1, aCols, bCols, joint, second));
+        UndoBoardState(nullptr, "merge", before, ztoryCaptureShotSnapshot(),
+                       removed).undo();
+        print("undo", 1, 20);
+        print("undo", 2, 20);
+        compare("merge undone, first", a, curves(1, 0, -1, 0, joint));
+        compare("merge undone, second", b, curves(2, 0, -1, 0, second));
+        QWidget *animatic = nullptr;
+        for (QWidget *w : QApplication::allWidgets())
+          if (w->inherits("ZtoryAnimaticPanel")) animatic = w;
+        for (int shot : {1, 2}) {
+          // in memory only; the undo below brings the lock back
+          m->shotDocumentState().animaticVideoLocked = false;
+          const Curves whole = shot == 1 ? a : b;
+          const int length = shot == 1 ? joint : second, cut = length * 2 / 5;
+          const int col = m->shot(shot).xsheetColumn, count = m->shotCount();
+          int r0 = 0, r1 = 0;
+          TApp::instance()->getCurrentXsheet()->getXsheet()->getColumn(col)
+              ->getRange(r0, r1);
+          const bool ok =
+              animatic && QMetaObject::invokeMethod(animatic, "onRazorRequested",
+                                                    Q_ARG(int, col),
+                                                    Q_ARG(int, r0 + cut));
+          fprintf(stderr, "[ZTORY] scenetest: curves razor sent %d, shots %d -> %d\n",
+                  ok, count, m->shotCount());
+          if (m->shotCount() != count + 1) continue;
+          Curves head = whole, tail = whole;
+          for (auto &row : head) row.resize(cut);
+          for (auto &row : tail) row.erase(row.begin(), row.begin() + cut);
+          compare("razor, first half", head, curves(shot, 0, -1, 0, cut));
+          compare("razor, second half", tail,
+                  curves(shot + 1, 0, -1, 0, length - cut));
+          TUndoManager::manager()->undo();
+          compare("razor undone", whole, curves(shot, 0, -1, 0, length));
+        }
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;
       }
       if (action == "probe") {  // look only: nothing is written

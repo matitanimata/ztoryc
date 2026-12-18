@@ -273,9 +273,9 @@ bool setKeyframe(const TDoubleParamP &param, const TDoubleKeyframe &kf,
 
 //-----------------------------------------------------------------------------
 
-void setkey(const TDoubleParamP &param, int frame) {
+void setkey(const TDoubleParamP &param, int frame, bool keepCurve = false) {
   KeyframeSetter setter(param.getPointer(), -1, false);
-  setter.createKeyframe(frame);
+  setter.createKeyframe(frame, keepCurve);
 }
 
 //-----------------------------------------------------------------------------
@@ -1103,24 +1103,24 @@ void TStageObject::holdEqualKeyframesAt(double frame) {
 
 //-----------------------------------------------------------------------------
 
-void TStageObject::setKeyframeWithoutUndo(int frame) {
+void TStageObject::setKeyframeWithoutUndo(int frame, bool keepCurves) {
   if (isFullKeyframe(frame)) return;
 
-  setkey(m_x, frame);
-  setkey(m_y, frame);
-  setkey(m_z, frame);
-  setkey(m_so, frame);
-  setkey(m_posPath, frame);
-  setkey(m_rot, frame);
-  setkey(m_scalex, frame);
-  setkey(m_scaley, frame);
-  setkey(m_scale, frame);
-  setkey(m_shearx, frame);
-  setkey(m_sheary, frame);
+  setkey(m_x, frame, keepCurves);
+  setkey(m_y, frame, keepCurves);
+  setkey(m_z, frame, keepCurves);
+  setkey(m_so, frame, keepCurves);
+  setkey(m_posPath, frame, keepCurves);
+  setkey(m_rot, frame, keepCurves);
+  setkey(m_scalex, frame, keepCurves);
+  setkey(m_scaley, frame, keepCurves);
+  setkey(m_scale, frame, keepCurves);
+  setkey(m_shearx, frame, keepCurves);
+  setkey(m_sheary, frame, keepCurves);
 
   // Ztoryc: a new key equal to a neighbour holds (Set Key, global keys,
   // posing): the rule was only on paste/move/insert (Franco, 2026-10-21).
-  holdEqualKeyframesAt(frame);
+  if (!keepCurves) holdEqualKeyframesAt(frame);
 
   // setkey() writes into each TDoubleParam but does not update m_keyframes
   // in the lazy data. Invalidate so isKeyframe() / getKeyframeRange() rebuild.
