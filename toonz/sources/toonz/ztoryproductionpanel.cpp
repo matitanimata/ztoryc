@@ -3515,17 +3515,20 @@ QWidget *ZtoryProductionPanel::buildWorkflowsTab() {
 
 void ZtoryProductionPanel::reloadWorkflowsTab() {
   if (!m_techList) return;
-  m_wfLoading = true;
-  m_techList->clear();
-  for (const Technique &t : ZtoryModel::instance()->techniques()) {
-    auto *it = new QListWidgetItem(t.name, m_techList);
-    it->setFlags(it->flags() | Qt::ItemIsEditable);
+  {
+    // Blocked, not only flagged: clear() emits currentRowChanged, whose
+    // reloadTaskTypeList() turns m_wfLoading off again before the items are
+    // added, and every setFlags then saved production.ztrack (40 writes on
+    // filorosso at each launch, 2026-12-14).
+    QSignalBlocker quiet(m_techList);
+    m_techList->clear();
+    for (const Technique &t : ZtoryModel::instance()->techniques()) {
+      auto *it = new QListWidgetItem(t.name, m_techList);
+      it->setFlags(it->flags() | Qt::ItemIsEditable);
+    }
   }
-  m_wfLoading = false;
-  if (m_techList->count() > 0)
-    m_techList->setCurrentRow(0);
-  else
-    reloadTaskTypeList();
+  if (m_techList->count() > 0) m_techList->setCurrentRow(0);
+  reloadTaskTypeList();  // the blocked signals did not run it
 }
 
 void ZtoryProductionPanel::reloadTaskTypeList() {
@@ -3668,17 +3671,18 @@ QWidget *ZtoryProductionPanel::buildAssetTypesTab() {
 
 void ZtoryProductionPanel::reloadAssetTypesTab() {
   if (!m_assetTypeList) return;
-  m_atLoading = true;
-  m_assetTypeList->clear();
-  for (const AssetType &t : ZtoryModel::instance()->assetTypes()) {
-    auto *it = new QListWidgetItem(t.name, m_assetTypeList);
-    it->setFlags(it->flags() | Qt::ItemIsEditable);
+  {
+    // Same trap as reloadWorkflowsTab(): reloadAssetTaskTypeList() turned
+    // m_atLoading off under clear(), and each setFlags saved the tracker.
+    QSignalBlocker quiet(m_assetTypeList);
+    m_assetTypeList->clear();
+    for (const AssetType &t : ZtoryModel::instance()->assetTypes()) {
+      auto *it = new QListWidgetItem(t.name, m_assetTypeList);
+      it->setFlags(it->flags() | Qt::ItemIsEditable);
+    }
   }
-  m_atLoading = false;
-  if (m_assetTypeList->count() > 0)
-    m_assetTypeList->setCurrentRow(0);
-  else
-    reloadAssetTaskTypeList();
+  if (m_assetTypeList->count() > 0) m_assetTypeList->setCurrentRow(0);
+  reloadAssetTaskTypeList();  // the blocked signals did not run it
 }
 
 void ZtoryProductionPanel::reloadAssetTaskTypeList() {
