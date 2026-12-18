@@ -524,6 +524,9 @@ signals:
   void assetsSkipped(const QStringList &linesByMissingType);
   // Created on Kitsu but still in the Main Pack: the episode could not be set.
   void assetsLeftInMainPack(const QStringList &names);
+  // Assets Kitsu refused to create or to move to their new type; the rest of
+  // the push went on.
+  void assetsRefused(const QStringList &namesAndReasons);
   // Emitted just before assetsPulled, on a series bound to an episode: the
   // Kitsu ids of the assets that now belong to ANOTHER episode. The pull
   // leaves them out; the Sync uses this to offer to take them out of the
@@ -720,6 +723,7 @@ private:
   int m_asUpdated = 0;
   QMap<QString, QStringList> m_asSkipped;    // missing type -> asset names
   QStringList m_asNotMoved;  // created, but left in the Main Pack
+  QStringList m_asRefused;   // «name: reason», refused by Kitsu and left out
 
   // Asset-task push pipeline (mirror of the shot task pipeline for assets).
   void atLoadTaskTypes();    // GET /api/data/task-types (for_entity = Asset)

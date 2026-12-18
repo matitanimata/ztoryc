@@ -1522,6 +1522,7 @@ void KitsuClient::pushAssets(const QString &projectId,
   m_asIndex = m_asCreated = m_asUpdated = m_asRetyped = 0;
   m_asSkipped.clear();
   m_asNotMoved.clear();
+  m_asRefused.clear();
   asPushLoadTypes();
 }
 
@@ -1567,6 +1568,15 @@ void KitsuClient::asPushLoadAssets() {
   });
 }
 
+// Kitsu answered and said no to this one thing.  An expired login (401), a
+// server error or no answer at all would stop every other one too.
+static bool refusedByKitsu(const QNetworkReply *r) {
+  const int status =
+      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  return status >= 400 && status < 500 && status != 401 && status != 408 &&
+         status != 429;
+}
+
 void KitsuClient::asPushProcessNext() {
   while (m_asIndex < m_asQueue.size()) {
     const KitsuAsset a  = m_asQueue[m_asIndex];
@@ -1601,14 +1611,18 @@ void KitsuClient::asPushProcessNext() {
         QNetworkReply *ur =
             authPut("/api/data/entities/" + existing,
                     QJsonDocument(upd).toJson(QJsonDocument::Compact));
-        connect(ur, &QNetworkReply::finished, this, [this, ur]() {
+        const QString name = a.name;
+        connect(ur, &QNetworkReply::finished, this, [this, ur, name]() {
           ur->deleteLater();
           const QByteArray ub = ur->readAll();
-          if (ur->error() != QNetworkReply::NoError) {
+          if (ur->error() == QNetworkReply::NoError)
+            ++m_asRetyped;
+          else if (refusedByKitsu(ur))  // it keeps its old type there
+            m_asRefused << name + ": " + errorMessage(ur, ub);
+          else {
             asPushFail(errorMessage(ur, ub));
             return;
           }
-          ++m_asRetyped;
           asPushProcessNext();
         });
         return;  // resume in the callback
@@ -1635,7 +1649,16 @@ void KitsuClient::asPushProcessNext() {
     connect(r, &QNetworkReply::finished, this, [this, r, key]() {
       r->deleteLater();
       const QByteArray b = r->readAll();
-      if (r->error() != QNetworkReply::NoError) { asPushFail(errorMessage(r, b)); return; }
+      if (r->error() != QNetworkReply::NoError) {
+        if (!refusedByKitsu(r)) {
+          asPushFail(errorMessage(r, b));
+          return;
+        }
+        m_asRefused << key.section('\n', 1) + ": " + errorMessage(r, b);
+        ++m_asIndex;
+        asPushProcessNext();
+        return;
+      }
       const QJsonObject created = QJsonDocument::fromJson(b).object();
       const QString id          = created.value("id").toString();
       if (!id.isEmpty()) m_asResolved.insert(key, id);
@@ -1668,6 +1691,7 @@ void KitsuClient::asPushProcessNext() {
   }
   emit assetIdsResolved(m_asResolved);
   if (!m_asNotMoved.isEmpty()) emit assetsLeftInMainPack(m_asNotMoved);
+  if (!m_asRefused.isEmpty()) emit assetsRefused(m_asRefused);
   int skipped = 0;
   if (!m_asSkipped.isEmpty()) {
     QStringList lines;

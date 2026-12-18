@@ -658,6 +658,12 @@ ZtoryKitsuSync::ZtoryKitsuSync(QObject *parent) : QObject(parent) {
                     "in Kitsu (Settings > Task Types) and sync again.")
                      .arg(names.join("\n")));
           });
+  connect(kc, &KitsuClient::assetsRefused, this,
+          [this](const QStringList &lines) {
+            warn(tr("Kitsu refused these assets; everything else was sent:"
+                    "\n\n%1")
+                     .arg(lines.join("\n")));
+          });
   connect(kc, &KitsuClient::assetsSkipped, this,
           [this](const QStringList &lines) {
             warn(tr("Some assets were NOT sent to Kitsu, because the Kitsu "
