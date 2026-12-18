@@ -1,3 +1,24 @@
+## [2026-12-18 sera] — Exclude from Panels; Merge e Razor non cambiano piu' colonne e movimenti
+
+### Added
+- **Exclude from Panels** (`c4f133d6a`, idea di Franco, provato da lui): una colonna si puo' escludere dalla generazione dei
+  pannelli, senza toccare l'occhio. Tasto destro sull'intestazione (anche piu' colonne o una cartella); nel Board un pulsante
+  elenca le colonne nascoste e le esclude tutte. Simbolo, menu e pulsante solo nel workflow storyboard. Salvato nel `.tnz`.
+  filorosso7: 38 colonne, da 311 a 266 pannelli.
+
+### Fixed
+- **Merge** (`0ae42679e`): le colonne del secondo shot perdevano occhio, opacita', maschera, blocco, nome e posizione senza chiavi.
+- **Merge e Razor** (`0ae42679e`): con «Auto Bezier Keys» acceso le chiavi messe sul taglio cambiavano i movimenti vicini.
+  Gli shot gia' tagliati o uniti prima non vengono riparati.
+- L'undo di Exclude tiene i testi scritti dopo (`7a28bedef`).
+
+### Notes
+- Merge, Razor e undo provati da Claude su una copia di filorosso7 (`ZTORYC_SCENETEST=mergecolumns`), non a mano da Franco.
+- Per le note di rilascio: una versione vecchia di Ztoryc non conosce il segno e ricrea i pannelli esclusi.
+
+### Review
+- ztoryc-reviewer: nessun bloccante. license-guard: approvato, ma SCANOSS e' sospeso. Report `2026-12-18b_*`.
+
 ## [2026-12-18] — Razor, Merge e Clone; Kitsu cambia tipo agli asset; tutorial storyboard «Nib and Dot»
 
 ### Added

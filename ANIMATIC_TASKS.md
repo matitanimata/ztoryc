@@ -252,10 +252,16 @@ degli status).
 - [ ] **Scene gia' salvate: il conto dei pannelli puo' calare** (lo stop frame ora vale «vuoto», `ztoryExposedSignature`):
   aprire una copia di un corto vero e confrontare pannelli e testi prima/dopo. Da fare prima del rilascio.
 - [ ] **`ztorySamePicture` non guarda fx e visibilita' della colonna**: Merge potrebbe unire due pannelli diversi solo per quello.
+- [ ] **P1 — L'undo di Razor, Merge, Delete e Add cancella i testi scritti dopo**: `ztoryRestoreShotSnapshot` rimette i dati di tutti
+  gli shot (`*p = s.data`) e scrivere nel Board non e' un passo di undo. Letto nel codice, NON provato. Exclude e' gia' corretto
+  con `keepLaterTexts` (`ztorypanelexclude.cpp`): riusarla, dopo averlo riprodotto su una copia.
+- [ ] Merge di tre shot con una colonna bloccata nel mezzo: da provare. Minori e debito in `reviews/2026-12-18b_reviewer.md`.
+- [ ] **Merge: restano fuori cartelle, legami fra colonne/pegbar e deformazione plastic** del secondo shot (`mergeChildXsheetContent`):
+  letto nel codice, NON provato. Lo stato che viene dalla cartella passa alle singole colonne.
 - [ ] **Kitsu, cambio tipo asset**: se Kitsu rifiuta un asset il push si ferma; saltarlo e proseguire con un avviso.
 - [ ] **Chiave delle miniature con l'indirizzo del livello** (`shotThumbKey`): un indirizzo riusato ridarebbe la miniatura vecchia.
 - [ ] Debito: spezzare `detectAndUpdatePanels`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
-- [ ] SCANOSS sospeso il 18/12: rifare la scansione dei cinque commit quando il servizio torna.
+- [ ] SCANOSS sospeso il 18/12: rifare la scansione dei cinque commit (e di `c4f133d6a`, `0ae42679e`, `7a28bedef`) quando il servizio torna.
 
 ### 🆕 Aperti il 13/12 sera — camera nell'Export Layout (dalla review di `ac12e09e5`)
 
