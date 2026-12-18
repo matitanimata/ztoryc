@@ -514,7 +514,7 @@ ColumnsUnlocked::ColumnsUnlocked(TXsheet *subXsh, const std::vector<int> &cols) 
 }
 
 ColumnsUnlocked::~ColumnsUnlocked() {
-  for (TXshColumn *column : m_relock) column->lock(true);
+  for (const TXshColumnP &column : m_relock) column->lock(true);
 }
 
 //-----------------------------------------------------------------------------

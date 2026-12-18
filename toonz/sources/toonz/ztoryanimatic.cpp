@@ -8453,7 +8453,10 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
       break;
     }
   }
-  if (!origCL) return;
+  if (!origCL) {
+    ZtoryModel::instance()->resequenceXsheet();  // the dissolves, back
+    return;
+  }
   // The same cut in ROWS of the sub-scene, where the held frames of the
   // incoming dissolve come first and those of the outgoing one last.
   const int splitRel = ZtoryShotOps::xdInHeadOffset(origCL->getXsheet()) + splitMain;

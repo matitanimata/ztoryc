@@ -14,6 +14,7 @@
 // here.
 //=============================================================================
 
+#include "toonz/txshcolumn.h"
 #include "ztorymodel.h"  // ZtoryClipEntry
 #include "toonz/tstageobject.h"
 #include "tgeometry.h"   // TDimension
@@ -262,7 +263,9 @@ bool isDissolveNote(TXsheet *subXsh, int col);
 // setCell / clearCells / insertCells do nothing on a locked column: unlock the
 // columns of a sub-scene for an edit, then lock them again.
 class ColumnsUnlocked {
-  std::vector<TXshColumn *> m_relock;
+  // Held, not just pointed at: an edit may remove a column (a dissolve note)
+  // before they are locked again.
+  std::vector<TXshColumnP> m_relock;
 
 public:
   explicit ColumnsUnlocked(TXsheet *subXsh);
