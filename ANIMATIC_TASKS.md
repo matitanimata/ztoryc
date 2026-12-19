@@ -248,9 +248,6 @@ degli status).
 
 ### 🆕 Aperti il 18/12 — dalla review dei cinque commit (`reviews/2026-12-18_reviewer.md`)
 
-- [ ] **Dissolvenze fatte con le versioni vecchie**: i movimenti dello shot che entra restano sfasati di mezza dissolvenza finche'
-  non si toglie e si rimette la dissolvenza. Da scrivere nelle note di rilascio.
-- [ ] **Merge di due shot con una dissolvenza fra loro**: diventa uno stacco. Da dire nelle note di rilascio.
 - [ ] **Taglio a meno di mezza dissolvenza dal bordo**: la dissolvenza puo' andare oltre lo shot corto. Letto nel codice, NON provato.
 - [ ] **Merge: le cartelle** del secondo shot restano fuori; il loro stato passa alle singole colonne. Plastic copiata, ma non
   provata: la scena di prova non ha rig.

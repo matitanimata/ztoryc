@@ -1,3 +1,15 @@
+## [2026-12-19] — Rilasciata la 0.22.0
+
+Release pubblica da `c4ab1ebcc`, nove asset, note bilingui, segnata Latest.
+
+### Notes
+- Le tre build CI (macOS Intel e Apple Silicon, Windows, Linux) riuscite al primo colpo.
+- I due DMG pubblicati, montati: versione 0.22.0, `codesign --verify --deep --strict` esce 0. Il minimo resta macOS 15
+  (librerie a 15.0 su tutte e due le architetture). L'app non e' stata avviata da quei DMG; i pacchetti Windows e Linux
+  non sono stati provati su un computer vero.
+- Uscita **senza scansione SCANOSS**, col si' di Franco: servizio sospeso (504). Da fare su `v0.21.0..v0.22.0` quando riapre.
+- **Dissolvenza provata a mano da Franco**: funziona. Restano mai provati un rifiuto vero di Kitsu e Merge con un rig plastic.
+
 ## [2026-12-18 notte] — Dissolvenze: undo, Razor, Merge e Clone non cambiano piu' il film
 
 Commit `77077fb2c` e `1a2dbc010` (Kitsu). Preparazione della **0.22.0**.

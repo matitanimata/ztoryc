@@ -3815,3 +3815,13 @@ Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco
 - [x] Merge porta legami, pegbar e plastic del secondo shot (le cartelle restano aperte in ANIMATIC_TASKS).
 - [x] Kitsu: un asset rifiutato si salta con un avviso (rifiuto vero non provato, resta in ANIMATIC_TASKS).
 - [x] Una nota nel Board costava quattro undo: ora uno.
+
+---
+
+## Chiuse il 2026-12-19 — rilascio 0.22.0 (`c4ab1ebcc`)
+
+- [x] **Dissolvenze fatte con le versioni vecchie**: i movimenti dello shot che entra restano sfasati di mezza dissolvenza finche'
+  non si toglie e si rimette la dissolvenza. Da scrivere nelle note di rilascio.
+- [x] **Merge di due shot con una dissolvenza fra loro**: diventa uno stacco. Da dire nelle note di rilascio.
+  Entrambe scritte nelle note pubblicate della 0.22.0 («Changed — read before use»).
+- [x] **Dissolvenza provata a mano da Franco** il 19/12: funziona (`77077fb2c`).
