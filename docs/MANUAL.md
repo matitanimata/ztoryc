@@ -131,6 +131,7 @@ the startup page (§5) and the Production Tracker's *Project* tab (§12).
 
 In **Animatic mode** the Board panel is the grid of shots. **Insert text** into
 the board cells — dialogue, action and notes for each panel.
+Continuity notes such as hook up or match cut go in the notes: see **Appendix A**.
 
 ### Panels auto-creation
 
@@ -435,6 +436,126 @@ With per-shot clips you also get:
 
 ---
 
+## Appendix A — Storyboard notes: a shared vocabulary
+
+Short notes written next to a panel tell layout and animation what the drawing
+alone cannot: what continues from the previous shot, what is reused, how the
+camera moves. Ztoryc has no special command for them: write them in the
+**Notes** field of the panel.
+
+- Write the note in the **first panel of the shot that comes in**, and name the
+  shot it refers to: `HOOK UP sh030 – right arm raised`.
+- Notes are printed under every panel in the **storyboard PDF**. The
+  **worksheet** (Excel, CSV) carries only the shot's own notes or, when there
+  are none, those of the first panel. They are **not** sent to Kitsu.
+- The shot number is plain text: **renumbering does not update it**.
+
+There is no official standard, and usage changes from studio to studio: agree on
+the list with your team before starting.
+
+### Continuity between shots
+
+| Note | Meaning | Source |
+|---|---|---|
+| `HOOK UP sh030 (H/U)` | The action runs across the cut: pose, position and movement continue from the end of sh030 | H, P |
+| `MATCH CUT sh030` | The character or shape sits in the same place on screen as at the end of sh030; the rest may change | M |
+| `CUT ON ACTION` | The cut falls in the middle of a movement, which hides it | – |
+| `MATCH SPEED sh030` | Same speed as sh030 for the camera, the background or the character | – |
+| `SCREEN DIR. L→R` | Direction of movement to keep from shot to shot | V |
+| `180° / CROSS THE LINE` | The camera stays on one side of the action line, or crosses it on purpose | V |
+| `JUMP CUT` | Cut between two almost identical framings: normally a mistake, so write it when it is wanted | T |
+| `CONT.` | The action or the line carries on in the next panel or shot | H, P |
+
+### Reuse
+
+| Note | Meaning | Source |
+|---|---|---|
+| `S/A sh010 (same as)` | Same material as sh010: say what (S/A BG, S/A layout, S/A anim.) | H, P |
+| `W/O sh010 (works out of)` | Built from the material of sh010, with changes | H |
+| `STOCK / STK` | Taken from the series library | H, P |
+| `CUT IN` | Closer framing that reuses drawings already made for the wider one | H |
+| `CYCLE / RPT` | Animation that repeats | T, M, P |
+| `FLIP` (also `FLOP`) | Drawing mirrored left to right. In film and print «flop» is this one and «flip» is upside down: if in doubt write FLIP H or FLIP V | M (as «flop») |
+
+### Layers
+
+| Note | Meaning | Source |
+|---|---|---|
+| `BG` | Background | H |
+| `BG ONLY` | No characters in frame | – |
+| `OL` | Overlay: scenery in front of the animation | H, T |
+| `UL` | Underlay: scenery between the background and the animation | H, T |
+| `OL/UL` | Scenery with animation both in front of it and behind it | H |
+| `HELD CEL` | Object drawn like a character but still in this shot, because it moves later | H |
+| `REG. TO BG` | The character goes behind a line of the background without a separate layer | H |
+
+### Camera
+
+| Note | Meaning | Source |
+|---|---|---|
+| `TRUCK IN / OUT` | The camera moves closer to the artwork, or away from it | H, M |
+| `PAN` | The camera travels across the scene (add L, R, U, D or DIAG.) | T, M, P |
+| `FOLLOW PAN` | The camera moves with the subject | P |
+| `ZIP PAN` | Very fast pan, blurred | M |
+| `REPEAT PAN` | Background that repeats under a long movement | H |
+| `MULTIPLANE` | Layers at different distances move at different speeds | T, P |
+| `CAM SHAKE` | Camera shake | T, P |
+| `EASE IN / OUT` | The movement starts or stops gradually: write which end you mean | T, P |
+| `FIELD / FLD` | Size of the area the camera sees | H, T, M, P |
+
+### Transitions
+
+| Note | Meaning | Source |
+|---|---|---|
+| `CUT` | Straight cut | T, M |
+| `X-DISS` | Cross dissolve | H, T, P |
+| `F.I. / F.O.` | Fade in, fade out | T, P |
+| `WIPE` | One picture replaces the other across the frame | H, P |
+
+### Acting and sound
+
+| Note | Meaning | Source |
+|---|---|---|
+| `HOLD` | The pose stays still | T, M |
+| `SETTLE` | Small movement into the final pose | – |
+| `CHEAT` | Position or size altered because it looks better in this framing | – |
+| `O.S.` | Off screen: the character is in the scene but not in frame | – |
+| `V.O.` | Voice over: a voice that nobody on screen is speaking | M |
+| `SFX` | Sound effect | – |
+| `WALLA` | Murmur of a crowd, with no words to make out | – |
+
+### On Japanese storyboards
+
+| Note | Meaning | Source |
+|---|---|---|
+| `同ポジ (dō-poji)` | Same camera position as the earlier shot | P |
+| `兼用 (ken'yō) / BANK` | Layout or shot used again | P |
+| `T.U. / T.B.` | Track up, track back: closer, further | P |
+| `O.L.` | **Dissolve**, not overlay | P |
+
+### Sources
+
+The definitions are written for this manual; the letters say where the term is
+attested.
+- **H** — [Hanna-Barbera layout notes](https://eclass.aegean.gr/modules/document/file.php/511154/Theory/HB_LayoutNotes.pdf), by the studio's staff.
+- **T** — [Toon Boom glossary](https://docs.toonboom.com/help/glossary/glossary/glossary.html).
+- **M** — [Malane Newman, animation and cartooning glossary](https://malanenewman.com/glossary-animation-and-cartooning-terminology/).
+- **P** — [List of animation terms, in Chinese](https://iamqqq2002.pixnet.net/blog/posts/8173949732), a personal
+  compilation that its author calls unverified.
+- **V** — [Videomaker, five types of continuity](https://www.videomaker.com/article/7468-edit-suite-five-types-of-continuity).
+- **–** — common usage: no written source was found for this list.
+
+**The European handbook.** The closest thing to a common European standard was
+[*The European Animation Industry's Production Handbook*](https://books.google.com/books/about/The_European_Animation_Industry_s_Produc.html?id=vK2FrgEACAAJ) by Pierre Ayma,
+published by CARTOON, the association behind Cartoon Forum, and nicknamed «The
+Technical Bible». Three animators visited studios across Europe for two years to
+record how they worked. It had a single edition and no online copy was found, so
+**this list is not taken from it**. Its story is told in
+[Cole and Barberá-Tomás, *Negotiating conventions and creating community*](https://doi.org/10.1093/jeg/lbu025)
+(Journal of Economic Geography, 2014).
+
+---
+
 # 🇮🇹 Italiano
 
 ## 1. Cos'è Ztoryc?
@@ -551,6 +672,7 @@ nella pagina di avvio (§5) e nel tab *Project* del Production Tracker (§12).
 
 In **Modalità Animatic** il panel Board è la griglia degli shot. **Inserisci
 testo** nelle celle del board — dialogo, azione e note per ogni panel.
+Le note di continuità, come hook up o match cut, vanno nelle note: vedi **Appendice A**.
 
 ### Creazione automatica dei panel
 
@@ -860,3 +982,124 @@ Con i clip separati per shot arrivano anche:
   fa riferimento a quei clip.)*
 - **Upload clips to Kitsu after export** — ogni clip va al task del suo shot,
   associato per nome e codice `{TASK}`, e il task passa a **WFA**.
+
+---
+
+## Appendice A — Note di storyboard: un vocabolario comune
+
+Le note brevi scritte accanto a un panel dicono a layout e animazione quello che
+il disegno da solo non può dire: che cosa continua dallo shot prima, che cosa si
+riusa, come si muove la camera. Ztoryc non ha un comando apposta: si scrivono nel
+campo **Notes** del panel.
+
+- Scrivi la nota nel **primo panel dello shot che entra**, e nomina lo shot a cui
+  si riferisce: `HOOK UP sh030 – braccio destro alzato`.
+- Le note escono sotto ogni panel nel **PDF dello storyboard**. Il **foglio di
+  lavorazione** (Excel, CSV) porta solo le note dello shot o, se mancano, quelle
+  del primo panel. A Kitsu **non** arrivano.
+- Il numero dello shot è testo semplice: **se rinumeri, non si aggiorna**.
+
+Uno standard ufficiale non c'è, e l'uso cambia da studio a studio: la lista va
+concordata con la squadra prima di cominciare.
+
+### Continuità tra gli shot
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `HOOK UP sh030 (H/U)` | L'azione attraversa il taglio: posa, posizione e movimento riprendono dalla fine di sh030 | H, P |
+| `MATCH CUT sh030` | Il personaggio o la forma sta nello stesso punto dello schermo della fine di sh030; il resto può cambiare | M |
+| `CUT ON ACTION` | Il taglio cade a metà di un movimento, che lo nasconde | – |
+| `MATCH SPEED sh030` | Stessa velocità di sh030 per camera, fondale o personaggio | – |
+| `SCREEN DIR. L→R` | Direzione del movimento da mantenere da uno shot all'altro | V |
+| `180° / CROSS THE LINE` | La camera resta da un lato della linea d'azione, oppure la scavalca apposta | V |
+| `JUMP CUT` | Taglio fra due inquadrature quasi uguali: di solito è un errore, quindi va scritto quando è voluto | T |
+| `CONT.` | L'azione o la battuta continua nel panel o nello shot dopo | H, P |
+
+### Riuso
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `S/A sh010 (same as)` | Stesso materiale di sh010: dire che cosa (S/A BG, S/A layout, S/A anim.) | H, P |
+| `W/O sh010 (works out of)` | Costruito dal materiale di sh010, con modifiche | H |
+| `STOCK / STK` | Preso dalla libreria della serie | H, P |
+| `CUT IN` | Inquadratura più stretta che riusa i disegni già fatti per quella larga | H |
+| `CYCLE / RPT` | Animazione che si ripete | T, M, P |
+| `FLIP` (anche `FLOP`) | Disegno specchiato fra destra e sinistra. Nel cinema e nella stampa «flop» è questo e «flip» è sottosopra: nel dubbio scrivere FLIP H o FLIP V | M (come «flop») |
+
+### Livelli
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `BG` | Fondale | H |
+| `BG ONLY` | Nessun personaggio in campo | – |
+| `OL` | Overlay: scenografia davanti all'animazione | H, T |
+| `UL` | Underlay: scenografia fra il fondale e l'animazione | H, T |
+| `OL/UL` | Scenografia con animazione sia davanti sia dietro | H |
+| `HELD CEL` | Oggetto disegnato come un personaggio ma fermo in questo shot, perché si muoverà dopo | H |
+| `REG. TO BG` | Il personaggio passa dietro una linea del fondale senza un livello separato | H |
+
+### Camera
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `TRUCK IN / OUT` | La camera si avvicina al disegno, o se ne allontana | H, M |
+| `PAN` | La camera si sposta lungo la scena (aggiungere L, R, U, D o DIAG.) | T, M, P |
+| `FOLLOW PAN` | La camera si muove con il soggetto | P |
+| `ZIP PAN` | Panoramica velocissima, sfocata | M |
+| `REPEAT PAN` | Fondale che si ripete sotto un movimento lungo | H |
+| `MULTIPLANE` | Livelli a distanze diverse si muovono a velocità diverse | T, P |
+| `CAM SHAKE` | Camera che trema | T, P |
+| `EASE IN / OUT` | Il movimento parte o si ferma gradualmente: scrivere quale dei due | T, P |
+| `FIELD / FLD` | Ampiezza dell'area vista dalla camera | H, T, M, P |
+
+### Transizioni
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `CUT` | Stacco | T, M |
+| `X-DISS` | Dissolvenza incrociata | H, T, P |
+| `F.I. / F.O.` | Apertura e chiusura in dissolvenza | T, P |
+| `WIPE` | Un'immagine sostituisce l'altra attraversando il quadro | H, P |
+
+### Recitazione e suono
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `HOLD` | La posa resta ferma | T, M |
+| `SETTLE` | Piccolo assestamento nella posa finale | – |
+| `CHEAT` | Posizione o misura alterata perché in questa inquadratura funziona meglio | – |
+| `O.S.` | Fuori campo: il personaggio è nella scena ma non nel quadro | – |
+| `V.O.` | Voce fuori scena: non la pronuncia nessuno in campo | M |
+| `SFX` | Effetto sonoro | – |
+| `WALLA` | Brusio di folla, senza parole riconoscibili | – |
+
+### Sugli storyboard giapponesi
+
+| Nota | Significato | Fonte |
+|---|---|---|
+| `同ポジ (dō-poji)` | Stessa posizione di camera dello shot precedente | P |
+| `兼用 (ken'yō) / BANK` | Layout o shot riutilizzato | P |
+| `T.U. / T.B.` | Track up, track back: più vicino, più lontano | P |
+| `O.L.` | **Dissolvenza**, non overlay | P |
+
+### Fonti
+
+Le definizioni sono scritte per questo manuale; le lettere dicono dove il termine
+è attestato.
+- **H** — [Note di layout di Hanna-Barbera](https://eclass.aegean.gr/modules/document/file.php/511154/Theory/HB_LayoutNotes.pdf), dello staff dello studio.
+- **T** — [Glossario Toon Boom](https://docs.toonboom.com/help/glossary/glossary/glossary.html).
+- **M** — [Malane Newman, glossario di animazione e cartooning](https://malanenewman.com/glossary-animation-and-cartooning-terminology/).
+- **P** — [Elenco di termini di animazione, in cinese](https://iamqqq2002.pixnet.net/blog/posts/8173949732), raccolta
+  personale che l'autore stesso dichiara non verificata.
+- **V** — [Videomaker, cinque tipi di continuità](https://www.videomaker.com/article/7468-edit-suite-five-types-of-continuity).
+- **–** — uso comune: per questa lista non è stata trovata una fonte scritta.
+
+**Il manuale europeo.** La cosa più vicina a uno standard comune europeo è stata
+[*The European Animation Industry's Production Handbook*](https://books.google.com/books/about/The_European_Animation_Industry_s_Produc.html?id=vK2FrgEACAAJ) di Pierre Ayma,
+pubblicato da CARTOON, l'associazione di Cartoon Forum, e soprannominato «The
+Technical Bible». Tre animatori girarono gli studi d'Europa per due anni per
+raccogliere il loro modo di lavorare. Ha avuto una sola edizione e non ne è stata
+trovata una copia in rete, quindi **questa lista non viene da lì**. La sua storia è
+raccontata in
+[Cole e Barberá-Tomás, *Negotiating conventions and creating community*](https://doi.org/10.1093/jeg/lbu025)
+(Journal of Economic Geography, 2014).
