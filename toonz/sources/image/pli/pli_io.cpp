@@ -1000,7 +1000,10 @@ TagElem *ParsedPliImp::readTag() {
     newTag = readAutoCloseToleranceTag();
     break;
   case PliTag::REGION_FINDING_MODE_GOBJ:
-    newTag = readRegionFindingModeTag();
+    // We write this tag only from version 151. In older files the same number
+    // is a private tag of another fork: skip it, as stock does with any tag it
+    // does not know, instead of losing the whole drawing.
+    if (m_majorVersionNumber >= 151) newTag = readRegionFindingModeTag();
     break;
   case PliTag::END_CNTRL:
     return 0;
@@ -1309,8 +1312,8 @@ PliTag *ParsedPliImp::readGroupTag() {
     while (!(object[i] = (PliObjectTag *)findTagFromOffset(tagOffs[i])))
       if ((elem = readTag()))
         addTag(*elem);
-      else
-        assert(false);
+      else  // the object is a skipped tag: without this the loop never ends
+        throw TImageException(m_filePath, "PLI object not found");
 
   std::unique_ptr<GroupTag> tag(new GroupTag());
   tag->m_type       = type;
@@ -1586,8 +1589,8 @@ PliTag *ParsedPliImp::readGeometricTransformationTag() {
     while (!(object = (PliObjectTag *)findTagFromOffset(tagOffs)))
       if ((elem = readTag()))
         addTag(*elem);
-      else
-        assert(false);
+      else  // the object is a skipped tag: without this the loop never ends
+        throw TImageException(m_filePath, "PLI object not found");
   else
     m_affine = affine;
 
@@ -1707,8 +1710,8 @@ PliTag *ParsedPliImp::readImageTag() {
     while (!(object[i] = (PliObjectTag *)findTagFromOffset(tagOffs[i])))
       if ((elem = readTag()))
         addTag(*elem);
-      else
-        assert(false);
+      else  // the object is a skipped tag: without this the loop never ends
+        throw TImageException(m_filePath, "PLI object not found");
 
   std::unique_ptr<ImageTag[]> tag(
       new ImageTag(TFrameId(frame, QString::fromUtf8(suffix)), numObjects,
