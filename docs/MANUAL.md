@@ -443,12 +443,24 @@ alone cannot: what continues from the previous shot, what is reused, how the
 camera moves. Ztoryc has no special command for them: write them in the
 **Notes** field of the panel.
 
-- Write the note in the **first panel of the shot that comes in**, and name the
-  shot it refers to: `HOOK UP sh030 – right arm raised`.
+- **Shots** are identified by number (sh010, sh020). **Letters** A, B, C mark the
+  successive framings inside the **same shot** when the camera moves: A is the
+  start, B the end, C a third position if there is one.
+- A hook up is written on both sides of the cut: `H/U to sh040` in the **last
+  panel** of the outgoing shot, `H/U from sh030` in the **first panel** of the
+  incoming one.
+- Other continuity notes go in the first panel of the incoming shot, with the shot
+  they refer to: `MATCH CUT sh030`.
 - Notes are printed under every panel in the **storyboard PDF**. The
   **worksheet** (Excel, CSV) carries only the shot's own notes or, when there
   are none, those of the first panel. They are **not** sent to Kitsu.
 - The shot number is plain text: **renumbering does not update it**.
+
+![Notes written in the Board](images/board_notes.jpg)
+
+In this board SH010 is one shot with a camera move, so its note is `PAN A→B (R)`.
+The hook up between SH060 and SH070 is written twice: `H/U to SH070` in the last
+panel of SH060 (2/2) and `H/U from SH060` in the first panel of SH070.
 
 There is no official standard, and usage changes from studio to studio: agree on
 the list with your team before starting.
@@ -457,7 +469,8 @@ the list with your team before starting.
 
 | Note | Meaning | Source |
 |---|---|---|
-| `HOOK UP sh030 (H/U)` | The action runs across the cut: pose, position and movement continue from the end of sh030 | H, P |
+| `H/U from sh030` (hook up) | In the first panel: pose, position and movement continue from the end of sh030, the previous shot | H, P |
+| `H/U to sh040` (hook up) | In the last panel: pose, position and movement carry on at the start of sh040, the next shot | H, P |
 | `MATCH CUT sh030` | The character or shape sits in the same place on screen as at the end of sh030; the rest may change | M |
 | `CUT ON ACTION` | The cut falls in the middle of a movement, which hides it | – |
 | `MATCH SPEED sh030` | Same speed as sh030 for the camera, the background or the character | – |
@@ -493,8 +506,9 @@ the list with your team before starting.
 
 | Note | Meaning | Source |
 |---|---|---|
-| `TRUCK IN / OUT` | The camera moves closer to the artwork, or away from it | H, M |
-| `PAN` | The camera travels across the scene (add L, R, U, D or DIAG.) | T, M, P |
+| `TRUCK IN / OUT` | The camera moves closer to the scene, or away from it: near layers change size faster than far ones | H, M |
+| `ZOOM IN / OUT` | The camera stays put and the focal length of the lens changes: everything changes size in the same proportion | – |
+| `PAN A→B` | The camera travels across the scene from position A to position B (add L, R, U, D or DIAG.) | T, M, P |
 | `FOLLOW PAN` | The camera moves with the subject | P |
 | `ZIP PAN` | Very fast pan, blurred | M |
 | `REPEAT PAN` | Background that repeats under a long movement | H |
@@ -502,6 +516,11 @@ the list with your team before starting.
 | `CAM SHAKE` | Camera shake | T, P |
 | `EASE IN / OUT` | The movement starts or stops gradually: write which end you mean | T, P |
 | `FIELD / FLD` | Size of the area the camera sees | H, T, M, P |
+
+**Truck or zoom?** In 2D animation the two are often used as synonyms, because on a
+flat drawing the result is the same. The difference matters in **multiplane** scenes
+and in **3D**: a truck changes the perspective and the relation between layers, a
+zoom does not. In those cases write the right one.
 
 ### Transitions
 
@@ -992,12 +1011,23 @@ il disegno da solo non può dire: che cosa continua dallo shot prima, che cosa s
 riusa, come si muove la camera. Ztoryc non ha un comando apposta: si scrivono nel
 campo **Notes** del panel.
 
-- Scrivi la nota nel **primo panel dello shot che entra**, e nomina lo shot a cui
-  si riferisce: `HOOK UP sh030 – braccio destro alzato`.
+- Gli **shot** si indicano con il numero (sh010, sh020). Le **lettere** A, B, C
+  indicano le inquadrature successive dentro lo **stesso shot**, quando la camera
+  si muove: A è la partenza, B l'arrivo, C l'eventuale terza posizione.
+- Il raccordo si scrive ai due lati del taglio: `H/U to sh040` nell'**ultimo panel**
+  dello shot che esce, `H/U from sh030` nel **primo panel** di quello che entra.
+- Le altre note di continuità vanno nel primo panel dello shot che entra, con lo
+  shot a cui si riferiscono: `MATCH CUT sh030`.
 - Le note escono sotto ogni panel nel **PDF dello storyboard**. Il **foglio di
   lavorazione** (Excel, CSV) porta solo le note dello shot o, se mancano, quelle
   del primo panel. A Kitsu **non** arrivano.
 - Il numero dello shot è testo semplice: **se rinumeri, non si aggiorna**.
+
+![Le note scritte nel Board](images/board_notes.jpg)
+
+In questo board SH010 è un solo shot con un movimento di camera, quindi la nota è
+`PAN A→B (R)`. Il raccordo fra SH060 e SH070 si scrive due volte: `H/U to SH070`
+nell'ultimo panel di SH060 (2/2) e `H/U from SH060` nel primo panel di SH070.
 
 Uno standard ufficiale non c'è, e l'uso cambia da studio a studio: la lista va
 concordata con la squadra prima di cominciare.
@@ -1006,7 +1036,8 @@ concordata con la squadra prima di cominciare.
 
 | Nota | Significato | Fonte |
 |---|---|---|
-| `HOOK UP sh030 (H/U)` | L'azione attraversa il taglio: posa, posizione e movimento riprendono dalla fine di sh030 | H, P |
+| `H/U from sh030` (hook up) | Nel primo panel: posa, posizione e movimento riprendono dalla fine di sh030, lo shot precedente | H, P |
+| `H/U to sh040` (hook up) | Nell'ultimo panel: posa, posizione e movimento continuano all'inizio di sh040, lo shot successivo | H, P |
 | `MATCH CUT sh030` | Il personaggio o la forma sta nello stesso punto dello schermo della fine di sh030; il resto può cambiare | M |
 | `CUT ON ACTION` | Il taglio cade a metà di un movimento, che lo nasconde | – |
 | `MATCH SPEED sh030` | Stessa velocità di sh030 per camera, fondale o personaggio | – |
@@ -1042,8 +1073,9 @@ concordata con la squadra prima di cominciare.
 
 | Nota | Significato | Fonte |
 |---|---|---|
-| `TRUCK IN / OUT` | La camera si avvicina al disegno, o se ne allontana | H, M |
-| `PAN` | La camera si sposta lungo la scena (aggiungere L, R, U, D o DIAG.) | T, M, P |
+| `TRUCK IN / OUT` | La camera si avvicina alla scena, o se ne allontana: i livelli vicini cambiano misura più in fretta di quelli lontani | H, M |
+| `ZOOM IN / OUT` | La camera sta ferma e cambia la focale dell'obiettivo: tutto cambia misura nella stessa proporzione | – |
+| `PAN A→B` | La camera si sposta lungo la scena dalla posizione A alla posizione B (aggiungere L, R, U, D o DIAG.) | T, M, P |
 | `FOLLOW PAN` | La camera si muove con il soggetto | P |
 | `ZIP PAN` | Panoramica velocissima, sfocata | M |
 | `REPEAT PAN` | Fondale che si ripete sotto un movimento lungo | H |
@@ -1051,6 +1083,11 @@ concordata con la squadra prima di cominciare.
 | `CAM SHAKE` | Camera che trema | T, P |
 | `EASE IN / OUT` | Il movimento parte o si ferma gradualmente: scrivere quale dei due | T, P |
 | `FIELD / FLD` | Ampiezza dell'area vista dalla camera | H, T, M, P |
+
+**Truck o zoom?** In animazione 2D si usano spesso come sinonimi, perché su un
+disegno piatto il risultato è lo stesso. La differenza conta nelle scene
+**multiplane** e in **3D**: con il truck cambiano la prospettiva e i rapporti fra i
+livelli, con lo zoom no. In quei casi va scritto quello giusto.
 
 ### Transizioni
 
