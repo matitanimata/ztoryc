@@ -238,6 +238,23 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
+
+- [ ] File › Export › Ztoryc › Shots to New Project (fatto il 04/07, `36e2c70cc`): da allora il codice e' cambiato molto e la
+  prova completa NON e' stata rifatta. Su una **copia**, mai nel progetto vero; aprire nelle app ufficiali
+  (`/Applications/OpenToonz`, `/Applications/Tahoma2D`), segnando la versione provata.
+  Per tutti e due i bersagli, controllare:
+  - il progetto e la scena si aprono senza errori ne' livelli mancanti; i tre modi di organizzare gli asset;
+  - numero di fotogrammi, esposizioni (implicit hold → espliciti in OT), chiavi, camera e pegbar;
+  - livelli vettoriali, Toonz raster, raster, PSD a gruppi; palette; nomi con `_` e `-`;
+  - audio dello shot: presente e a tempo;
+  - dissolvenze, shot copiati (Copy) e clonati;
+  - cio' che c'e' solo in Ztoryc: assistants in Tahoma, ZtoRig/plastic, Speed In/Out, colonne escluse dai pannelli, effetti.
+    Deve aprirsi lo stesso, e cio' che si perde va detto all'utente;
+  - **render dello stesso fotogramma** in Ztoryc e nell'app ufficiale, confrontati (singolo E intervallo).
+  Edge case noto: se lo shot viene rinominato per nome gia' esistente, il `.ztoryc` non lo segue.
+  Quando: una prima passata PRIMA del corto di gennaio, l'ultima prima della 1.0.
+
 ### 🆕 Aperti il 18/12 — visti registrando il tutorial storyboard («Nib and Dot»)
 
 - [ ] **Viewer bianco «oltre la fine» (712 su 711): NON riprodotto** il 18/12 sera su `prova_razor_1812`: riproduzione,
