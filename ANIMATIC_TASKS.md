@@ -409,7 +409,14 @@ dice cosa c'e' in fondo. Dopo ogni punto si aggiorna il documento.
   - decidere con Franco se la scelta si ricorda per scena (la stessa colonna = lo stesso personaggio).
   L'export di massa (storyboardpanel.cpp ~7952, ~8309) resta sul mix: li' c'e' il copione dei pannelli.
 
-### 🆕 Aperti il 05/12 — durata dei singoli panel (DOPO la consegna di Altopascio)
+### 🆕 Aperti il 05/12 — durata dei singoli panel — 🔝 PRIMO LAVORO, per la 0.23 entro fine anno (Franco, 19/12)
+
+- **Timeline (19/12):** Franco vuole i panel come sottosezioni del blocco dello shot e il timing modificabile da li'.
+  Passi proposti: (1) linee e miniature dei panel nel blocco (`isPanelStart` c'e' gia', lo usa il Razor); (2) il motore
+  «cambia la durata del panel N» e il campo D: nel Board; (3) trascinare il confine nella timeline: **le stesse due
+  modalita' degli shot** (Franco, 19/12), nessun tasto nuovo: strumento normale = **ripple** (il panel cambia durata, i
+  successivi scivolano, lo shot segue); strumento Trim = **roll** (si sposta solo il confine fra i due panel, lo shot
+  resta uguale).
 
 - **D: modificabile, T: in sola lettura** (Board, e poi anche la timeline). Oggi D: e' calcolata
   dalla sotto-scena e T: allunga/accorcia in CODA (con «Fit last panel» si allunga l'ultimo panel).

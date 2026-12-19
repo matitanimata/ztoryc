@@ -1,3 +1,23 @@
+## [2026-12-19b] — Tutorial storyboard su YouTube, 1.0 spostata a fine febbraio
+
+Commit `b6c9e9884`.
+
+### Modified
+- **Exclude from Panels**: suggerimento e conferma dicono che le colonne «creano» pannelli, non che li «aprono». Corrette
+  anche le note pubblicate della 0.22.0. I due testi escono con la prossima versione.
+
+### Added
+- **Tutorial «Nib and Dot» versione 3**, pubblicato da Franco sul canale in comune con Rodney: Razor che si aggancia al
+  cambio di pannello ed Exclude from Panels con una reference di posa. Sincrono verificato sul video online.
+- Testi YouTube (titoli, descrizioni, capitoli) e sottotitoli IT/EN, in `reference/tutorial_storyboard/`.
+
+### Notes
+- **1.0 a fine febbraio 2027** (era Natale 2026). Entro fine anno la 0.23 con i panel nella timeline e le durate
+  modificabili; a gennaio collaudo sul prossimo corto di Cartoon School, da li' solo correzioni. Tappe in `ROADMAP_1.0.md`.
+- **Panel nella timeline**: le stesse due modalita' degli shot, ripple con lo strumento normale e roll con il Trim.
+- **Scartato**: accorciare uno shot lasciando un buco.
+- Review di sessione fatta a mano (due sole stringhe cambiate).
+
 ## [2026-12-19] — Rilasciata la 0.22.0
 
 Release pubblica da `c4ab1ebcc`, nove asset, note bilingui, segnata Latest.
