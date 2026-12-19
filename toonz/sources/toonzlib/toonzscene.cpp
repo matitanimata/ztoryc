@@ -120,6 +120,46 @@ bool hasColumnExtras(const TXsheet *xsheet) {
 }
 }  // namespace
 
+// A mask column clips the column after it in OpenToonz, the one before it in
+// Tahoma2D since 1.6 (f1c16a263) and in Ztoryc.  The file does not say which:
+// only the program that wrote it does, so unknown programs count as OpenToonz.
+static bool hasMasksBeforeContent(const std::string &generator) {
+  if (generator.find("Ztoryc") != std::string::npos) return false;
+  const std::string tahoma = "Tahoma2D ";
+  const size_t pos         = generator.find(tahoma);
+  if (pos == std::string::npos) return true;
+  int major = 0, minor = 0;
+  if (sscanf(generator.c_str() + pos + tahoma.size(), "%d.%d", &major,
+             &minor) != 2)
+    return false;
+  return major < 1 || (major == 1 && minor < 6);
+}
+
+// Moves each run of masks after the column it clips, in every xsheet.
+static void moveMasksAfterContent(ToonzScene *scene) {
+  std::set<TXsheet *> xsheets = {scene->getXsheet()};
+  TLevelSet *levels           = scene->getLevelSet();
+  for (int i = 0; i < levels->getLevelCount(); i++)
+    if (TXshChildLevel *child = levels->getLevel(i)->getChildLevel())
+      xsheets.insert(child->getXsheet());
+
+  for (TXsheet *xsh : xsheets) {
+    int firstMask = -1;
+    for (int c = 0; c < xsh->getColumnCount(); c++) {
+      TXshColumn *column = xsh->getColumn(c);
+      if (column && column->isMask()) {
+        if (firstMask < 0) firstMask = c;
+        continue;
+      }
+      if (firstMask >= 0) xsh->moveColumn(c, firstMask);
+      firstMask = -1;
+    }
+    // masks with nothing after them clip nothing: an empty column keeps them
+    // away from the one before
+    if (firstMask > 0) xsh->insertColumn(firstMask);
+  }
+}
+
 VersionNumber savedSceneVersion(ToonzScene *scene, TXsheet *subxsheet) {
   if (!subxsheet && !scene->flashSourceBundle().empty())
     return l_flashSourceBundleVersion;
@@ -549,6 +589,7 @@ void ToonzScene::loadResources(bool withProgressDialog) {
 
 void ToonzScene::loadTnzFile(const TFilePath &fp) {
   bool reading22 = false;
+  std::string generator;
   TIStream is(fp);
   if (!is) throw TException(fp.getWideString() + L": Can't open file");
   try {
@@ -571,6 +612,7 @@ void ToonzScene::loadTnzFile(const TFilePath &fp) {
       while (is.matchTag(tagName)) {
         if (tagName == "generator") {
           std::string program = is.getString();
+          generator           = program;
           // TODO: This obsolete condition should be removed before releasing OT
           // v2.2 !
           reading22 = program.find("2.2") != std::string::npos;
@@ -650,6 +692,7 @@ void ToonzScene::loadTnzFile(const TFilePath &fp) {
 
   m_properties->cloneCamerasTo(getXsheet()->getStageObjectTree());
   fixBiancoProblem(this, getXsheet());
+  if (hasMasksBeforeContent(generator)) moveMasksAfterContent(this);
 }
 
 //-----------------------------------------------------------------------------
