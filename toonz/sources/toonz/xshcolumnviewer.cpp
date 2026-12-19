@@ -3924,7 +3924,7 @@ void ColumnArea::mouseMoveEvent(QMouseEvent *event) {
   }
   if (col >= 0 && ZtoryPanelExclude::showsSymbol(column))
     m_tooltip += (m_tooltip.isEmpty() ? "" : "\n") +
-                 tr("Excluded from Panels: it opens no storyboard panel");
+                 tr("Excluded from Panels: it creates no storyboard panel");
   update();
 }
 

@@ -265,7 +265,7 @@ bool confirmHidden(QWidget *parent, const std::vector<HiddenInShot> &report,
   tree->resizeColumnToContents(1);
 
   QLabel *label = new QLabel(
-      QObject::tr("%1 hidden columns in %2 shots will open no panel: in these "
+      QObject::tr("%1 hidden columns in %2 shots will create no panel: in these "
                   "shots the panels go from %3 to %4.\n\n"
                   "The texts of a panel that goes away pass to the one before "
                   "it. The columns stay as they are, and showing them again "
