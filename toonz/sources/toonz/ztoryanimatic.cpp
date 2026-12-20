@@ -2501,7 +2501,7 @@ ZtoryAnimaticTrack::ZtoryAnimaticTrack(QWidget *parent) : QWidget(parent) {
               if (m_openShotThumbKey.isEmpty())
                 clearThumbCache();
               else
-                m_thumbCache.remove(m_openShotThumbKey);
+                dropShotThumbs(m_openShotThumbKey);
               m_openShotThumbKey.clear();
             }
           });
@@ -2509,6 +2509,14 @@ ZtoryAnimaticTrack::ZtoryAnimaticTrack(QWidget *parent) : QWidget(parent) {
   // Level names repeat across scenes: never reuse the previous scene's renders.
   connect(TApp::instance()->getCurrentScene(), &TSceneHandle::sceneSwitched,
           this, &ZtoryAnimaticTrack::clearThumbCache);
+
+  m_panelThumbTimer = new QTimer(this);
+  m_panelThumbTimer->setSingleShot(true);
+  connect(m_panelThumbTimer, &QTimer::timeout, this,
+          &ZtoryAnimaticTrack::renderNextPanelThumb);
+  // The Board recounts the panels after the resequence that redraws the blocks.
+  connect(ZtoryModel::instance(), &ZtoryModel::shotDataChanged, this,
+          [this](int) { update(); });
 
   // Shots were added, removed or moved: the selection follows the shots.
   connect(ZtoryModel::instance(), &ZtoryModel::sharedSelectionFollowedShots,
@@ -2585,6 +2593,101 @@ int ZtoryAnimaticTrack::razorFrameAt(int mx, int *colOut) const {
   return -1;
 }
 
+std::vector<ZtoryAnimaticTrack::PanelSpan> ZtoryAnimaticTrack::panelSpans(
+    const ShotBlock &b) const {
+  std::vector<PanelSpan> spans;
+  const int duration      = b.f1 - b.f0 + 1;
+  const ZtoryModel *model = ZtoryModel::instance();
+  const int si            = model->shotIndexForCol(b.col);
+  if (si >= 0)
+    for (const PanelData &pd : model->shot(si).panels) {
+      // The first panel also holds the rows of the incoming dissolve.
+      const int start =
+          spans.empty() ? 0 : pd.startFrame - b.headOffset;
+      if (start >= duration) break;
+      if (!spans.empty()) {
+        if (start <= spans.back().start) continue;
+        spans.back().end = start;
+      }
+      spans.push_back({start, duration, pd.startFrame});
+    }
+  if (spans.empty()) spans.push_back({0, duration, 0});
+  return spans;
+}
+
+void ZtoryAnimaticTrack::dropShotThumbs(const QString &thumbKey) {
+  m_thumbCache.remove(thumbKey);
+  const QString prefix = thumbKey + "|";
+  for (auto it = m_panelThumbs.begin(); it != m_panelThumbs.end();)
+    if (it.key().startsWith(prefix))
+      it = m_panelThumbs.erase(it);
+    else
+      ++it;
+}
+
+// The panel's picture if there is one, otherwise nothing yet: it is queued and
+// the track repaints when it is ready. Never renders from inside a paint.
+QPixmap ZtoryAnimaticTrack::panelThumb(const ShotBlock &b, int subRow) {
+  if (b.thumbKey.isEmpty()) return QPixmap();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *top      = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  TXsheet *sub = top ? ZtoryShotOps::columnSubXsheet(top, b.col) : nullptr;
+  if (!sub) return QPixmap();
+  // What the row exposes is part of the key: after a retime the same row can
+  // hold another drawing.
+  QString key = b.thumbKey + "|" + QString::number(subRow);
+  for (int c = 0; c < sub->getColumnCount(); c++) {
+    const TXshCell cell = sub->getCell(subRow, c);
+    if (cell.isEmpty() || !cell.m_level) continue;
+    TXshColumn *column = sub->getColumn(c);
+    key += QString("|%1%2:%3")
+               .arg(column && column->isCamstandVisible() ? "" : "x")
+               .arg(QString::fromStdWString(cell.m_level->getName()))
+               .arg(QString::fromStdString(cell.m_frameId.expand()));
+  }
+  auto it = m_panelThumbs.constFind(key);
+  if (it != m_panelThumbs.constEnd()) return it.value();
+  for (const PendingThumb &pt : m_pendingThumbs)
+    if (pt.key == key) return QPixmap();
+  m_pendingThumbs.push_back({key, b.col, subRow});
+  if (!m_panelThumbTimer->isActive()) m_panelThumbTimer->start(0);
+  return QPixmap();
+}
+
+void ZtoryAnimaticTrack::renderNextPanelThumb() {
+  if (m_pendingThumbs.empty()) return;
+  if (!isVisible()) {  // asked again when the track is painted
+    m_pendingThumbs.clear();
+    return;
+  }
+  // A render takes tens of milliseconds: not in the middle of a stroke, of a
+  // drag or of the playback.
+  if (QApplication::mouseButtons() != Qt::NoButton ||
+      TApp::instance()->getCurrentFrame()->isPlaying()) {
+    m_panelThumbTimer->start(300);
+    return;
+  }
+  const PendingThumb job = m_pendingThumbs.front();
+  m_pendingThumbs.erase(m_pendingThumbs.begin());
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *top      = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  TXsheet *sub = top ? ZtoryShotOps::columnSubXsheet(top, job.col) : nullptr;
+  // The column may hold another shot by now: the paint asks again with the
+  // right one.
+  if (sub && job.key.startsWith(
+                 ZtoryShotOps::shotThumbKeyForXsheet(top, sub) + "|")) {
+    const int thH = 90;
+    const int thW =
+        qMax(1, qRound(thH * ZtoryShotOps::xsheetCameraAspect(sub)));
+    // A failed render is kept as an empty picture, or it would be retried at
+    // every paint.
+    m_panelThumbs.insert(job.key, IconGenerator::renderXsheetFrame(
+                                      sub, job.row, TDimension(thW, thH)));
+  }
+  update();
+  if (!m_pendingThumbs.empty()) m_panelThumbTimer->start(0);
+}
+
 bool ZtoryAnimaticTrack::isPanelStart(int frame) const {
   for (const ShotBlock &b : m_blocks) {
     const int rel = frame - b.startFrameInMain;
@@ -2611,7 +2714,7 @@ void ZtoryAnimaticTrack::refreshFromScene() {
   // so they re-render at the new aspect instead of staying letterboxed/squished.
   double curAspect = ZtoryShotOps::cameraAspect(scene);
   if (qAbs(curAspect - m_thumbCacheAspect) > 1e-4) {
-    m_thumbCache.clear();
+    clearThumbCache();
     m_thumbCacheAspect = curAspect;
   }
 
@@ -2676,6 +2779,7 @@ void ZtoryAnimaticTrack::refreshFromScene() {
     // reorders and duration changes — so trimming a shot reuses the renders instead of
     // rebuilding an offline GL context per shot.
     const QString thumbKey = ZtoryShotOps::shotThumbKey(cl);
+    b.thumbKey             = thumbKey;
     if (!thumbKey.isEmpty() && m_thumbCache.contains(thumbKey)) {
       b.thumbnail = m_thumbCache.value(thumbKey);
     } else if (cl) {
@@ -2718,7 +2822,7 @@ void ZtoryAnimaticTrack::refreshFromScene() {
   update();
 }
 
-void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
+void ZtoryAnimaticTrack::paintEvent(QPaintEvent *e) {
   QPainter p(this);
 
   p.fillRect(rect(), ZtoryTheme::g(30));
@@ -2790,24 +2894,40 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
       p.fillRect(x + 1, 2, w - 2, 5, yellow);
     }
 
-    // Thumbnail — visible when block is wide enough to show a useful preview
+    // One section per panel: its picture where there is room for one, and
+    // (below, over the selection) a line where it starts.
+    const std::vector<PanelSpan> spans = panelSpans(b);
+    auto frameX = [&](int frame) {  // as the block's own edges
+      return kLabelW + (int)((b.startFrameInMain + frame) * m_ppf);
+    };
+    // Zoomed out, no panel has room for a picture: the shot keeps its own.
+    bool roomForPanels = false;
+    for (const PanelSpan &s : spans)
+      roomForPanels = roomForPanels || frameX(s.end) - frameX(s.start) > 40;
+    const int pictures = roomForPanels ? (int)spans.size() : 1;
+    const int nameEnd  = roomForPanels ? frameX(spans[0].end) : x + w;
     int thumbW = 0;
-    if (!b.thumbnail.isNull() && w > 40) {
-      double aspect = b.thumbnail.width() / (double)qMax(b.thumbnail.height(), 1);
-      int thumbH = h - 4;
-      thumbW = (int)(thumbH * aspect);
-      int thumbY = 4;
-      if (thumbW > w - 6) {
-        // Narrow block: shrink uniformly (recompute height from the clamped
+    for (int k = 0; k < pictures; k++) {
+      const int sx = frameX(spans[k].start);
+      const int sw = roomForPanels ? frameX(spans[k].end) - sx : w;
+      if (sw <= 40 || sx > e->rect().right() || sx + sw < e->rect().left())
+        continue;
+      const QPixmap px = k == 0 ? b.thumbnail : panelThumb(b, spans[k].subRow);
+      if (px.isNull()) continue;
+      const double aspect = px.width() / (double)qMax(px.height(), 1);
+      int tH = h - 4, tW = (int)(tH * aspect), tY = 4;
+      if (tW > sw - 6) {
+        // Narrow section: shrink uniformly (recompute height from the clamped
         // width) instead of squeezing only the width — a stretched drawPixmap
         // deforms the preview.
-        thumbW = w - 6;
-        thumbH = qMax(1, (int)(thumbW / qMax(aspect, 1e-6)));
-        thumbY = 4 + (h - 4 - thumbH) / 2;
+        tW = sw - 6;
+        tH = qMax(1, (int)(tW / qMax(aspect, 1e-6)));
+        tY = 4 + (h - 4 - tH) / 2;
       }
       p.setOpacity(0.85);
-      p.drawPixmap(x + 2, thumbY, thumbW, thumbH, b.thumbnail);
+      p.drawPixmap(sx + 2, tY, tW, tH, px);
       p.setOpacity(1.0);
+      if (k == 0) thumbW = tW;
     }
 
     // Selection AFTER the thumbnail: drawn before it, the 2px border was
@@ -2821,6 +2941,13 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
       p.drawRect(x + 2, 3, w - 4, h - 2);
     }
 
+    // Panel changes. Left out where they would be a solid comb of lines.
+    p.setPen(QColor(255, 255, 255, 170));
+    for (int k = 1; k < (int)spans.size(); k++) {
+      const int sx = frameX(spans[k].start);
+      if (sx - frameX(spans[k - 1].start) >= 4) p.drawLine(sx, 3, sx, h + 1);
+    }
+
     // Numero shot — to the right of the thumbnail when it fits whole;
     // otherwise whole over the thumbnail, top-left on a dark box. Squeezed
     // beside the picture it was cut to «sh0» (UI audit, 2026-10-19): the
@@ -2828,7 +2955,8 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *) {
     p.setPen(ZtoryTheme::g(255));
     const int nameW = p.fontMetrics().horizontalAdvance(b.shotNumber);
     int textX = x + 4 + (thumbW > 0 ? thumbW + 2 : 0);
-    int textW = w - 8 - (thumbW > 0 ? thumbW + 2 : 0);
+    // In the first panel's section: beyond it there is the next picture.
+    int textW = nameEnd - x - 8 - (thumbW > 0 ? thumbW + 2 : 0);
     if (textW >= nameW)
       p.drawText(textX, 2, textW, h, Qt::AlignVCenter | Qt::AlignLeft, b.shotNumber);
     else {

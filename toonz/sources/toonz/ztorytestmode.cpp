@@ -51,6 +51,7 @@
 #include "toonz/levelset.h"
 
 #include "storyboardpanel.h"
+#include "ztoryanimatic.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -576,6 +577,40 @@ static void runExportSelectedTest(ZtoryModel *m, const QString &folder,
   board->exportAnimaticCmd();
   fprintf(stderr, "[ZTORY] exportselected: done, frames %d and %d\n",
           m->shot(0).totalDuration(), m->shot(2).totalDuration());
+}
+
+// «panelsections:<folder>»: the panels drawn inside the shots of the timeline.
+// A track of its own, at three zooms, saved as pictures; and every panel of the
+// model must have its section, adding up to the length of the shot.
+static void runPanelSectionsTest(ZtoryModel *m, const QString &folder) {
+  ZtoryAnimaticTrack track;
+  track.setTrackHeight(80);
+  track.refreshFromScene();
+  track.show();
+  QElapsedTimer t;
+  for (double ppf : {1.0, 4.0, 12.0}) {
+    track.setPixelsPerFrame(ppf);
+    track.resize(1800, track.height());
+    t.start();
+    while (t.elapsed() < 6000)
+      QApplication::processEvents(QEventLoop::AllEvents, 50);
+    track.grab().save(QString("%1/track_%2.png").arg(folder).arg(ppf));
+  }
+  for (const auto &b : track.blocks()) {
+    const int si     = m->shotIndexForCol(b.col);
+    const auto spans = track.panelSpans(b);
+    if (si < 0) continue;
+    const auto &panels = m->shot(si).panels;
+    bool ok = spans.size() == panels.size() && spans.front().start == 0 &&
+              spans.back().end == b.f1 - b.f0 + 1;
+    QStringList got, want;
+    for (const auto &s : spans) got << QString::number(s.end - s.start);
+    for (const auto &pd : panels) want << QString::number(pd.duration);
+    ok = ok && got == want;
+    fprintf(stderr, "[ZTORY] sections: %s %s: track %s | board %s\n",
+            ok ? "OK" : "WRONG", qPrintable(m->shot(si).label()),
+            qPrintable(got.join("+")), qPrintable(want.join("+")));
+  }
 }
 
 // Test mode (ZTORYC_SCENETEST, docs/SHOT_DOCUMENT_PLAN.md): the shot and
@@ -1164,6 +1199,12 @@ static void ztoryArmSceneTest() {
           action.startsWith("exportrange:")) {
         runExportSelectedTest(m, action.mid(action.indexOf(':') + 1),
                               action.startsWith("exportselected:"));
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action.startsWith("panelsections:")) {
+        runPanelSectionsTest(m, action.mid(action.indexOf(':') + 1));
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

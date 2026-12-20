@@ -244,7 +244,16 @@ public:
     QPixmap thumbnail;
     int transitionFrames = 0; // total cross-dissolve frames (T/2 tail, T/2 head)
     int headOffset = 0; // sub-scene rows spent on the incoming dissolve
+    QString thumbKey;   // shotThumbKey of the sub-scene
   };
+  // A panel inside its shot's block, in frames from the start of the block.
+  struct PanelSpan {
+    int start, end;  // end excluded
+    int subRow;      // the sub-scene row the panel starts on
+  };
+  // The panels of a block, cut to its length. Read from the model each time,
+  // so the timeline can never show other panels than the Board.
+  std::vector<PanelSpan> panelSpans(const ShotBlock &b) const;
 
   ZtoryAnimaticTrack(QWidget *parent = nullptr);
   void setPixelsPerFrame(double ppf) { m_ppf = ppf; update(); }
@@ -256,7 +265,11 @@ public:
   void setTrackHeight(int h);
   void refreshFromScene();
   // Invalidate cached thumbnails so they are re-rendered on next refresh.
-  void clearThumbCache() { m_thumbCache.clear(); }
+  void clearThumbCache() {
+    m_thumbCache.clear();
+    m_panelThumbs.clear();
+    m_pendingThumbs.clear();
+  }
   // Razor hover: set the absolute frame under the cursor (or -1 to clear).
   // Also called by the panel to sync the hover position across tracks.
   void setRazorHoverFrame(int frame, bool onPanelStart = false);
@@ -344,6 +357,19 @@ private:
   // offline GL context — seconds of stall on a long timeline).
   QHash<QString, QPixmap> m_thumbCache;
   double m_thumbCacheAspect = -1.0; // camera aspect the cache was rendered at
+  // Thumbnails of the panels after the first, keyed by shotThumbKey + row +
+  // what is exposed there. Rendered on demand, one per event-loop turn and only
+  // for the panels on screen: a long storyboard has hundreds.
+  struct PendingThumb {
+    QString key;
+    int col, row;
+  };
+  QHash<QString, QPixmap> m_panelThumbs;
+  std::vector<PendingThumb> m_pendingThumbs;
+  QTimer *m_panelThumbTimer = nullptr;
+  QPixmap panelThumb(const ShotBlock &b, int subRow);
+  void renderNextPanelThumb();
+  void dropShotThumbs(const QString &thumbKey);
   QString m_openShotThumbKey;       // the shot we are inside, if any
   Tool m_tool = SelectTool;
   int m_razorHoverFrame = -1;

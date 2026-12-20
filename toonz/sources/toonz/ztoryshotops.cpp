@@ -154,8 +154,6 @@ double cameraAspect(ToonzScene *scene) {
   return (double)res.lx / (double)res.ly;
 }
 
-static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col);  // below
-
 QString shotThumbKey(const TXshLevel *level) {
   if (!level) return QString();
   return QString::fromStdWString(level->getName()) + "@" +
@@ -379,7 +377,6 @@ void returnUsedLevelsToCast(ToonzScene *scene) {
 }
 
 static void stripCloneDissolves(TXsheet *mainXsh, int col, int net);
-static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col);
 
 void pasteSharedClip(const std::vector<ZtoryClipEntry> &clip, int insertCol,
                      TXsheet *xsh, ToonzScene *scene) {
@@ -609,8 +606,7 @@ void shiftSubSceneHead(TXsheet *subXsh, int rows, bool moveKeys) {
 // overlap is self-healing across resequence / reload / undo.
 //-----------------------------------------------------------------------------
 
-// Return the child-level sub-scene exposed in a main-xsheet column, or nullptr.
-static TXsheet *columnSubXsheet(TXsheet *mainXsh, int col) {
+TXsheet *columnSubXsheet(TXsheet *mainXsh, int col) {
   TXshColumn *column = mainXsh->getColumn(col);
   if (!column || column->isEmpty()) return nullptr;
   int r0 = 0, r1 = 0;

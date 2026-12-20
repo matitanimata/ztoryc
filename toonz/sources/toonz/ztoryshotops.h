@@ -174,6 +174,9 @@ QString shotThumbKey(const TXshLevel *level);
 // drop only THAT shot's thumbnail: the others cannot have changed.
 QString shotThumbKeyForXsheet(TXsheet *mainXsh, TXsheet *sub);
 
+// The child-level sub-scene exposed in a main-xsheet column, or nullptr.
+TXsheet *columnSubXsheet(TXsheet *mainXsh, int col);
+
 // Aspect ratio (width/height) of the scene camera, read from the MAIN xsheet
 // camera resolution.  Board previews, the PDF export and the Thumbnail room
 // grid use this so a non-16:9 camera (e.g. square) is framed correctly instead
