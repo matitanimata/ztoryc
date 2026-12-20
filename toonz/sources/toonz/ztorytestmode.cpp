@@ -906,6 +906,132 @@ static void runPanelDurationTest(ZtoryModel *m) {
     fprintf(stderr, "[ZTORY] paneldur: WRONG no shot with two panels\n");
     return;
   }
+  // The panel edges in the timeline, with the mouse: the normal tool ripples
+  // (like D:), the Trim tool rolls (the cut moves, the shot keeps its length).
+  {
+    ZtoryAnimaticTrack track;
+    QObject::connect(&track, &ZtoryAnimaticTrack::panelDurationChanged, animatic,
+                     [animatic](int col, int panel, int frames) {
+                       animatic->changePanelDuration(col, panel, frames);
+                     });
+    QObject::connect(&track, &ZtoryAnimaticTrack::panelCutRolled, animatic,
+                     [animatic](int col, int panel, int delta) {
+                       animatic->rollPanelCut(col, panel, delta);
+                     });
+    const double ppf = 4.0;
+    track.setPixelsPerFrame(ppf);
+    track.resize(8000, 80);
+    track.show();
+    auto drag = [&](int shot, int span, int frames, bool roll) {
+      track.refreshFromScene();
+      track.setTool(roll ? ZtoryAnimaticTrack::TrimTool
+                         : ZtoryAnimaticTrack::SelectTool);
+      for (const auto &b : track.blocks()) {
+        if (b.col != m->shot(shot).xsheetColumn) continue;
+        const auto spans = track.panelSpans(b);
+        const int x = 80 + (int)((b.startFrameInMain + spans[span].start) * ppf);
+        auto send = [&](QEvent::Type t, int px, Qt::MouseButtons buttons) {
+          QMouseEvent ev(t, QPointF(px, 30), Qt::LeftButton, buttons,
+                         Qt::NoModifier);
+          QApplication::sendEvent(&track, &ev);
+        };
+        send(QEvent::MouseButtonPress, x, Qt::LeftButton);
+        send(QEvent::MouseMove, x + (int)(frames * ppf / 2), Qt::LeftButton);
+        send(QEvent::MouseMove, x + (int)(frames * ppf), Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, x + (int)(frames * ppf), Qt::NoButton);
+        settle(300);
+        return;
+      }
+    };
+    auto rolled = [&](const char *what, int shot, int span, int delta) {
+      const QStringList before = print();
+      const std::vector<int> was = durs(shot);
+      // Each side keeps a frame: the app refuses more, and so would the check.
+      delta = std::max(1 - was[span - 1], std::min(delta, was[span] - 1));
+      if (delta == 0) return;
+      const QStringList t = texts(shot);
+      TXsheet *x = subOf(shot);
+      const int head = ZtoryShotOps::xdInHeadOffset(x);
+      int cut = head;
+      for (int i = 0; i < span; i++) cut += was[i];
+      QStringList rows;
+      for (int r = 0; r < x->getFrameCount(); r++) rows << row(x, r);
+      QStringList want = rows;
+      for (int r = std::min(cut, cut + delta); r < std::max(cut, cut + delta); r++)
+        want[r] = delta > 0 ? rows[cut - 1] : rows[cut];
+      int start = 0, net0 = 0, net1 = 0;
+      ZtoryShotOps::shotTrueSpan(top(), m->shot(shot).xsheetColumn, start, net0);
+      drag(shot, span, delta, true);
+      x = subOf(shot);
+      QStringList got, wrong;
+      for (int r = 0; r < want.size(); r++) got << row(x, r);
+      std::vector<int> expected = was;
+      expected[span - 1] += delta;
+      expected[span] -= delta;
+      ZtoryShotOps::shotTrueSpan(top(), m->shot(shot).xsheetColumn, start, net1);
+      if (durs(shot) != expected) wrong << "lengths";
+      if (got != want) {
+        wrong << "drawings";
+        for (int r = 0; r < want.size(); r++)
+          if (got[r] != want[r]) {
+            fprintf(stderr, "[ZTORY] paneldur:   row %d: %s | want %s\n", r,
+                    qPrintable(got[r].left(120)), qPrintable(want[r].left(120)));
+            break;
+          }
+      }
+      if (texts(shot) != t) wrong << "texts";
+      if (net1 != net0) wrong << "shot length";
+      const QStringList after = print();
+      TUndoManager::manager()->undo();
+      settle(150);
+      if (print() != before) wrong << "undo";
+      TUndoManager::manager()->redo();
+      settle(150);
+      if (print() != after) wrong << "redo";
+      fprintf(stderr, "[ZTORY] paneldur: %s %-12s %s cut %d %+d: %s -> %s  %s\n",
+              wrong.isEmpty() ? "OK   " : "WRONG", what,
+              qPrintable(m->shot(shot).label()), span, delta, qPrintable(str(was)),
+              qPrintable(str(durs(shot))), qPrintable(wrong.join(", ")));
+    };
+    // A shot whose panels are all long enough to drag in both directions.
+    int roomy = -1;
+    for (int i = 0; i < m->shotCount() && roomy < 0; i++) {
+      const std::vector<int> d = durs(i);
+      if (d.size() >= 3 &&
+          std::all_of(d.begin(), d.end(), [](int v) { return v >= 8; }))
+        roomy = i;
+    }
+    for (int i = 0; i < m->shotCount() && roomy < 0; i++) {
+      const std::vector<int> d = durs(i);
+      if (d.size() >= 2 &&
+          std::all_of(d.begin(), d.end(), [](int v) { return v >= 6; }))
+        roomy = i;
+    }
+    if (roomy < 0) {
+      fprintf(stderr, "[ZTORY] paneldur: no shot with long enough panels to drag\n");
+    } else {
+    const int multi = roomy;
+    // Ripple with the mouse: as D:.
+    {
+      const std::vector<int> was = durs(multi);
+      drag(multi, 1, 6, false);
+      std::vector<int> want = was;
+      want[0] += 6;
+      fprintf(stderr, "[ZTORY] paneldur: %s ripple drag: %s -> %s\n",
+              durs(multi) == want ? "OK   " : "WRONG", qPrintable(str(was)),
+              qPrintable(str(durs(multi))));
+      TUndoManager::manager()->undo();
+      settle(150);
+    }
+    rolled("roll right", multi, 1, 5);
+    rolled("roll left", multi, 1, -3);
+    if (durs(multi).size() > 2) {
+      rolled("roll right", multi, 2, 4);
+      rolled("roll left", multi, 2, -6);
+    }
+    }
+    track.hide();
+  }
   // A text written after the change stays in its panel through ⌘Z and ⇧⌘Z.
   {
     const int last = (int)durs(multi).size() - 1;

@@ -2614,7 +2614,43 @@ std::vector<ZtoryAnimaticTrack::PanelSpan> ZtoryAnimaticTrack::panelSpans(
       spans.push_back({start, duration, pd.startFrame});
     }
   if (spans.empty()) spans.push_back({0, duration, 0});
+  // A panel edge being dragged: show the result before it is made.
+  const int k = m_dragSpan;
+  if ((m_dragMode == PanelRipple || m_dragMode == PanelRoll) &&
+      b.col == m_dragColA && k > 0 && k < (int)spans.size()) {
+    const int d = m_dragPanelDelta;
+    if (m_dragMode == PanelRoll) {
+      spans[k - 1].end += d;
+      spans[k].start += d;
+    } else {
+      spans[k - 1].end += d;
+      for (int j = k; j < (int)spans.size(); j++) {
+        spans[j].start += d;
+        if (j + 1 < (int)spans.size()) spans[j].end += d;
+      }
+    }
+  }
   return spans;
+}
+
+bool ZtoryAnimaticTrack::panelEdgeAt(int mx, int *block, int *span) const {
+  for (int bi = 0; bi < (int)m_blocks.size(); bi++) {
+    const ShotBlock &b = m_blocks[bi];
+    const int x0       = (int)(b.startFrameInMain * m_ppf);
+    const int x1       = (int)((b.startFrameInMain + b.f1 - b.f0 + 1) * m_ppf);
+    // The shot's own edges come first.
+    if (mx < x0 + 4 || mx > x1 - 7) continue;
+    const std::vector<PanelSpan> spans = panelSpans(b);
+    for (int k = 1; k < (int)spans.size(); k++) {
+      const int x = (int)((b.startFrameInMain + spans[k].start) * m_ppf);
+      if (std::abs(mx - x) <= 4) {
+        *block = bi;
+        *span  = k;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 void ZtoryAnimaticTrack::dropShotThumbs(const QString &thumbKey) {
@@ -3312,6 +3348,45 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
     return;
   }
 
+  // ── A panel edge inside a shot: the same two modes as the shots ─────────
+  // (Franco, 2026-12-19): the normal tool ripples (the panel changes length,
+  // the next ones and the shot follow), the Trim tool rolls (only the cut
+  // between the two panels moves).
+  int edgeBlock = -1, edgeSpan = -1;
+  if (e->button() == Qt::LeftButton && !(e->modifiers() & Qt::AltModifier) &&
+      (m_tool == SelectTool || m_tool == TrimTool) &&
+      panelEdgeAt(mx, &edgeBlock, &edgeSpan)) {
+    refreshFromScene();  // fresh lengths before the drag starts
+    if (panelEdgeAt(mx, &edgeBlock, &edgeSpan)) {
+      const ShotBlock &b = m_blocks[edgeBlock];
+      const std::vector<PanelSpan> spans = panelSpans(b);
+      const ZtoryModel *model = ZtoryModel::instance();
+      const int si            = model->shotIndexForCol(b.col);
+      m_dragPanel             = -1;
+      for (int p = 0; si >= 0 && p < (int)model->shot(si).panels.size(); p++)
+        if (model->shot(si).panels[p].startFrame == spans[edgeSpan].subRow)
+          m_dragPanel = p - 1;  // the panel BEFORE the edge
+      if (m_dragPanel >= 0) {
+        m_dragMode       = m_tool == TrimTool ? PanelRoll : PanelRipple;
+        m_dragStartX     = mx;
+        m_dragColA       = b.col;
+        m_dragSpan       = edgeSpan;
+        m_dragPanelDelta = 0;
+        m_dragPanelDur   = spans[edgeSpan - 1].end - spans[edgeSpan - 1].start;
+        m_dragNextDur    = spans[edgeSpan].end - spans[edgeSpan].start;
+        m_dragCutFrame   = b.startFrameInMain + spans[edgeSpan].start;
+        m_origStarts.clear();
+        m_origDurations.clear();
+        for (auto &sb : m_blocks) {
+          m_origStarts[sb.col]    = sb.startFrameInMain;
+          m_origDurations[sb.col] = sb.f1 - sb.f0 + 1;
+        }
+        setCursor(m_dragMode == PanelRoll ? Qt::SplitHCursor : Qt::SizeHorCursor);
+        return;
+      }
+    }
+  }
+
   for (int bi = 0; bi < (int)m_blocks.size(); bi++) {
     auto &b = m_blocks[bi];
     int duration = b.f1 - b.f0 + 1;
@@ -3468,6 +3543,31 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
+  if (m_dragMode == PanelRipple || m_dragMode == PanelRoll) {
+    int d = (int)std::lround((mx - m_dragStartX) / m_ppf);
+    if (m_snapEnabled && !m_snapFrames.isEmpty())
+      d = snapToTargets(m_dragCutFrame + d, m_ppf, m_snapFrames, true) -
+          m_dragCutFrame;
+    d = qMax(d, 1 - m_dragPanelDur);  // each panel keeps one frame
+    if (m_dragMode == PanelRoll) d = qMin(d, m_dragNextDur - 1);
+    m_dragPanelDelta = d;
+    if (m_dragMode == PanelRipple) {  // the shot and the next ones follow
+      int nextStart = -1;
+      for (ShotBlock &b : m_blocks) {
+        const int dur = m_origDurations.value(b.col, b.f1 - b.f0 + 1);
+        if (b.col == m_dragColA) {
+          b.f1      = b.f0 + dur + d - 1;
+          nextStart = m_origStarts.value(b.col) + dur + d;
+        } else if (nextStart >= 0) {
+          b.startFrameInMain = nextStart;
+          nextStart += dur;
+        }
+      }
+    }
+    update();
+    return;
+  }
+
   if (m_dragMode == Roll) {
     int dx = mx - m_dragStartX;
     int delta = (int)(dx / m_ppf);
@@ -3557,8 +3657,14 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
           break;
         }
       }
-      setCursor(nearEdge ? Qt::SizeHorCursor : Qt::ArrowCursor);
-      if (nearEdge) {
+      int pb = -1, ps = -1;
+      const bool nearPanel = !nearEdge && panelEdgeAt(mx, &pb, &ps);
+      setCursor(nearEdge || nearPanel ? Qt::SizeHorCursor : Qt::ArrowCursor);
+      if (nearPanel) {
+        TApp::instance()->showZtoryHint(
+            tr("Drag the panel edge: the panel changes length, the next panels "
+               "and the shot follow  --  With the Trim tool only the cut moves"));
+      } else if (nearEdge) {
         QString hint = tr("Drag the right edge to ripple-trim the shot");
         if (edgeHasNext)
           hint += tr("  --  hold %1 and drag to add a cross-dissolve").arg(kMod);
@@ -3596,6 +3702,12 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
             : tr("Ripple trim: resize the shot, the rest of the sequence shifts accordingly");
         break;
       }
+    }
+    int pb = -1, ps = -1;
+    if (cur == Qt::ArrowCursor && panelEdgeAt(mx, &pb, &ps)) {
+      cur      = Qt::SplitHCursor;
+      trimHint = tr("Roll the cut between two panels: one gets longer, the "
+                    "other shorter, the shot keeps its length");
     }
     setCursor(cur);
     if (!trimHint.isEmpty())
@@ -3646,6 +3758,20 @@ void ZtoryAnimaticTrack::mouseReleaseEvent(QMouseEvent *) {
         emit shotMoved(b.col, b.startFrameInMain);
       }
     }
+    m_dragColA = -1;
+    return;
+  }
+
+  if (finished == PanelRipple || finished == PanelRoll) {
+    const int d = m_dragPanelDelta;
+    m_dragSpan  = -1;
+    m_dragPanelDelta = 0;
+    if (d == 0)
+      refreshFromScene();
+    else if (finished == PanelRipple)
+      emit panelDurationChanged(m_dragColA, m_dragPanel, m_dragPanelDur + d);
+    else
+      emit panelCutRolled(m_dragColA, m_dragPanel, d);
     m_dragColA = -1;
     return;
   }
@@ -6841,6 +6967,17 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
           this, &ZtoryAnimaticPanel::onShotDurationChanged);
   connect(m_track, &ZtoryAnimaticTrack::rollEdit,
           this, &ZtoryAnimaticPanel::onRollEdit);
+  // Panel edges: whatever the answer, the track draws the scene again.
+  connect(m_track, &ZtoryAnimaticTrack::panelDurationChanged, this,
+          [this](int col, int panel, int frames) {
+            changePanelDuration(col, panel, frames);
+            m_track->refreshFromScene();
+          });
+  connect(m_track, &ZtoryAnimaticTrack::panelCutRolled, this,
+          [this](int col, int panel, int delta) {
+            rollPanelCut(col, panel, delta);
+            m_track->refreshFromScene();
+          });
   connect(m_track, &ZtoryAnimaticTrack::shotMoved,
           this, &ZtoryAnimaticPanel::onShotMoved);
   connect(m_track, &ZtoryAnimaticTrack::transitionChanged,
@@ -9802,6 +9939,95 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
 // at the end of THAT panel, the next ones slide and the shot gets longer or
 // shorter by as much.  Here and not in the Board because the audio follows the
 // shots through resequenceXsheet() below.  False = nothing was changed.
+// The shot shares its sub-scene (Copy): changing a panel changes every copy.
+// Asks; false = cancelled.  *copies: the other shots that will change too,
+// empty after «Clone and Change».
+bool ZtoryAnimaticPanel::askAboutCopies(TXsheet *mainXsh, int col,
+                                        std::vector<int> *copies) {
+  *copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  if (copies->empty()) return true;
+  QMessageBox box(QMessageBox::Warning, tr("Shared Sub-Scene"),
+                  tr("This shot shares its sub-scene with %n other shot(s).",
+                     "", (int)copies->size()),
+                  QMessageBox::NoButton, this);
+  box.setInformativeText(
+      tr("Changing the length of a panel changes the sub-scene, and with it "
+         "every copy.\n\nClone the sub-scene first to change only this shot, "
+         "or change all the copies."));
+  QPushButton *clone =
+      box.addButton(tr("Clone and Change"), QMessageBox::AcceptRole);
+  QPushButton *all =
+      box.addButton(tr("Change All Copies"), QMessageBox::DestructiveRole);
+  box.addButton(QMessageBox::Cancel);
+  box.setDefaultButton(clone);
+  box.exec();
+  if (box.clickedButton() == clone) {
+    copies->clear();
+    return ZtoryShotOps::makeShotIndependent(mainXsh, col);
+  }
+  return box.clickedButton() == all;
+}
+
+// Roll between two panels (the Trim tool on a panel edge in the timeline): the
+// cut after panel `panel` moves by delta, the shot keeps its length.
+bool ZtoryAnimaticPanel::rollPanelCut(int col, int panel, int delta) {
+  if (ZtoryStoryboardLock::refuseShotEdit()) return false;
+  ZtoryModel *m     = ZtoryModel::instance();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *mainXsh  = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  const int si      = m->shotIndexForCol(col);
+  if (!mainXsh || si < 0 || delta == 0) return false;
+  const std::vector<PanelData> panels = m->shot(si).panels;
+  if (panel < 0 || panel + 1 >= (int)panels.size()) return false;
+  // Each side keeps at least one frame.
+  if (panels[panel].duration + delta < 1 || panels[panel + 1].duration - delta < 1)
+    return false;
+  if (!mainColumnChildLevel(mainXsh, col)) return false;
+
+  ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+  std::vector<int> copies;
+  if (!askAboutCopies(mainXsh, col, &copies)) return false;
+  TXshChildLevel *cl = mainColumnChildLevel(mainXsh, col);
+  const int head     = ZtoryShotOps::xdInHeadOffset(cl->getXsheet());
+  const int startRow = std::max(head, panels[panel].startFrame);
+  const int cut      = panels[panel + 1].startFrame;
+
+  auto edit = std::make_shared<ZtoryPanelLengthEdit>(
+      ZtoryPanelLengthEdit::Roll(), cl, startRow, cut, delta);
+  edit->apply(true);
+  copies.push_back(col);
+  for (int c : copies) {
+    const int i = m->shotIndexForCol(c);
+    if (i < 0) continue;
+    // A text written later goes to the panel that starts on the moved cut.
+    const int lo = std::min(cut, cut + delta), hi = std::max(cut, cut + delta);
+    before.moves.push_back({i, 0, i, 0, lo});
+    before.moves.push_back({i, cut + delta, i, cut, 1});
+    before.moves.push_back({i, hi + 1, i, hi + 1, 1 << 24});
+    for (PanelData &pd : m->shot(i).panels)
+      if (pd.startFrame == cut) pd.startFrame = cut + delta;
+    std::vector<PanelData> &p = m->shot(i).panels;
+    for (int k = 0; k + 1 < (int)p.size(); k++)
+      p[k].duration = std::max(1, p[k + 1].startFrame - std::max(head, p[k].startFrame));
+    int start = 0, net = 0;
+    if (!p.empty() && ZtoryShotOps::shotTrueSpan(mainXsh, c, start, net))
+      p.back().duration =
+          std::max(1, head + net - std::max(head, p.back().startFrame));
+  }
+  for (QWidget *w : QApplication::allWidgets())
+    if (auto *b = qobject_cast<StoryboardPanel *>(w))
+      for (int c : copies) b->recountShot(c);
+  TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+  m->markShotDocumentDirty();
+  m_track->refreshFromScene();
+  TUndoManager::manager()->add(new UndoPanelLength(
+      std::move(edit), nullptr,
+      new UndoBoardState(findBoardPanel(), tr("Roll Panel Cut"),
+                         std::move(before), ztoryCaptureShotSnapshot())));
+  return true;
+}
+
 bool ZtoryAnimaticPanel::changePanelDuration(int col, int panel,
                                              int newDuration) {
   if (ZtoryStoryboardLock::refuseShotEdit()) return false;
@@ -9816,29 +10042,8 @@ bool ZtoryAnimaticPanel::changePanelDuration(int col, int panel,
   if (delta == 0 || !mainColumnChildLevel(mainXsh, col)) return false;
 
   ZtoryBoardSnap before   = ztoryCaptureShotSnapshot();
-  std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
-  if (!copies.empty()) {
-    QMessageBox box(QMessageBox::Warning, tr("Shared Sub-Scene"),
-                    tr("This shot shares its sub-scene with %n other shot(s).",
-                       "", (int)copies.size()),
-                    QMessageBox::NoButton, this);
-    box.setInformativeText(
-        tr("Changing the length of a panel changes the sub-scene, and with it "
-           "every copy.\n\nClone the sub-scene first to change only this shot, "
-           "or change all the copies."));
-    QPushButton *clone =
-        box.addButton(tr("Clone and Change"), QMessageBox::AcceptRole);
-    QPushButton *all =
-        box.addButton(tr("Change All Copies"), QMessageBox::DestructiveRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(clone);
-    box.exec();
-    if (box.clickedButton() == clone) {
-      if (!ZtoryShotOps::makeShotIndependent(mainXsh, col)) return false;
-      copies.clear();
-    } else if (box.clickedButton() != all)
-      return false;
-  }
+  std::vector<int> copies;
+  if (!askAboutCopies(mainXsh, col, &copies)) return false;
 
   TXshChildLevel *cl = mainColumnChildLevel(mainXsh, col);
   const int head     = ZtoryShotOps::xdInHeadOffset(cl->getXsheet());

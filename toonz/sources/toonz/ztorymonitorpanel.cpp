@@ -442,6 +442,17 @@ ZtoryMonitorPanel::ZtoryMonitorPanel(QWidget *parent)
           this, [](int col, int newF1) {
     if (auto *ap = findAnimaticPanel()) ap->onShotDurationChanged(col, newF1);
   });
+  connect(m_track, &ZtoryAnimaticTrack::panelDurationChanged, this,
+          [this](int col, int panel, int frames) {
+            if (auto *ap = findAnimaticPanel())
+              ap->changePanelDuration(col, panel, frames);
+            m_track->refreshFromScene();
+          });
+  connect(m_track, &ZtoryAnimaticTrack::panelCutRolled, this,
+          [this](int col, int panel, int delta) {
+            if (auto *ap = findAnimaticPanel()) ap->rollPanelCut(col, panel, delta);
+            m_track->refreshFromScene();
+          });
   connect(m_track, &ZtoryAnimaticTrack::rollEdit,
           this, [](int colA, int newDurA, int colB, int newDurB) {
     if (auto *ap = findAnimaticPanel()) ap->onRollEdit(colA, newDurA, colB, newDurB);

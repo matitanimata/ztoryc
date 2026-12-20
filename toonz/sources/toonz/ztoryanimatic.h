@@ -327,6 +327,10 @@ signals:
   void rollEdit(int colA, int newDurA, int colB, int newDurB);
   // Cross-dissolve transition: colA is the outgoing shot, colB is the incoming, frames = total overlap (0 = no transition)
   void transitionChanged(int colA, int colB, int frames);
+  // A panel edge dragged: ripple (the panel's new length) or roll (the cut
+  // after the panel moved by delta).  `panel` is the index in the model.
+  void panelDurationChanged(int col, int panel, int frames);
+  void panelCutRolled(int col, int panel, int delta);
   // Emitted while/after the bottom resize grip is dragged (final height on release).
   void trackHeightChanged(int h);
 
@@ -336,7 +340,8 @@ private:
   std::vector<ShotBlock> m_blocks;
 
   // ── Drag state ────────────────────────────────────────────────────────────
-  enum DragMode { NoDrag, RippleTrim, Roll, TransitionTrim, Resize };
+  enum DragMode { NoDrag, RippleTrim, Roll, TransitionTrim, Resize,
+                  PanelRipple, PanelRoll };
   DragMode m_dragMode     = NoDrag;
   int m_trackHeight       = 80;  // current height (px), resizable via bottom grip
   int m_dragStartX        = 0;   // pixel X at drag start
@@ -346,6 +351,12 @@ private:
   int m_dragOrigDurB      = 0;   // original duration of colB at drag start
   int m_dragOrigStartB    = 0;   // original startFrameInMain of colB (Roll)
   int m_dragOrigTransition = 0;  // original transitionFrames at drag start
+  // PanelRipple / PanelRoll: the panel before the dragged edge (its span index
+  // and its index in the model), its length, the next one's, and the move.
+  int m_dragSpan = -1, m_dragPanel = -1, m_dragPanelDelta = 0;
+  int m_dragPanelDur = 0, m_dragNextDur = 0, m_dragCutFrame = 0;
+  // The panel edge under the mouse: the block index and the span after it.
+  bool panelEdgeAt(int mx, int *block, int *span) const;
   // For RippleTrim: saved positions/durations of all blocks
   QMap<int, int> m_origStarts;
   QMap<int, int> m_origDurations;
@@ -1006,6 +1017,9 @@ public slots:
   void onAddShot();
   // The Board's D: field: panel `panel` of the shot in `col` gets a new length.
   bool changePanelDuration(int col, int panel, int newDuration);
+  // The Trim tool on a panel edge: the cut after `panel` moves by delta.
+  bool rollPanelCut(int col, int panel, int delta);
+  bool askAboutCopies(TXsheet *mainXsh, int col, std::vector<int> *copies);
   // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
   void fitLastPanelToOut(const std::vector<int> &cols);
 

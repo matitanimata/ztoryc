@@ -118,6 +118,47 @@ std::vector<TDoubleKeyframe> movedKeys(const std::vector<TDoubleKeyframe> &keys,
   return panel;
 }
 
+// The keys around a cut that moves by delta.  The key that opens the panel
+// after the cut goes with the cut, unless that panel already has a key there;
+// the key on the last frame before the cut, the one that closes a move, stays
+// on the last frame.  The keys of the frames the cut passes over are dropped:
+// those frames now belong to the other panel.
+std::vector<TDoubleKeyframe> rolledKeys(const std::vector<TDoubleKeyframe> &keys,
+                                        int startRow, int cut, int delta) {
+  std::vector<TDoubleKeyframe> out, moved;
+  bool keyAtNewCut = false;
+  for (TDoubleKeyframe k : keys) {
+    const int f = (int)k.m_frame;
+    if (f == cut + delta) keyAtNewCut = true;
+    const bool swept = delta > 0 ? (f > cut && f < cut + delta)
+                                 : (f >= cut + delta && f < cut - 1);
+    if (f == cut) {
+      k.m_frame = cut + delta;
+      moved.push_back(k);
+    } else if (f == cut - 1 && f > startRow) {
+      k.m_frame = cut + delta - 1;
+      moved.push_back(k);
+    } else if (!swept)
+      out.push_back(k);
+  }
+  for (const TDoubleKeyframe &k : moved) {
+    // A key the panel after the cut already had where it now starts wins.
+    if (delta > 0 && k.m_frame == cut + delta && keyAtNewCut) continue;
+    auto same = std::find_if(out.begin(), out.end(), [&](const TDoubleKeyframe &o) {
+      return o.m_frame == k.m_frame;
+    });
+    if (same != out.end())
+      *same = k;
+    else
+      out.push_back(k);
+  }
+  std::sort(out.begin(), out.end(),
+            [](const TDoubleKeyframe &a, const TDoubleKeyframe &b) {
+              return a.m_frame < b.m_frame;
+            });
+  return out;
+}
+
 bool sameFrames(const std::vector<TDoubleKeyframe> &a,
                 const std::vector<TDoubleKeyframe> &b) {
   return a.size() == b.size() &&
@@ -172,6 +213,53 @@ ZtoryPanelLengthEdit::ZtoryPanelLengthEdit(TXshChildLevel *shot, int startRow,
   for (const TDoubleParamP &param : curves.params()) {
     Keys keys{param, keysOf(param), {}};
     keys.after = movedKeys(keys.before, startRow, endRow, delta);
+    if (!sameFrames(keys.before, keys.after)) m_keys.push_back(std::move(keys));
+  }
+}
+
+ZtoryPanelLengthEdit::ZtoryPanelLengthEdit(Roll, TXshChildLevel *shot,
+                                           int startRow, int cut, int delta)
+    : m_level(shot) {
+  TXsheet *sub   = shot->getXsheet();
+  const int lo   = std::min(cut, cut + delta);
+  const int hi   = std::max(cut, cut + delta);  // first row that keeps its own
+  m_fromRow      = lo;
+  const bool implicitHold = Preferences::instance()->isImplicitHoldEnabled();
+  for (int c = 0; c < sub->getColumnCount(); c++) {
+    TXshColumn *column = sub->getColumn(c);
+    if (!column || !column->getCellColumn() || column->getSoundColumn() ||
+        column->isEmpty() || ZtoryShotOps::isDissolveNote(sub, c))
+      continue;
+    auto raw  = [&](int r) { return sub->getCell(r, c, false); };
+    auto seen = [&](int r) { return sub->getCell(r, c); };
+    Cells cells;
+    cells.column = column;
+    for (int r = lo; r <= hi; r++) cells.before.push_back(raw(r));
+    cells.after = cells.before;
+    // The swept rows show the panel that takes them: the last frame of the one
+    // before the cut, or the first frame of the one after it.
+    TXshCell fill = delta > 0 ? seen(cut - 1) : seen(cut);
+    if (fill.getFrameId().isStopFrame()) fill = TXshCell();
+    const TXshCell anyLevel =
+        !fill.isEmpty() ? fill : !seen(cut - 1).isEmpty() ? seen(cut - 1) : seen(cut);
+    for (int r = lo; r < hi; r++) cells.after[r - lo] = fill;
+    if (fill.isEmpty() && implicitHold && anyLevel.m_level)
+      cells.after[0] = TXshCell(anyLevel.m_level, TFrameId(TFrameId::STOP_FRAME));
+    // The first row that keeps its own picture: written out, its drawing may
+    // have been an implicit hold from a row now overwritten.
+    if (raw(hi).isEmpty()) {
+      const TXshCell own = seen(hi);
+      if (!own.isEmpty())
+        cells.after[hi - lo] = own;
+      else if (implicitHold && !fill.isEmpty() && fill.m_level)
+        cells.after[hi - lo] = TXshCell(fill.m_level, TFrameId(TFrameId::STOP_FRAME));
+    }
+    m_cells.push_back(std::move(cells));
+  }
+  const Curves curves(sub);
+  for (const TDoubleParamP &param : curves.params()) {
+    Keys keys{param, keysOf(param), {}};
+    keys.after = rolledKeys(keys.before, startRow, cut, delta);
     if (!sameFrames(keys.before, keys.after)) m_keys.push_back(std::move(keys));
   }
 }

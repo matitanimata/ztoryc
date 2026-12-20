@@ -41,6 +41,13 @@ public:
   // frames it gains.  Nothing changes until apply().
   ZtoryPanelLengthEdit(TXshChildLevel *shot, int startRow, int endRow,
                        int delta);
+  // Roll: the cut between two panels moves by delta, the shot keeps its
+  // length.  The panel before it holds its last frame longer (or loses its last
+  // frames), the panel after it starts later (or holds its first frame from
+  // earlier).  startRow is where the panel BEFORE the cut starts.
+  struct Roll {};
+  ZtoryPanelLengthEdit(Roll, TXshChildLevel *shot, int startRow, int cutRow,
+                       int delta);
 
   // Writes the new state (after = true) or the old one.  No notification.
   void apply(bool after) const;
