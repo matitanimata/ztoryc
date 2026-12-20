@@ -581,6 +581,10 @@ void ZtoryAutoMatte::addColumnActions(QMenu *menu, TXsheet *xsh, int col) {
                    [xsh, col]() { generate(xsh, col); });
 }
 
+bool ZtoryAutoMatte::hasMatteBelow(TXsheet *xsh, int col) {
+  return existingMatte(xsh, col, readSource(xsh, col).sl) != nullptr;
+}
+
 QString ZtoryAutoMatte::generateForTest(TXsheet *xsh, int col, int gap) {
   TXshSimpleLevel *m = generateWith(xsh, col, QColor(Qt::white), gap);
   return m ? QString::fromStdWString(m->getName()) : QString();

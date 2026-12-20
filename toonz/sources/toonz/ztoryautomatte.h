@@ -21,6 +21,10 @@ namespace ZtoryAutoMatte {
 // when the column holds a drawing level.
 void addColumnActions(QMenu *menu, TXsheet *xsh, int col);
 
+// True if column \a col holds a drawing level whose auto-matte is in the
+// column just below it.
+bool hasMatteBelow(TXsheet *xsh, int col);
+
 // Test mode (ZTORY_SCENETEST «automatte:<col>:<gap>»): generates with no
 // dialog, white, and returns the matte level name ("" on failure).
 QString generateForTest(TXsheet *xsh, int col, int gap);

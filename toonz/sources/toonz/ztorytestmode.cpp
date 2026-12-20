@@ -99,6 +99,7 @@ static void ztoryArmRoundtripWatchdog() {
     QObject::connect(dismiss, &QTimer::timeout, qApp, []() {
       static QPointer<QWidget> seen;
       static QElapsedTimer since;
+      if (qApp->property("ztoryKeepDialogs").toBool()) return;  // a test's own
       QWidget *active = QApplication::activeModalWidget();
       if (active && active != seen) { seen = active; since.start(); }
       if (active && holdMs > 0 && since.elapsed() < holdMs) return;
@@ -577,6 +578,76 @@ static void runExportSelectedTest(ZtoryModel *m, const QString &folder,
   board->exportAnimaticCmd();
   fprintf(stderr, "[ZTORY] exportselected: done, frames %d and %d\n",
           m->shot(0).totalDuration(), m->shot(2).totalDuration());
+}
+
+// «layoutmatte:<folder>»: an auto-matte on the first vector or Toonz Raster column of
+// the storyboard (a raster one can have opaque paper, which hides the matte), then Export Layout through its dialog, merged and separate. The script
+// compares the pictures: the two separate ones, composed, are the merged one.
+static void runLayoutMatteTest(ZtoryModel *m, const QString &folder) {
+  StoryboardPanel *board = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (auto *b = qobject_cast<StoryboardPanel *>(w))
+      if (!board || b->isVisible()) board = b;
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  if (!board) return;
+  QString matte;
+  int shot = -1;
+  for (int si = 0; matte.isEmpty() && si < m->shotCount(); si++) {
+    TXsheet *sub = ZtoryShotOps::columnSubXsheet(
+        scene->getChildStack()->getTopXsheet(), m->shot(si).xsheetColumn);
+    for (int c = 0; sub && matte.isEmpty() && c < sub->getColumnCount(); c++) {
+      TXshColumn *column = sub->getColumn(c);
+      int r0 = 0, r1 = -1;
+      if (!column || !column->isPreviewVisible() || !sub->getCellRange(c, r0, r1))
+        continue;
+      TXshSimpleLevel *sl = sub->getCell(r0, c).getSimpleLevel();
+      if (!sl || (sl->getType() != PLI_XSHLEVEL && sl->getType() != TZP_XSHLEVEL))
+        continue;
+      matte = ZtoryAutoMatte::generateForTest(sub, c, 10);
+      shot  = si;
+    }
+  }
+  fprintf(stderr, "[ZTORY] layoutmatte: matte '%s' in shot %d\n",
+          qPrintable(matte), shot);
+  if (matte.isEmpty()) return;
+  // The dialog remembers its settings: they are the user's, put back below.
+  QSettings st;
+  QMap<QString, QVariant> kept;
+  for (const char *k : {"Dir", "Layers", "Psd", "Clip", "Models", "MergeMattes"}) {
+    const QString key = QString("Ztoryc/LayoutExport%1").arg(k);
+    kept[key]         = st.contains(key) ? st.value(key) : QVariant();
+  }
+  qApp->setProperty("ztoryKeepDialogs", true);
+  for (bool merge : {true, false}) {
+    const QString out = folder + (merge ? "/merged" : "/separate");
+    QTimer drive;
+    QObject::connect(&drive, &QTimer::timeout, qApp, [out, merge, shot]() {
+      QWidget *w = QApplication::activeModalWidget();
+      if (auto *box = qobject_cast<QMessageBox *>(w)) {
+        fprintf(stderr, "[ZTORY] layoutmatte: %s\n", qPrintable(box->text()));
+        box->accept();
+        return;
+      }
+      auto *check = w ? w->findChild<QCheckBox *>("layoutMergeMattes") : nullptr;
+      if (!check) return;
+      for (QCheckBox *c : w->findChildren<QCheckBox *>()) c->setChecked(false);
+      w->findChildren<QCheckBox *>().first()->setChecked(true);  // sequences
+      check->setChecked(merge);
+      w->findChildren<QLineEdit *>().first()->setText(out);
+      const QList<QComboBox *> combos = w->findChildren<QComboBox *>();
+      combos[0]->setCurrentIndex(shot);
+      combos[1]->setCurrentIndex(shot);
+      combos[2]->setCurrentIndex(2);  // PSD: columns as layers
+      static_cast<QDialog *>(w)->accept();
+    });
+    drive.start(200);
+    board->onExportLayout();
+  }
+  qApp->setProperty("ztoryKeepDialogs", false);
+  for (auto it = kept.begin(); it != kept.end(); ++it)
+    if (it.value().isValid()) st.setValue(it.key(), it.value());
+    else st.remove(it.key());
+  st.sync();
 }
 
 // «panelsections:<folder>»: the panels drawn inside the shots of the timeline.
@@ -1199,6 +1270,12 @@ static void ztoryArmSceneTest() {
           action.startsWith("exportrange:")) {
         runExportSelectedTest(m, action.mid(action.indexOf(':') + 1),
                               action.startsWith("exportselected:"));
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action.startsWith("layoutmatte:")) {
+        runLayoutMatteTest(m, action.mid(action.indexOf(':') + 1));
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

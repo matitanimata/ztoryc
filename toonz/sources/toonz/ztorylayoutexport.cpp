@@ -20,6 +20,7 @@
 // The format is decided by its use (filorosso's 08_ai/doc/export_ai_feedback.md).
 
 #include "storyboardpanel.h"
+#include "ztoryautomatte.h"
 #include "ztorymodel.h"
 #include "ztoryshotops.h"
 #include "ztorypsdwriter.h"
@@ -256,13 +257,34 @@ bool isPictureColumn(TXshColumn *column) {
          !column->getSoundTextColumn();
 }
 
+enum class MatteMerge { None, Merge, Differs };
+
+// Can the auto-matte below column `col` come out in the same image as the
+// drawing? Not when a mask or the alpha lock treats the two differently
+// (Differs): one image could not say it, and the rebuilt shot would be wrong.
+MatteMerge matteBelow(TXsheet *sub, int col, int rows) {
+  if (col <= 0 || !ZtoryAutoMatte::hasMatteBelow(sub, col)) return MatteMerge::None;
+  TXshColumn *drawing = sub->getColumn(col), *matte = sub->getColumn(col - 1);
+  if (!drawing->isPreviewVisible() || !matte->isPreviewVisible())
+    return MatteMerge::None;
+  if (drawing->isMask() || matte->isMask() || drawing->isAlphaLocked() ||
+      matte->isAlphaLocked())
+    return MatteMerge::Differs;
+  for (int r = 0; r < rows; r++)
+    if (!sub->getCell(r, col).isEmpty() && !sub->getCell(r, col - 1).isEmpty() &&
+        drawing->getColumnMasks(r) != matte->getColumnMasks(r))
+      return MatteMerge::Differs;
+  return MatteMerge::Merge;
+}
+
 // Renders main-xsheet rows [r0, r1] to `out` — a .png still or a .mp4 clip,
 // by its extension — with the shot column `ownCol` alone among the shots, as
 // the per-shot animatic export does. With `sub`, also only the column
-// `subKeep` of the shot's sub-xsheet (-1: all of them). Tahoma names a still
+// `subKeep` of the shot's sub-xsheet (-1: all of them) and, if there is one,
+// its auto-matte `subMatte`. Tahoma names a still
 // «name.FFFF.png»; the result is renamed to `out`.
 bool renderRange(ToonzScene *scene, int r0, int r1, int ownCol, TXsheet *sub,
-                 int subKeep, const QString &out) {
+                 int subKeep, const QString &out, int subMatte = -1) {
   if (s_progress) {
     if (s_progress->wasCanceled()) return false;
     s_progress->setLabelText(QFileInfo(out).fileName());
@@ -306,7 +328,8 @@ bool renderRange(ToonzScene *scene, int r0, int r1, int ownCol, TXsheet *sub,
   }
   if (sub && subKeep >= 0)
     for (int c = 0; c < sub->getColumnCount(); c++)
-      if (c != subKeep && isPictureColumn(sub->getColumn(c))) hide(sub->getColumn(c));
+      if (c != subKeep && c != subMatte && isPictureColumn(sub->getColumn(c)))
+        hide(sub->getColumn(c));
 
   QEventLoop loop;
   QMetaObject::Connection conn = QObject::connect(
@@ -542,6 +565,7 @@ struct Pose {
 };
 struct Column {
   int index = 0;
+  int matte = -1;  // its auto-matte's column, when it comes out with it
   QString name, folder;  // «02_cupido»
   QVector<Pose> poses;
   bool mask = false, maskInverted = false;
@@ -634,6 +658,12 @@ void StoryboardPanel::onExportLayout() {
   layersChk->setToolTip(tr("Every drawing of every column whose preview is on, alone and with "
                            "alpha. A column with its preview off (a reference) is left out."));
   form->addRow(QString(), layersChk);
+  auto *matteChk = new QCheckBox(tr("Merge auto-mattes with their drawing"), &dlg);
+  matteChk->setObjectName("layoutMergeMattes");
+  matteChk->setChecked(st.value("Ztoryc/LayoutExportMergeMattes", true).toBool());
+  matteChk->setToolTip(tr("The drawing and the matte in the column below it come out as one "
+                          "image, in the sequences and in the PSD. The scene does not change."));
+  form->addRow(QString(), matteChk);
   auto *psdCombo = new QComboBox(&dlg);
   psdCombo->addItems({tr("No PSD"), tr("PSD: panels as flattened images"),
                       tr("PSD: columns as layers")});
@@ -670,11 +700,13 @@ void StoryboardPanel::onExportLayout() {
   opt.psdMode = psdCombo->currentIndex();
   opt.clip    = clipChk->isChecked();
   opt.models  = modelsChk->isChecked();
+  opt.mergeMattes = matteChk->isChecked();
   st.setValue("Ztoryc/LayoutExportDir", root);
   st.setValue("Ztoryc/LayoutExportLayers", opt.layers);
   st.setValue("Ztoryc/LayoutExportPsd", opt.psdMode);
   st.setValue("Ztoryc/LayoutExportClip", opt.clip);
   st.setValue("Ztoryc/LayoutExportModels", opt.models);
+  st.setValue("Ztoryc/LayoutExportMergeMattes", opt.mergeMattes);
   int from = fromCombo->currentIndex(), to = toCombo->currentIndex();
   if (from > to) std::swap(from, to);
 
@@ -706,6 +738,9 @@ void StoryboardPanel::onExportLayout() {
     for (int c = 0; c < sub->getColumnCount(); c++) {
       if (!isPictureColumn(sub->getColumn(c)) || !sub->getColumn(c)->isPreviewVisible())
         continue;
+      if (opt.mergeMattes && c + 1 < sub->getColumnCount() &&
+          matteBelow(sub, c + 1, sub->getFrameCount()) == MatteMerge::Merge)
+        continue;  // comes out with the drawing above
       TXshCell prev;
       for (int r = 0; r < sub->getFrameCount(); r++) {
         const TXshCell cell = sub->getCell(r, c);
@@ -814,14 +849,26 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
           }
         }
       cd.folder = QString("%1_%2").arg(c + 1, 2, 10, QChar('0')).arg(safeName(cd.name));
-      TXshCell prev;
+      if (opt.mergeMattes) {
+        const MatteMerge merge = matteBelow(sub, c, rows);
+        if (merge == MatteMerge::Merge) {
+          cd.matte = c - 1;  // the matte's own column was the last one added
+          if (!cols.isEmpty() && cols.last().index == c - 1) cols.removeLast();
+        } else if (merge == MatteMerge::Differs && warnings)
+          *warnings << tr("%1: the auto-matte stays a separate column, a mask or "
+                          "the alpha lock does not treat it as the drawing").arg(cd.name);
+      }
+      TXshCell prev, prevMatte;
       for (int r = 0; r <= rows; r++) {
-        const TXshCell cell = r < rows ? sub->getCell(r, c) : TXshCell();
-        if (r < rows && cell == prev) continue;
+        TXshCell cell = r < rows ? sub->getCell(r, c) : TXshCell();
+        const TXshCell matte =
+            r < rows && cd.matte >= 0 ? sub->getCell(r, cd.matte) : TXshCell();
+        if (r < rows && cell == prev && matte == prevMatte) continue;
         if (!cd.poses.isEmpty() && cd.poses.last().duration == 0)
           cd.poses.last().duration = r + 1 - cd.poses.last().start;
-        prev = cell;
-        if (r >= rows || cell.isEmpty()) continue;
+        prev      = cell;
+        prevMatte = matte;
+        if (r >= rows || (cell.isEmpty() && matte.isEmpty())) continue;
         Pose p;
         p.start = r + 1;
         p.file  = QString("%1/%1.%2.png").arg(cd.folder).arg(r + 1, 4, 10, QChar('0'));
@@ -847,7 +894,7 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
       QDir().mkpath(dir + "/" + cd.folder);
       for (const Pose &p : cd.poses)
         if (!renderRange(scene, mainRow(p.start - 1), mainRow(p.start - 1), col, sub,
-                         cd.index, dir + "/" + p.file)) {
+                         cd.index, dir + "/" + p.file, cd.matte)) {
           if (warnings) *warnings << tr("%1 was not rendered").arg(p.file);
         }
     }
@@ -1128,7 +1175,15 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
       cameraCorners(sub, sd.panels[pi].startFrame, nullptr, &camAt[pi]);
       for (const TPointD &q : camAt[pi]) cv.add(q);
     }
-    struct Placed { QString name; QImage img; TAffine aff; int lx, ly; };
+    // A drawing with its auto-matte is two pictures in one layer, matte first.
+    struct Picture { QImage img; TAffine aff; int lx, ly; };
+    struct Placed { QString name; QVector<Picture> pictures; };
+    auto paint = [&cv](QPainter &pt, const Placed &pl) {
+      for (const Picture &pic : pl.pictures) {
+        pt.setTransform(cv.transform(pic.aff, pic.lx, pic.ly));
+        pt.drawImage(0, 0, pic.img);
+      }
+    };
     QVector<QVector<Placed>> placed(cols.size());
     for (int k = 0; k < cols.size(); k++)
       for (const Pose &p : cols[k].poses) {
@@ -1137,30 +1192,42 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
         // Everything the render shows goes in the PSD: whole drawings where the
         // file says it all, otherwise the column's render, as the camera frames
         // it, placed where the camera is.
-        bool placedOk = !needsColumnRender(sub, cols[k].index, p.start - 1) &&
-                        drawingInStage(sub, cols[k].index, p.start - 1,
-                                       minCamW > 0 ? res.lx / minCamW : 1, pl.img,
-                                       pl.aff, pl.lx, pl.ly);
+        bool placedOk = true;
+        for (int c : {cols[k].matte, cols[k].index}) {
+          if (c < 0 || (cols[k].matte >= 0 && sub->getCell(p.start - 1, c).isEmpty()))
+            continue;
+          Picture pic;
+          placedOk = placedOk && !needsColumnRender(sub, c, p.start - 1) &&
+                     drawingInStage(sub, c, p.start - 1,
+                                    minCamW > 0 ? res.lx / minCamW : 1, pic.img,
+                                    pic.aff, pic.lx, pic.ly);
+          if (placedOk) pl.pictures << pic;
+        }
         if (!placedOk) {
           const QImage rendered(dir + "/" + p.file);
           if (!rendered.isNull()) {
             const TStageObjectId camId = sub->getStageObjectTree()->getCurrentCameraId();
             const TDimensionD size     = sub->getStageObject(camId)->getCamera()->getSize();
-            pl.img = rendered.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-            pl.lx  = rendered.width();
-            pl.ly  = rendered.height();
-            pl.aff = sub->getPlacement(camId, p.start - 1) *
-                     TScale(size.lx * Stage::inch / pl.lx, size.ly * Stage::inch / pl.ly);
-            placedOk = true;
+            Picture pic;
+            pic.img = rendered.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            pic.lx  = rendered.width();
+            pic.ly  = rendered.height();
+            pic.aff = sub->getPlacement(camId, p.start - 1) *
+                      TScale(size.lx * Stage::inch / pic.lx, size.ly * Stage::inch / pic.ly);
+            pl.pictures = {pic};
+            placedOk    = true;
           }
         }
         if (!placedOk) {
           if (warnings) *warnings << tr("%1: not rendered, left out of the PSD").arg(pl.name);
           continue;
         }
-        for (const TPointD &q : {TPointD(-pl.lx / 2.0, pl.ly / 2.0), TPointD(pl.lx / 2.0, pl.ly / 2.0),
-                                 TPointD(pl.lx / 2.0, -pl.ly / 2.0), TPointD(-pl.lx / 2.0, -pl.ly / 2.0)})
-          cv.add(pl.aff * q);
+        for (const Picture &pic : pl.pictures) {
+          const double hw = pic.lx / 2.0, hh = pic.ly / 2.0;
+          for (const TPointD &q : {TPointD(-hw, hh), TPointD(hw, hh), TPointD(hw, -hh),
+                                   TPointD(-hw, -hh)})
+            cv.add(pic.aff * q);
+        }
         placed[k] << pl;
       }
     cv.ppu = minCamW > 0 ? res.lx / minCamW : 1;
@@ -1199,8 +1266,7 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
         layer.fill(Qt::transparent);
         QPainter pt(&layer);
         pt.setRenderHint(QPainter::SmoothPixmapTransform);
-        pt.setTransform(cv.transform(pl.aff, pl.lx, pl.ly));
-        pt.drawImage(0, 0, pl.img);
+        paint(pt, pl);
         pt.end();
         // A mask is there to be used, not to cover the drawings: off by default.
         g.layers << ZtoryPsdLayer{cols[k].mask ? pl.name + " (mask)" : pl.name, layer,
@@ -1211,10 +1277,7 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
     {  // the flattened picture: every column's first drawing, bottom up
       QPainter pm(&merged);
       for (int k = 0; k < cols.size(); k++)
-        if (!placed[k].isEmpty() && !cols[k].mask) {
-          pm.setTransform(cv.transform(placed[k][0].aff, placed[k][0].lx, placed[k][0].ly));
-          pm.drawImage(0, 0, placed[k][0].img);
-        }
+        if (!placed[k].isEmpty() && !cols[k].mask) paint(pm, placed[k][0]);
     }
     psd = shotName + ".psd";
     QString why;
