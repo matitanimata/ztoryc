@@ -353,6 +353,160 @@ static void runDissolveOpsTest(ZtoryModel *m) {
   printDissolveState("no dissolves", plain);
 }
 
+// «matchcontent»: two shots get a longer content with one more drawing, then
+// «Match Shot to Its Content» on both, undo, redo, a trim, and the same from
+// inside a shot. After each step the panels of every shot must add up to its
+// length on the timeline (what the tracker and Kitsu read). Saves the scene.
+static void runMatchContentTest(ZtoryModel *m) {
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  QWidget *animatic = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (w->inherits("ZtoryAnimaticPanel")) animatic = w;
+  auto settle = []() {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 600) QApplication::processEvents(QEventLoop::AllEvents, 50);
+  };
+  auto state = [&](const char *when, int expected = -1) {
+    settle();
+    TXsheet *top = scene->getChildStack()->getTopXsheet();
+    int panels = 0;
+    QStringList wrong;
+    for (int i = 0; i < m->shotCount(); i++) {
+      const ShotData &sd = m->shot(i);
+      int start = 0, length = 0;
+      ZtoryShotOps::shotTrueSpan(top, sd.xsheetColumn, start, length);
+      panels += (int)sd.panels.size();
+      if (sd.totalDuration() != length)
+        wrong << QString("%1: timeline %2, panels %3")
+                     .arg(sd.label()).arg(length).arg(sd.totalDuration());
+    }
+    QStringList boards;
+    for (QWidget *w : QApplication::allWidgets()) {
+      if (!w->inherits("StoryboardPanel")) continue;
+      int shown = 0;
+      for (QWidget *c : w->findChildren<QWidget *>())
+        if (c->inherits("PanelWidget") && c->isVisibleTo(w)) shown++;
+      boards << QString::number(shown);
+    }
+    fprintf(stderr, "[ZTORY] match: %-22s %s panels=%d boards=%s %s\n", when,
+            wrong.isEmpty() && (expected < 0 || panels == expected) ? "OK   "
+                                                                    : "WRONG",
+            panels,
+            qPrintable(boards.join(',')), qPrintable(wrong.join("; ")));
+  };
+  auto subOf = [&](int shot) {
+    TXsheet *top = scene->getChildStack()->getTopXsheet();
+    int r0 = 0, r1 = 0;
+    top->getColumn(m->shot(shot).xsheetColumn)->getRange(r0, r1);
+    return top->getCell(r0, m->shot(shot).xsheetColumn)
+        .m_level->getChildLevel()->getXsheet();
+  };
+  // Expose a drawing of another shot on [from, from + rows): a new picture
+  // whatever the shot holds, so it must open one more panel.
+  auto expose = [&](int shot, int from, int rows) {
+    TXsheet *sub = subOf(shot), *other = subOf((shot + 1) % m->shotCount());
+    TXshCell drawing;
+    for (int c = 0; c < other->getColumnCount() && drawing.isEmpty(); c++)
+      if (other->getCell(0, c).getSimpleLevel()) drawing = other->getCell(0, c);
+    for (int c = 0; c < sub->getColumnCount(); c++) {
+      if (!sub->getColumn(c) || sub->getColumn(c)->isExcludedFromPanels()) continue;
+      const TXshCell last = sub->getCell(m->shot(shot).totalDuration() - 1, c);
+      if (!last.getSimpleLevel() || drawing.isEmpty() || last == drawing)
+        continue;
+      for (int r = from; r < from + rows; r++) sub->setCell(r, c, drawing);
+      return true;
+    }
+    return false;
+  };
+  auto lengthen = [&](int shot, int rows) {
+    return expose(shot, m->shot(shot).totalDuration(), rows);
+  };
+  auto match = [&](int shot) {
+    QMetaObject::invokeMethod(animatic, "onMatchSubsceneDuration",
+                              Q_ARG(int, m->shot(shot).xsheetColumn));
+  };
+  if (!animatic) {
+    fprintf(stderr, "[ZTORY] match: no animatic panel in this workflow\n");
+    return;
+  }
+  state("opened");
+  std::vector<int> done;
+  for (int i = 0; i < m->shotCount() && done.size() < 3; i++)
+    if (lengthen(i, 27)) done.push_back(i);
+  if (done.size() < 3) {
+    fprintf(stderr, "[ZTORY] match: not enough shots with a drawing\n");
+    return;
+  }
+  for (int i : done)
+    fprintf(stderr, "[ZTORY] match: lengthened %s (panels %d)\n",
+            qPrintable(m->shot(i).label()), (int)m->shot(i).panels.size());
+  int count = 0;  // panels of the whole scene: each match adds one
+  for (int i = 0; i < m->shotCount(); i++) count += (int)m->shot(i).panels.size();
+  match(done[0]);
+  state("match first", count + 1);
+  match(done[1]);
+  state("match second", count + 2);
+  TUndoManager::manager()->undo();
+  state("undo second", count + 1);
+  TUndoManager::manager()->undo();
+  state("undo first", count);
+  TUndoManager::manager()->redo();
+  state("redo first", count + 1);
+  TUndoManager::manager()->redo();
+  state("redo second", count + 2);
+  QMetaObject::invokeMethod(animatic, "onShotDurationChanged",
+                            Q_ARG(int, m->shot(done[0]).xsheetColumn),
+                            Q_ARG(int, m->shot(done[0]).totalDuration() + 9));
+  state("trim +10");
+  TUndoManager::manager()->undo();
+  state("undo trim");
+  const int col = m->shot(done[2]).xsheetColumn;
+  int start = 0, length = 0;
+  ZtoryShotOps::shotTrueSpan(scene->getChildStack()->getTopXsheet(), col, start,
+                             length);
+  TApp::instance()->getCurrentColumn()->setColumnIndex(col);
+  TApp::instance()->getCurrentFrame()->setFrame(start);
+  ztoryOpenSubXsheet();
+  settle();
+  fprintf(stderr, "[ZTORY] match: inside a shot, depth %d\n",
+          scene->getChildStack()->getAncestorCount());
+  match(done[2]);
+  state("match from inside", count + 3);
+  ztoryCloseSubXsheet(1);
+  state("back out", count + 3);
+  // Same length, other drawings: a gap in the middle of the added drawing, so
+  // the match changes no duration and still two more panels are due.
+  {
+    const int end = m->shot(done[1]).totalDuration();
+    TXsheet *sub  = subOf(done[1]);
+    for (int c = 0; c < sub->getColumnCount(); c++)
+      if (sub->getCell(end - 1, c).getSimpleLevel() &&
+          !sub->getColumn(c)->isExcludedFromPanels())
+        for (int r = end - 16; r < end - 12; r++)
+          sub->setCell(r, c, TXshCell());
+    match(done[1]);
+    state("match, same length", count + 5);
+  }
+  // A shot with nothing drawn yet: its only panel follows a trim.
+  {
+    const int last = m->shotCount() - 1;
+    TXsheet *sub   = subOf(last);
+    for (int c = 0; c < sub->getColumnCount(); c++)
+      if (sub->getColumn(c)) sub->clearCells(0, c, sub->getFrameCount() + 1);
+    const int was = (int)m->shot(last).panels.size();
+    QMetaObject::invokeMethod(animatic, "onShotDurationChanged",
+                              Q_ARG(int, m->shot(last).xsheetColumn),
+                              Q_ARG(int, m->shot(last).totalDuration() + 9));
+    state("empty shot, trim +10", count + 5 - was + 1);
+    QMetaObject::invokeMethod(animatic, "onShotDurationChanged",
+                              Q_ARG(int, m->shot(last).xsheetColumn),
+                              Q_ARG(int, m->shot(last).totalDuration() + 9));
+    state("empty shot, again", count + 5 - was + 1);
+  }
+  fprintf(stderr, "[ZTORY] match: %s\n", IoCmd::saveAll() ? "saved" : "NOT SAVED");
+}
+
 // Test mode (ZTORYC_SCENETEST, docs/SHOT_DOCUMENT_PLAN.md): the shot and
 // character scenes the round trip never covers — the path that emptied a real
 // tracker on 2026-10-07 (a shot opened in Cutout, no Board). Once the scene
@@ -931,6 +1085,12 @@ static void ztoryArmSceneTest() {
       // film shows, frame by frame, must not change; nothing is saved.
       if (action == "dissolveops") {
         runDissolveOpsTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "matchcontent") {
+        runMatchContentTest(m);
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

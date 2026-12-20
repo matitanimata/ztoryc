@@ -5030,7 +5030,7 @@ void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
     // Sub-scene completely empty (e.g. all drawings undone). Collapse to 1 panel
     // so ghost widgets from a previous multi-panel state are removed (task 50).
     Shot &shot = m_shots[shotIdx];
-    if ((int)shot.data->panels.size() != 1) {
+    if (shot.data->panels.size() != 1 || shot.panels.size() != 1) {
       while ((int)shot.data->panels.size() > 1) shot.data->panels.pop_back();
       if (shot.data->panels.empty()) { PanelData pd; shot.data->panels.push_back(pd); }
       shot.data->panels[0].startFrame = 0;
@@ -5040,6 +5040,13 @@ void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
       addPanelWidget(shotIdx, 0);
       renumberAll();
       rebuildGrid();
+      ZtoryModel::instance()->notifyShotEdited(shot.data.get());
+    } else {
+      // Nothing drawn yet: the only panel still follows the shot's length.
+      shot.data->panels[0].startFrame = 0;
+      shot.data->panels[0].duration   = timelineDuration;
+      shot.panels[0]->setDuration(timelineDuration);
+      shot.panels[0]->setTotalDuration(timelineDuration);
       ZtoryModel::instance()->notifyShotEdited(shot.data.get());
     }
     return;
@@ -5424,12 +5431,18 @@ void StoryboardPanel::onModelResequenced() {
     // length until the shot was re-entered (detectAndUpdatePanels fixed it).
     for (PanelWidget *pw : m_shots[si].panels)
       pw->setTotalDuration(duration);
-    if (m_shots[si].data->panels.size() == 1) {
-      m_shots[si].data->panels[0].duration = duration;
-      if (!m_shots[si].panels.empty())
-        m_shots[si].panels[0]->setDuration(duration);
-    }
+    // A single panel whose length CHANGED is not written here: the recount below
+    // must still see the difference, or the drawings the longer shot now shows
+    // would get no panel (Franco, 2026-12-20, Nib and Dot).
+    if (m_shots[si].data->panels.size() == 1 && !m_shots[si].panels.empty() &&
+        m_shots[si].data->panels[0].duration == duration)
+      m_shots[si].panels[0]->setDuration(duration);
   }
+  // A shot with several panels that changed length (Match Shot to Its Content, a
+  // trim) is counted again here: the tracker adds up the panels, and waiting
+  // for a room change left all the changed shots but one behind (Franco,
+  // 2026-12-20).
+  recountDriftedPanels();
 }
 
 void StoryboardPanel::onMergeShots() {
@@ -5649,8 +5662,8 @@ bool StoryboardPanel::reconcileShotsWithScene(
 // another one, after a razor cut it lost its tail.
 void StoryboardPanel::recountDriftedPanels() {
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
-  // detectAndUpdatePanels reads the sub-scene from the main xsheet only.
-  if (!scene || scene->getChildStack()->getAncestorCount() > 0) return;
+  if (!scene) return;
+  // Works from inside a shot too: ztoryScanPanels starts from the top xsheet.
   TXsheet *xsh  = scene->getChildStack()->getTopXsheet();
   bool detected = false;
   for (int i = 0; i < (int)m_shots.size(); i++) {
@@ -5659,12 +5672,27 @@ void StoryboardPanel::recountDriftedPanels() {
     const bool known =
         ZtoryShotOps::shotTrueSpan(xsh, data.xsheetColumn, start, dur);
     if ((!known || data.totalDuration() == dur) &&
-        m_shots[i].panels.size() == data.panels.size())
+        m_shots[i].panels.size() == data.panels.size()) {
+      // Another Board may have counted them already: only our labels are old.
+      for (int pi = 0; pi < (int)data.panels.size(); pi++)
+        m_shots[i].panels[pi]->setDuration(data.panels[pi].duration);
       continue;
+    }
     detectAndUpdatePanels(i);
     detected = true;
   }
   if (detected) QTimer::singleShot(0, this, &StoryboardPanel::onRefreshPreviews);
+}
+
+// «Match Shot to Its Content» on a shot that already has the right length: its
+// drawings may have changed all the same, so every Board counts it again.
+void StoryboardPanel::recountShot(int col) {
+  for (int i = 0; i < (int)m_shots.size(); i++)
+    if (m_shots[i].data->xsheetColumn == col) {
+      detectAndUpdatePanels(i);
+      QTimer::singleShot(0, this, &StoryboardPanel::onRefreshPreviews);
+      return;
+    }
 }
 
 void StoryboardPanel::onShotInserted(int col) {
@@ -5822,6 +5850,7 @@ void StoryboardPanel::onXsheetChanged() {
     updateVisiblePreviews();
   }
 
+  bool drifted = false;
   for (int si = 0; si < (int)m_shots.size(); si++) {
     int col = m_shots[si].data->xsheetColumn;
     TXshColumn *column = xsh->getColumn(col);
@@ -5842,14 +5871,14 @@ void StoryboardPanel::onXsheetChanged() {
     // Always update T: display to reflect actual timeline duration
     for (PanelWidget *pw : m_shots[si].panels)
       pw->setTotalDuration(duration);
-    // For single-panel shots: D: == T: (partial = total)
-    if (m_shots[si].data->panels.size() == 1) {
-      m_shots[si].data->panels[0].duration = duration;
-      if (!m_shots[si].panels.empty())
-        m_shots[si].panels[0]->setDuration(duration);
-    }
-    // For multi-panel shots: D: stays as computed by detectAndUpdatePanels
+    // D: is never written here: a shot whose length changed may show more
+    // drawings now, and the recount below finds it only by the difference.
+    if (m_shots[si].data->totalDuration() != duration) drifted = true;
   }
+  // Deferred: a shot operation notifies half way, and its resequence recounts
+  // by itself (onModelResequenced); then there is nothing left to do here.
+  if (drifted)
+    QTimer::singleShot(0, this, &StoryboardPanel::recountDriftedPanels);
 }
 
 void StoryboardPanel::setShotButtonsHidden(bool hidden) {

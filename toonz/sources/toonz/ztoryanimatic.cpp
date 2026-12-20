@@ -3162,7 +3162,7 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
         QAction *playheadAct = menu.addAction(tr("Ripple End to Playhead"));
         playheadAct->setEnabled(toPlayhead >= 1 && toPlayhead != duration);
         menu.addSeparator();
-        QAction *matchAct   = menu.addAction(tr("Match Subscene Duration"));
+        QAction *matchAct   = menu.addAction(tr("Match Shot to Its Content"));
         QAction *fitAct = menu.addAction(tr("Fit Last Panel to Out Mark"));
         QAction *mergeAct   = menu.addAction(tr("Merge with Next Shot"));
         QAction *chosen = menu.exec(e->globalPos());
@@ -9995,13 +9995,21 @@ void ZtoryAnimaticPanel::onMatchSubsceneDuration(int col) {
   // Compare NET vs NET: shotTrueSpan excludes any exposed dissolve overlap
   // (getRange would be gross → guard never hits → resize storm on dissolves).
   {
-    int ts = 0, td = 0;
+    int ts = 0, td = 0, length = 0;
     if (ZtoryShotOps::shotTrueSpan(mainXsh, col, ts, td)) {
-      if (td == newDuration) return;
+      length = td;
     } else {
       int m0 = 0, m1 = 0;
       mainCol->getRange(m0, m1, /*ignoreLastStop=*/true);
-      if (m1 - m0 + 1 == newDuration) return;
+      length = m1 - m0 + 1;
+    }
+    if (length == newDuration) {
+      // Asked by hand: the drawings may have changed within the same length.
+      // Not on the auto-match, which runs while drawing.
+      if (!m_autoMatchBusy)
+        for (QWidget *w : QApplication::allWidgets())
+          if (auto *b = qobject_cast<StoryboardPanel *>(w)) b->recountShot(col);
+      return;
     }
   }
 

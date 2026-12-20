@@ -478,6 +478,7 @@ public:
   // Board. Export logic reads only m_shots + the current scene, so calling it
   // from the Animatic is safe (it never touches the Board↔Animatic sync path).
   void exportShotsCmd() { onExportShots(); }
+  void recountShot(int col);
   void exportAnimaticCmd() { onExportAnimatic(); }
 protected:
   void showEvent(QShowEvent *e) override;
