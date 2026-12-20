@@ -11,6 +11,7 @@
 #include "ztorydialoguecompleter.h"
 #include "ztorywordtag.h"
 #include "ztoryshotops.h"
+#include "ztorypanellength.h"
 #include "ztoryaudiowatch.h"
 #include "ext/plasticskeletondeformation.h"
 #include "toonz/tcolumnhandle.h"
@@ -53,6 +54,7 @@
 #include <QTimer>
 #include <QCheckBox>
 #include <algorithm>
+#include <memory>
 #include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QScrollArea>
@@ -9090,6 +9092,7 @@ class UndoXDOutNotes final : public TUndo {
     removeXDNoteCol(subXsh, kXDOutName);
     if (count > 0 && start >= 0)
       addXDNoteCol(subXsh, start, count, kXDOutName);
+    subXsh->updateFrameCount();  // the notes may have been its last rows
     TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   }
 
@@ -9576,8 +9579,115 @@ TUndo *reanchorXDOutNotes(int col, TXsheet *sub, int netDuration) {
   if (oldStart == newStart) return nullptr;
   removeXDNoteCol(sub, kXDOutName);
   addXDNoteCol(sub, newStart, tail, kXDOutName);
+  sub->updateFrameCount();
   return new UndoXDOutNotes(col, oldStart, tail, newStart, tail);
 }
+
+// Gives the shot's column its new NET length (dissolves already torn down).
+// Returns one of its cells, empty if the column holds no shot.
+TXshCell setMainShotLength(TXsheet *mainXsh, int col, int newDuration) {
+  TXshColumn *column = mainXsh->getColumn(col);
+  if (!column || column->isEmpty()) return TXshCell();
+  int r0 = 0, r1 = 0;
+  // ignoreLastStop=true: skip the trailing SFH so currentDuration is the
+  // shot's actual length, not +1.  Otherwise the trim math would compare
+  // newDuration against an inflated count and add/remove the wrong number
+  // of cells (off-by-one shrinking, missing growth).
+  column->getRange(r0, r1, /*ignoreLastStop=*/true);
+  int currentDuration = r1 - r0 + 1;
+
+  // Trova tipo cella
+  TXshCell typeCell;
+  for (int r = r0; r <= r1; r++) {
+    TXshCell cell = mainXsh->getCell(r, col);
+    if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel()) {
+      typeCell = cell;
+      break;
+    }
+  }
+  if (typeCell.isEmpty()) return typeCell;
+
+  if (newDuration > currentDuration) {
+    // Trova l'ultimo frame index usato
+    int lastFrameNum = currentDuration; // frame index dell'ultima cella (0-based -> 1-based)
+    for (int r = r1; r >= r0; r--) {
+      TXshCell cell = mainXsh->getCell(r, col);
+      if (!cell.isEmpty()) {
+        lastFrameNum = cell.m_frameId.getNumber();
+        break;
+      }
+    }
+    for (int r = r0 + currentDuration; r < r0 + newDuration; r++) {
+      TXshCell newCell = typeCell;
+      newCell.m_frameId = TFrameId(++lastFrameNum);
+      mainXsh->setCell(r, col, newCell);
+    }
+  } else if (newDuration < currentDuration) {
+    mainXsh->removeCells(r0 + newDuration, col, currentDuration - newDuration);
+  }
+  return typeCell;
+}
+
+// After a shot changed length: its Out mark, the notes of its outgoing dissolve
+// and, if the shot is open, the play range.  Returns the undo of the notes,
+// nullptr if they did not move.
+TUndo *syncShotOutMark(ToonzScene *scene, int col, int newDuration) {
+  TXsheet *mainXsh   = scene->getChildStack()->getTopXsheet();
+  TXshChildLevel *cl = mainColumnChildLevel(mainXsh, col);
+  TXsheet *sub       = cl ? cl->getXsheet() : nullptr;
+  // newDuration is NET; with a cross-dissolve the sub-scene carries held copies
+  // before the real content and extra frames after it, and the editing range
+  // covers them too (see onTransitionChanged) so the animator can work on them.
+  int rangeOut = newDuration - 1;
+  if (sub)
+    rangeOut +=
+        ZtoryShotOps::xdInHeadOffset(sub) + ZtoryShotOps::xdOutTailCount(sub);
+  // Updates s_frameRangeMap, so the right Out is shown the next time the shot
+  // is opened.
+  ztorySetShotRange(col, 0, rangeOut);
+  // The XD-out notes are placed when the transition is created and nothing else
+  // moves them: without this a later timing change left them stranded in the
+  // middle of the shot.  (The XD-in notes sit at row 0, which never moves.)
+  TUndo *notesUndo = reanchorXDOutNotes(col, sub, newDuration);
+  // The shot is open now: move the FlipConsole markers too.
+  ChildStack *cs = scene->getChildStack();
+  if (sub && cs->getAncestorCount() == 1 && cs->getXsheet() == sub)
+    XsheetGUI::setPlayRange(0, rangeOut, 1, false);
+  return notesUndo;
+}
+
+// One ⌘Z for a panel that changed length: the sub-scene FIRST, then the shots.
+// The other way round the Board would count the panels on drawings still in
+// their new place, and join the texts of panels that no longer match.
+class UndoPanelLength final : public TUndo {
+  // Shared: restoring the shots may close a sub-scene, which adds an undo of
+  // its own and deletes this one while it runs.
+  std::shared_ptr<ZtoryPanelLengthEdit> m_edit;
+  std::shared_ptr<TUndo> m_notes, m_shots;
+
+public:
+  UndoPanelLength(std::shared_ptr<ZtoryPanelLengthEdit> edit, TUndo *notes,
+                  TUndo *shots)
+      : m_edit(std::move(edit)), m_notes(notes), m_shots(shots) {}
+  void undo() const override {
+    const std::shared_ptr<TUndo> shots = m_shots;
+    m_edit->apply(false);
+    if (m_notes) m_notes->undo();
+    shots->undo();
+  }
+  void redo() const override {
+    // The notes are found through the shot's column, which after «Clone» must
+    // expose the clone again first.
+    const std::shared_ptr<TUndo> shots = m_shots, notes = m_notes;
+    m_edit->apply(true);
+    shots->redo();
+    if (notes) notes->redo();
+  }
+  int getSize() const override { return sizeof(*this) + m_edit->size(); }
+  QString getHistoryString() override {
+    return QObject::tr("Change Panel Duration");
+  }
+};
 
 }  // namespace
 
@@ -9656,43 +9766,8 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   // frames.  resequenceXsheet() re-exposes the overlap at the end.
   ZtoryShotOps::teardownCrossDissolves(mainXsh);
 
-  int r0 = 0, r1 = 0;
-  // ignoreLastStop=true: skip the trailing SFH so currentDuration is the
-  // shot's actual length, not +1.  Otherwise the trim math would compare
-  // newDuration against an inflated count and add/remove the wrong number
-  // of cells (off-by-one shrinking, missing growth).
-  column->getRange(r0, r1, /*ignoreLastStop=*/true);
-  int currentDuration = r1 - r0 + 1;
-
-  // Trova tipo cella
-  TXshCell typeCell;
-  for (int r = r0; r <= r1; r++) {
-    TXshCell cell = mainXsh->getCell(r, col);
-    if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel()) {
-      typeCell = cell;
-      break;
-    }
-  }
+  const TXshCell typeCell = setMainShotLength(mainXsh, col, newDuration);
   if (typeCell.isEmpty()) return;
-
-  if (newDuration > currentDuration) {
-    // Trova l'ultimo frame index usato
-    int lastFrameNum = currentDuration; // frame index dell'ultima cella (0-based -> 1-based)
-    for (int r = r1; r >= r0; r--) {
-      TXshCell cell = mainXsh->getCell(r, col);
-      if (!cell.isEmpty()) {
-        lastFrameNum = cell.m_frameId.getNumber();
-        break;
-      }
-    }
-    for (int r = r0 + currentDuration; r < r0 + newDuration; r++) {
-      TXshCell newCell = typeCell;
-      newCell.m_frameId = TFrameId(++lastFrameNum);
-      mainXsh->setCell(r, col, newCell);
-    }
-  } else if (newDuration < currentDuration) {
-    mainXsh->removeCells(r0 + newDuration, col, currentDuration - newDuration);
-  }
 
   // The sub-scene follows the new length: the last panel ends on the Out mark.
   TUndo *fitUndo = nullptr;
@@ -9705,56 +9780,7 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   // causes a double-shift that pushes audio too far and makes it disappear.
   resequenceXsheet();
 
-  // Sync the sub-xsheet's Out marker to the new duration.
-  // ztorySetShotRange updates s_frameRangeMap so the correct Out is shown
-  // the next time the shot is opened for editing.
-  // newDuration is NET; with a cross-dissolve the sub-scene carries headHalf
-  // hold copies before and tailHalf extra frames after the real content, and
-  // the Ztoryc convention (see onTransitionChanged) is that the editing range
-  // covers them too so the animator can work on the dissolve material.
-  int rangeOut     = newDuration - 1;
-  TXsheet *subXsh  = typeCell.m_level->getChildLevel()->getXsheet();
-  int xdOutTail    = 0;
-  if (subXsh) {
-    xdOutTail = ZtoryShotOps::xdOutTailCount(subXsh);
-    rangeOut += ZtoryShotOps::xdInHeadOffset(subXsh) + xdOutTail;
-  }
-  ztorySetShotRange(col, 0, rangeOut);
-
-  // Re-anchor the XD-out notes to the new tail.  They mark the dissolve's extra
-  // frames, so they belong to the LAST xdOutTail rows of the editing range —
-  // but they are placed once, when the transition is created, and nothing else
-  // moves them.  Without this a later timing change slides the mark out while
-  // the notes stay behind, stranded in the middle of the shot.
-  // (XD-in needs no such fix: its notes sit at row 0, which never moves.)
-  int xdOldStart = -1, xdNewStart = -1;
-  if (subXsh && xdOutTail > 0) {
-    xdOldStart = xdNoteStartRow(subXsh, kXDOutName);
-    xdNewStart = rangeOut - xdOutTail + 1;
-    if (xdNewStart != xdOldStart) {
-      removeXDNoteCol(subXsh, kXDOutName);
-      addXDNoteCol(subXsh, xdNewStart, xdOutTail, kXDOutName);
-    }
-  }
-
-  // If this shot's sub-xsheet is currently open, also update the live
-  // play range so the FlipConsole markers move immediately.
-  // IMPORTANT: re-read r0/r1 POST-resequenceXsheet() — the cells were
-  // repositioned by resequence and the old r0 no longer points to them.
-  ChildStack *cs = scene->getChildStack();
-  if (cs && cs->getAncestorCount() == 1) {
-    TXsheet *curXsh = cs->getXsheet();
-    int pr0 = 0, pr1 = 0;
-    column->getRange(pr0, pr1);
-    TXsheet *shotXsh = nullptr;
-    for (int r = pr0; r <= pr1 && !shotXsh; r++) {
-      TXshCell cell = mainXsh->getCell(r, col);
-      if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel())
-        shotXsh = cell.m_level->getChildLevel()->getXsheet();
-    }
-    if (shotXsh && shotXsh == curXsh)
-      XsheetGUI::setPlayRange(0, rangeOut, 1, false);
-  }
+  TUndo *notesUndo = syncShotOutMark(scene, col, newDuration);
 
   m_track->refreshFromScene();
 
@@ -9763,15 +9789,125 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   // Without the block a single Ctrl+Z would undo only half of it.
   TUndoScopedBlock undoBlock;
   if (fitUndo) TUndoManager::manager()->add(fitUndo);
-  if (xdOldStart != xdNewStart)
-    TUndoManager::manager()->add(new UndoXDOutNotes(
-        col, xdOldStart, xdOutTail, xdNewStart, xdOutTail));
+  if (notesUndo) TUndoManager::manager()->add(notesUndo);
   {
     auto after = ztoryCaptureShotSnapshot();
     TUndoManager::manager()->add(
         new UndoBoardState(board, tr("Resize Shot Duration"),
                            std::move(before), std::move(after)));
   }
+}
+
+// A panel's D: changed (Franco, 2026-12-05): the frames are added or taken away
+// at the end of THAT panel, the next ones slide and the shot gets longer or
+// shorter by as much.  Here and not in the Board because the audio follows the
+// shots through resequenceXsheet() below.  False = nothing was changed.
+bool ZtoryAnimaticPanel::changePanelDuration(int col, int panel,
+                                             int newDuration) {
+  if (ZtoryStoryboardLock::refuseShotEdit()) return false;
+  ZtoryModel *m     = ZtoryModel::instance();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *mainXsh  = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  const int si      = m->shotIndexForCol(col);
+  if (!mainXsh || si < 0 || newDuration < 1) return false;
+  const std::vector<PanelData> panels = m->shot(si).panels;
+  if (panel < 0 || panel >= (int)panels.size()) return false;
+  const int delta = newDuration - panels[panel].duration;
+  if (delta == 0 || !mainColumnChildLevel(mainXsh, col)) return false;
+
+  ZtoryBoardSnap before   = ztoryCaptureShotSnapshot();
+  std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  if (!copies.empty()) {
+    QMessageBox box(QMessageBox::Warning, tr("Shared Sub-Scene"),
+                    tr("This shot shares its sub-scene with %n other shot(s).",
+                       "", (int)copies.size()),
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(
+        tr("Changing the length of a panel changes the sub-scene, and with it "
+           "every copy.\n\nClone the sub-scene first to change only this shot, "
+           "or change all the copies."));
+    QPushButton *clone =
+        box.addButton(tr("Clone and Change"), QMessageBox::AcceptRole);
+    QPushButton *all =
+        box.addButton(tr("Change All Copies"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(clone);
+    box.exec();
+    if (box.clickedButton() == clone) {
+      if (!ZtoryShotOps::makeShotIndependent(mainXsh, col)) return false;
+      copies.clear();
+    } else if (box.clickedButton() != all)
+      return false;
+  }
+
+  TXshChildLevel *cl = mainColumnChildLevel(mainXsh, col);
+  const int head     = ZtoryShotOps::xdInHeadOffset(cl->getXsheet());
+  // Sub-scene rows of the panel.  The held frames of an incoming dissolve come
+  // before it, those of the outgoing one after it and slide like the rest.
+  const int startRow = std::max(head, panels[panel].startFrame);
+  const int endRow   = startRow + panels[panel].duration;
+
+  // The new length of each shot that shows this sub-scene: a copy may have been
+  // trimmed on its own, and lose or gain only the frames it was showing.
+  std::vector<std::pair<int, int>> lengths;
+  copies.push_back(col);
+  for (int c : copies) {
+    int start = 0, net = 0;
+    if (!ZtoryShotOps::shotTrueSpan(mainXsh, c, start, net)) continue;
+    const int end = head + net;
+    if (delta > 0)
+      net += endRow <= end ? delta : 0;
+    else
+      net -= std::max(0, std::min(end, endRow) - (endRow + delta));
+    lengths.push_back({c, std::max(1, net)});
+  }
+
+  ZtoryShotOps::teardownCrossDissolves(mainXsh);
+  auto edit =
+      std::make_shared<ZtoryPanelLengthEdit>(cl, startRow, endRow, delta);
+  edit->apply(true);
+  for (const auto &length : lengths) {
+    setMainShotLength(mainXsh, length.first, length.second);
+    // The panels after this one start later (or earlier) from now on.  Told
+    // before anyone counts them again: their texts go with the start frame.
+    const int i = m->shotIndexForCol(length.first);
+    if (i < 0) continue;
+    // A text written after this change survives its undo: in which panel.
+    const int rows = 1 << 24;  // to the end of the shot
+    before.moves.push_back({i, 0, i, 0, endRow + std::min(delta, 0)});
+    before.moves.push_back({i, endRow + delta, i, endRow, rows});
+    std::vector<PanelData> &p = m->shot(i).panels;
+    for (PanelData &pd : p)
+      if (pd.startFrame >= endRow) pd.startFrame += delta;
+    for (int k = 0; k < (int)p.size(); k++) {
+      const int next =
+          k + 1 < (int)p.size() ? p[k + 1].startFrame : head + length.second;
+      p[k].duration = std::max(1, next - std::max(head, p[k].startFrame));
+    }
+  }
+  resequenceXsheet();
+
+  TUndo *notesUndo = nullptr;  // one sub-scene: its notes move once
+  for (const auto &length : lengths) {
+    TUndo *u = syncShotOutMark(scene, length.first, length.second);
+    if (u && notesUndo)
+      delete u;
+    else if (u)
+      notesUndo = u;
+  }
+  for (QWidget *w : QApplication::allWidgets())
+    if (auto *b = qobject_cast<StoryboardPanel *>(w))
+      for (const auto &length : lengths) b->recountShot(length.first);
+  TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  TApp::instance()->getCurrentScene()->setDirtyFlag(true);
+  m->markShotDocumentDirty();
+  m_track->refreshFromScene();
+
+  TUndoManager::manager()->add(new UndoPanelLength(
+      std::move(edit), notesUndo,
+      new UndoBoardState(findBoardPanel(), tr("Change Panel Duration"),
+                         std::move(before), ztoryCaptureShotSnapshot())));
+  return true;
 }
 
 // La testina resta sempre in vista (Franco, 2026-09-24: «va a finire fuori

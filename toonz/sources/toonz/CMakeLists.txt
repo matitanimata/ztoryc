@@ -120,6 +120,7 @@ set(MOC_HEADERS
     ztorymouthlibrary.h
     ztoryautomatte.h
     ztorypanelexclude.h
+    ztorypanellength.h
     ztoriglibrary.h
     ztorigclips.h
     ztorylipsync.h
@@ -300,6 +301,7 @@ set(SOURCES
     ztorymouthlibrary.cpp
     ztoryautomatte.cpp
     ztorypanelexclude.cpp
+    ztorypanellength.cpp
     ztoryundo.cpp
     ztoriglibrary.cpp
     ztorigclips.cpp

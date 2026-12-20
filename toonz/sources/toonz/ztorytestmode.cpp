@@ -59,6 +59,13 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSpinBox>
+#include <QTextEdit>
+#include <QAbstractButton>
+#include <climits>
+#include "toonz/txshsoundcolumn.h"
+#include "toonz/tstageobjecttree.h"
+#include "tdoubleparam.h"
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
@@ -648,6 +655,356 @@ static void runLayoutMatteTest(ZtoryModel *m, const QString &folder) {
     if (it.value().isValid()) st.setValue(it.key(), it.value());
     else st.remove(it.key());
   st.sync();
+}
+
+// «panelduration»: the Board's D: field, through the field itself. A panel in
+// the middle, the first and the last one, longer and shorter, undo and redo;
+// then a shot with a dissolve and one with Copies. After each change only that
+// panel and its shot have another length, the rows after it are the same ones
+// moved by as much, texts stay with their panel, audio follows.
+static void runPanelDurationTest(ZtoryModel *m) {
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  ZtoryAnimaticPanel *animatic = nullptr;
+  StoryboardPanel *board       = nullptr;
+  for (QWidget *w : QApplication::allWidgets()) {
+    if (!animatic) animatic = qobject_cast<ZtoryAnimaticPanel *>(w);
+    if (!board) board = qobject_cast<StoryboardPanel *>(w);
+  }
+  if (!animatic || !board) {
+    fprintf(stderr, "[ZTORY] paneldur: WRONG no board or animatic\n");
+    return;
+  }
+  auto settle = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 50);
+  };
+  auto top   = [&]() { return scene->getChildStack()->getTopXsheet(); };
+  auto subOf = [&](int shot) {
+    return ZtoryShotOps::columnSubXsheet(top(), m->shot(shot).xsheetColumn);
+  };
+  // What is seen on one row, and every key of the sub-scene.
+  auto row = [&](TXsheet *x, int r) {
+    QStringList out;
+    for (int c = 0; c < x->getColumnCount(); c++) {
+      if (!x->getColumn(c) || ZtoryShotOps::isDissolveNote(x, c)) continue;
+      const TXshCell cell = x->getCell(r, c);
+      out << (cell.isEmpty() || cell.getFrameId().isStopFrame()
+                  ? QString("-")
+                  : QString("%1:%2")
+                        .arg((quintptr)cell.m_level.getPointer(), 0, 16)
+                        .arg(QString::fromStdString(
+                            cell.getFrameId().expand())));
+    }
+    return out.join(' ');
+  };
+  auto keys = [&](TXsheet *x) {
+    QStringList out;
+    TStageObjectTree *tree = x->getStageObjectTree();
+    for (int i = 0; i < tree->getStageObjectCount(); i++)
+      for (int c = 0; c < TStageObject::T_ChannelCount; c++) {
+        TDoubleParam *p = tree->getStageObject(i)->getParam((TStageObject::Channel)c);
+        for (int k = 0; p && k < p->getKeyframeCount(); k++)
+          out << QString("%1/%2@%3=%4t%5")
+                     .arg(QString::fromStdString(
+                         tree->getStageObject(i)->getId().toString()))
+                     .arg(c)
+                     .arg(p->getKeyframe(k).m_frame)
+                     .arg(p->getKeyframe(k).m_value)
+                     .arg((int)p->getKeyframe(k).m_type);
+      }
+    out.sort();
+    return out;
+  };
+  auto keyList = [&](TXsheet *x) {
+    std::vector<std::pair<int, QString>> out;
+    for (const QString &k : keys(x)) {
+      const int at = k.indexOf('@'), eq = k.indexOf('=');
+      out.push_back({(int)k.mid(at + 1, eq - at - 1).toDouble(),
+                     k.left(at) + k.mid(eq)});
+    }
+    return out;
+  };
+  auto audioStarts = [&]() {
+    std::vector<int> out;
+    for (int c = 0; c < top()->getColumnCount(); c++)
+      if (TXshColumn *col = top()->getColumn(c))
+        if (TXshSoundColumn *sc = col->getSoundColumn())
+          for (int i = 0; i < sc->getColumnLevelCount(); i++)
+            out.push_back(sc->getColumnLevel(i)->getVisibleStartFrame());
+    return out;
+  };
+  auto texts = [&](int shot) {
+    QStringList t;
+    for (const PanelData &p : m->shot(shot).panels) t << p.action;
+    return t;
+  };
+  auto durs = [&](int shot) {
+    std::vector<int> d;
+    for (const PanelData &p : m->shot(shot).panels) d.push_back(p.duration);
+    return d;
+  };
+  auto str = [](const std::vector<int> &v) {
+    QStringList l;
+    for (int x : v) l << QString::number(x);
+    return l.join('+');
+  };
+  // Everything an undo must put back.
+  auto print = [&]() {
+    QStringList out;
+    for (int i = 0; i < m->shotCount(); i++) {
+      int start = 0, net = 0;
+      ZtoryShotOps::shotTrueSpan(top(), m->shot(i).xsheetColumn, start, net);
+      out << QString("%1 %2 %3 %4").arg(i).arg(start).arg(net).arg(str(durs(i)))
+          << texts(i);
+      TXsheet *x = subOf(i);
+      for (int r = 0; r < x->getFrameCount(); r++) out << row(x, r);
+      out << keys(x);
+    }
+    for (int c = 0; c < top()->getColumnCount(); c++)
+      if (TXshColumn *col = top()->getColumn(c))
+        if (TXshSoundColumn *sc = col->getSoundColumn())
+          for (int i = 0; i < sc->getColumnLevelCount(); i++)
+            out << QString("audio %1").arg(sc->getColumnLevel(i)->getVisibleStartFrame());
+    return out;
+  };
+  // The newest one: the cards a rebuild retired wait for the event loop.
+  auto card = [&](int shot, int panel) {
+    PanelWidget *found = nullptr;
+    for (PanelWidget *pw : board->findChildren<PanelWidget *>())
+      if (pw->shotIndex() == shot && pw->panelIndex() == panel) found = pw;
+    return found;
+  };
+  auto type = [&](int shot, int panel, int frames) {
+    if (PanelWidget *pw = card(shot, panel)) {
+      pw->findChild<QSpinBox *>("panelDuration")->setValue(frames);
+      QElapsedTimer t;  // the field waits a moment for more clicks
+      t.start();
+      while (durs(shot)[panel] != frames && t.elapsed() < 5000) settle(50);
+      settle(150);
+      return;
+    }
+    fprintf(stderr, "[ZTORY] paneldur: no card for shot %d panel %d\n", shot, panel);
+  };
+  auto change = [&](const char *what, int shot, int panel, int delta) {
+    const QStringList before = print();
+    const std::vector<int> was = durs(shot);
+    const QStringList t = texts(shot);
+    TXsheet *x     = subOf(shot);
+    const auto keysWere  = keyList(x);
+    const auto audioWas  = audioStarts();
+    int shotStart = 0, shotNet = 0;
+    ZtoryShotOps::shotTrueSpan(top(), m->shot(shot).xsheetColumn, shotStart, shotNet);
+    const int head = ZtoryShotOps::xdInHeadOffset(x);
+    int end = head;
+    for (int i = 0; i <= panel; i++) end += was[i];
+    QStringList rows, want;
+    const int count = x->getFrameCount();
+    for (int r = 0; r < count; r++) rows << row(x, r);
+    for (int r = 0; r < end + std::min(delta, 0); r++) want << rows.value(r);
+    for (int i = 0; i < delta; i++) want << rows.value(end - 1);
+    for (int r = end; r < count; r++) want << rows[r];
+    type(shot, panel, was[panel] + delta);
+    x = subOf(shot);
+    QStringList got, wrong;
+    for (int r = 0; r < want.size(); r++) got << row(x, r);
+    std::vector<int> expected = was;
+    expected[panel] += delta;
+    if (durs(shot) != expected) wrong << "lengths";
+    if (got != want) wrong << "drawings";
+    if (texts(shot) != t) wrong << "texts";
+    // The keys after the panel: the same ones, moved. Before its end: untouched.
+    const auto keysAre = keyList(x);
+    auto part = [](const std::vector<std::pair<int, QString>> &all, int from,
+                   int to, int shift) {
+      QStringList l;
+      for (const auto &k : all)
+        if (k.first >= from && k.first < to)
+          l << QString("%1 %2").arg(k.first + shift).arg(k.second);
+      l.sort();
+      return l;
+    };
+    if (part(keysWere, end, INT_MAX, delta) != part(keysAre, end + delta, INT_MAX, 0))
+      wrong << "keys after";
+    const int kept = end - 1 + std::min(delta, 0);
+    if (part(keysWere, INT_MIN, kept, 0) != part(keysAre, INT_MIN, kept, 0))
+      wrong << "keys before";
+    const auto audioIs = audioStarts();
+    // Not one by one: a segment across two shots is cut where they part.
+    for (int a : audioWas)
+      if (a >= shotStart + shotNet &&
+          std::find(audioIs.begin(), audioIs.end(), a + delta) == audioIs.end() &&
+          (ZtoryShotOps::sharedCopiesOf(top(), m->shot(shot).xsheetColumn).empty() ||
+           std::find(audioIs.begin(), audioIs.end(), a + 2 * delta) ==
+               audioIs.end()))
+        wrong << QString("audio at %1").arg(a);
+    int start = 0, net = 0, sum = 0;
+    ZtoryShotOps::shotTrueSpan(top(), m->shot(shot).xsheetColumn, start, net);
+    for (int d : expected) sum += d;
+    if (net != sum) wrong << QString("shot is %1").arg(net);
+    if (!wrong.isEmpty())
+      for (const auto *list : {&keysWere, &keysAre}) {
+        QStringList l;
+        for (const auto &k : *list)
+          if (k.first >= end - 8) l << QString("%1@%2").arg(k.second).arg(k.first);
+        fprintf(stderr, "[ZTORY] paneldur:   end %d keys %s\n", end,
+                qPrintable(l.join(' ').left(400)));
+      }
+    const QStringList after = print();
+    TUndoManager::manager()->undo();
+    settle(150);
+    const QStringList undone = print();
+    for (int i = 0; i < std::max(undone.size(), before.size()); i++)
+      if (undone.value(i) != before.value(i)) {
+        fprintf(stderr, "[ZTORY] paneldur:   undo: %s | was %s\n",
+                qPrintable(undone.value(i).left(200)),
+                qPrintable(before.value(i).left(200)));
+        break;
+      }
+    if (undone != before) {
+      wrong << "undo";
+      for (int i = 0; i < m->shotCount(); i++)
+        if (i == shot || m->shot(i).xsheetColumn == m->shot(shot).xsheetColumn + 1)
+          fprintf(stderr, "[ZTORY] paneldur:   shot %d uuid %s: %s\n", i,
+                  qPrintable(m->shot(i).uuid), qPrintable(texts(i).join(" | ").left(300)));
+    }
+    TUndoManager::manager()->redo();
+    settle(150);
+    if (print() != after) wrong << "redo";
+    fprintf(stderr, "[ZTORY] paneldur: %s %-12s %s p%d %+d: %s -> %s  %s\n",
+            wrong.isEmpty() ? "OK   " : "WRONG", what,
+            qPrintable(m->shot(shot).label()), panel + 1, delta,
+            qPrintable(str(was)), qPrintable(str(durs(shot))),
+            qPrintable(wrong.join(", ")));
+  };
+  settle(1500);
+  int tried = 0, multi = -1;
+  // Shots with three panels if there are any, else with two.
+  int enough = 2;
+  for (int i = 0; i < m->shotCount(); i++)
+    if (m->shot(i).panels.size() >= 3) enough = 3;
+  for (int i = 0; i < m->shotCount(); i++) {
+    const int n = (int)m->shot(i).panels.size();
+    for (int p = 0; p < n; p++)
+      if (m->shot(i).panels[p].action.isEmpty())
+        m->shot(i).panels[p].action = QString("s%1p%2").arg(i).arg(p);
+    if (n < enough || n > 8 || tried == (enough == 3 ? 1 : 3)) continue;
+    if (multi < 0) multi = i;
+    tried++;
+    const std::vector<int> d = durs(i);
+    fprintf(stderr, "[ZTORY] paneldur: keys %d, audio segments %d\n",
+            (int)keys(subOf(i)).size(), (int)audioStarts().size());
+    change("middle", i, 1, 7);
+    change("middle", i, 1, -std::min(5, durs(i)[1] - 1));
+    change("first", i, 0, 4);
+    if (d[0] > 1) change("first", i, 0, -std::min(6, durs(i)[0] - 1));
+    change("last", i, n - 1, 9);
+    change("last", i, n - 1, -std::min(12, durs(i)[n - 1] - 1));
+    change("to 1 frame", i, 1, 1 - durs(i)[1]);
+  }
+  if (multi < 0) {
+    fprintf(stderr, "[ZTORY] paneldur: WRONG no shot with two panels\n");
+    return;
+  }
+  // A text written after the change stays in its panel through ⌘Z and ⇧⌘Z.
+  {
+    const int last = (int)durs(multi).size() - 1;
+    type(multi, 0, durs(multi)[0] + 5);
+    card(multi, last)->textFields()[1]->setPlainText("written later");
+    settle(100);
+    TUndoManager::manager()->undo();
+    settle(150);
+    const bool undone = texts(multi).value(last) == "written later";
+    TUndoManager::manager()->redo();
+    settle(150);
+    fprintf(stderr, "[ZTORY] paneldur: %s later text: %s\n",
+            undone && texts(multi).value(last) == "written later" &&
+                    texts(multi).count("written later") == 1
+                ? "OK   "
+                : "WRONG",
+            qPrintable(texts(multi).join(" | ")));
+  }
+  // Dissolves on both sides of a shot.
+  if (multi > 0 && multi + 1 < m->shotCount()) {
+    animatic->onTransitionChanged(m->shot(multi - 1).xsheetColumn,
+                                  m->shot(multi).xsheetColumn, 8);
+    animatic->onTransitionChanged(m->shot(multi).xsheetColumn,
+                                  m->shot(multi + 1).xsheetColumn, 8);
+    settle(1200);
+    change("dissolves", multi, 0, 5);
+    change("dissolves", multi, 1, 6);
+    change("dissolves", multi, (int)durs(multi).size() - 1, 10);
+    change("dissolves", multi, (int)durs(multi).size() - 1, -5);
+  }
+  // A Copy of the last shot tried: all the copies, then only one, then Cancel.
+  {
+    int src = multi;
+    for (int i = multi + 2; i < m->shotCount(); i++)
+      if ((int)m->shot(i).panels.size() >= enough) { src = i; break; }
+    emit card(src, 0)->clicked(src, 0, Qt::NoModifier);
+    QMetaObject::invokeMethod(board, "onCopyShot");
+    QMetaObject::invokeMethod(board, "onPasteShot");
+    settle(1500);
+    const std::vector<int> copies =
+        ZtoryShotOps::sharedCopiesOf(top(), m->shot(src).xsheetColumn);
+    if (copies.size() != 1) {
+      fprintf(stderr, "[ZTORY] paneldur: WRONG %d copies\n", (int)copies.size());
+    } else {
+      const int twin = m->shotIndexForCol(copies[0]);
+      qApp->setProperty("ztoryKeepDialogs", true);
+      QString answer;
+      QTimer clicker;
+      QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box) return;
+        for (QAbstractButton *b : box->buttons())
+          if (b->text().remove('&') == answer ||
+              (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
+            b->click();
+            return;
+          }
+      });
+      clicker.start(100);
+      auto twins = [&](const char *what, bool together) {
+        const bool same = durs(src) == durs(twin);
+        fprintf(stderr, "[ZTORY] paneldur: %s %s: %s | %s\n",
+                same == together ? "OK   " : "WRONG", what,
+                qPrintable(str(durs(src))), qPrintable(str(durs(twin))));
+      };
+      answer = "Change All Copies";
+      change("all copies", src, 0, 6);
+      twins("the copy too", true);
+      answer = "Cancel";
+      const QStringList was = print();
+      card(src, 0)->findChild<QSpinBox *>("panelDuration")
+          ->setValue(durs(src)[0] + 3);
+      settle(1500);
+      bool back = print() == was;
+      back = back && card(src, 0)->duration() == durs(src)[0];
+      const QStringList is = print();
+      for (int i = 0; i < std::max(is.size(), was.size()); i++)
+        if (is.value(i) != was.value(i))
+          fprintf(stderr, "[ZTORY] paneldur:   %s | was %s\n",
+                  qPrintable(is.value(i).left(150)), qPrintable(was.value(i).left(150)));
+      fprintf(stderr, "[ZTORY] paneldur: %s cancel\n", back ? "OK   " : "WRONG");
+      answer = "Clone and Change";
+      const std::vector<int> d = durs(src);
+      type(src, 1, d[1] + 4);
+      twins("clone, only this one", false);
+      const QStringList after = print();
+      TUndoManager::manager()->undo();
+      settle(150);
+      const bool undone = print() == was;
+      TUndoManager::manager()->redo();
+      settle(150);
+      const QStringList again = print();
+      fprintf(stderr, "[ZTORY] paneldur: %s clone, undo and redo\n",
+              undone && again == after ? "OK   " : "WRONG");
+      clicker.stop();
+      qApp->setProperty("ztoryKeepDialogs", false);
+    }
+  }
+  fprintf(stderr, "[ZTORY] paneldur: %s\n", IoCmd::saveAll() ? "saved" : "NOT SAVED");
 }
 
 // «panelsections:<folder>»: the panels drawn inside the shots of the timeline.
@@ -1282,6 +1639,12 @@ static void ztoryArmSceneTest() {
       }
       if (action.startsWith("panelsections:")) {
         runPanelSectionsTest(m, action.mid(action.indexOf(':') + 1));
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "panelduration") {
+        runPanelDurationTest(m);
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

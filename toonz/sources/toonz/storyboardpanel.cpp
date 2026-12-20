@@ -693,15 +693,18 @@ PanelWidget::PanelWidget(QWidget *parent)
   connect(m_nextPanelBtn, &QPushButton::clicked, this,
           [this]() { emit panelNavRequested(m_shotIndex, +1); });
 
-  // D: durata parziale panel — read-only, derivata dalla subscene
+  // D: the panel's length.  Changing it adds or takes away frames at the end of
+  // the panel, inside the shot; T: follows and is read-only (Franco, 2026-12-05)
   m_durationSpin = new BoardSpinBox();
   m_durationSpin->setRange(1, 99999);
   m_durationSpin->setValue(24);
   m_durationSpin->setFixedWidth(52);
-  m_durationSpin->setReadOnly(true);
-  m_durationSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-  m_durationSpin->setStyleSheet(
-    "QSpinBox{background:#333;color:#aaa;border:1px solid #444;font-size:10px;padding:1px;}");
+  m_durationSpin->setObjectName("panelDuration");
+  // Typing «12» must not pass through 1, which would cut the panel.
+  m_durationSpin->setKeyboardTracking(false);
+  m_durationTimer = new QTimer(this);
+  m_durationTimer->setSingleShot(true);
+  m_durationTimer->setInterval(350);
 
   m_durationLabel = new QLabel("00:00:00");
   m_durationLabel->setStyleSheet("color:#88aaff; font-size:10px;");
@@ -709,13 +712,15 @@ PanelWidget::PanelWidget(QWidget *parent)
   m_totalLabel = new QLabel("T:00:00");
   m_totalLabel->setStyleSheet("color:#aaffaa; font-size:10px;");
 
-  // T: durata totale shot — editabile solo nel panel 0
+  // T: the shot's length
   m_totalSpin = new BoardSpinBox();
   m_totalSpin->setRange(1, 99999);
   m_totalSpin->setValue(24);
   m_totalSpin->setFixedWidth(52);
+  m_totalSpin->setReadOnly(true);
+  m_totalSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
   m_totalSpin->setStyleSheet(
-    "QSpinBox{background:#222;color:#aaffaa;border:1px solid #555;font-size:10px;padding:1px;}");
+    "QSpinBox{background:#333;color:#aaa;border:1px solid #444;font-size:10px;padding:1px;}");
 
   m_matchButton = new QPushButton("\u21d4");  // ⇔ match timeline to sub-scene
   m_matchButton->setFixedSize(22, 18);
@@ -862,10 +867,13 @@ PanelWidget::PanelWidget(QWidget *parent)
     }
     emit seqLabelEdited(m_shotIndex, fullLabel);
   });
-  connect(m_totalSpin, QOverload<int>::of(&QSpinBox::valueChanged),
-          this, [this](int frames){ emit totalDurationChanged(frames); });
-  connect(m_durationSpin, QOverload<int>::of(&QSpinBox::valueChanged),
-          this, &PanelWidget::onDurationSpinChanged);
+  connect(m_durationSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+          [this](int frames) {
+            m_durationLabel->setText(framesToTimecode(frames));
+            m_durationTimer->start();
+          });
+  connect(m_durationTimer, &QTimer::timeout, this,
+          &PanelWidget::commitDuration);
   connect(m_dialogField, &QTextEdit::textChanged, [this]() {
     refreshSpeakersLabel();
     emit dataChanged(m_shotIndex, m_panelIndex);
@@ -1038,20 +1046,19 @@ void PanelWidget::setPanelIndex(int pi, int total) {
   m_panelIndex = pi;
   m_panelCount = total;
   m_panelLabel->setText(QString("%1/%2").arg(pi + 1).arg(total));
-  updateTotalEditable();
+  updateDurationEditable();
 }
 
-void PanelWidget::updateTotalEditable() {
+void PanelWidget::updateDurationEditable() {
   // With the video track locked the change was already refused, but the
   // arrows still turned the number (Franco, 2026-12-05): now they are gone
   // until the track is unlocked.
   const bool editable =
-      m_panelIndex == 0 &&
       !ZtoryModel::instance()->shotDocumentState().animaticVideoLocked;
-  m_totalSpin->setReadOnly(!editable);
-  m_totalSpin->setButtonSymbols(editable ? QAbstractSpinBox::UpDownArrows
-                                         : QAbstractSpinBox::NoButtons);
-  m_totalSpin->setStyleSheet(editable
+  m_durationSpin->setReadOnly(!editable);
+  m_durationSpin->setButtonSymbols(editable ? QAbstractSpinBox::UpDownArrows
+                                            : QAbstractSpinBox::NoButtons);
+  m_durationSpin->setStyleSheet(editable
     ? "QSpinBox{background:#222;color:#aaffaa;border:1px solid #555;font-size:10px;padding:1px;}"
     : "QSpinBox{background:#333;color:#666;border:1px solid #444;font-size:10px;padding:1px;}");
 }
@@ -1106,6 +1113,7 @@ void PanelWidget::setFps(int fps) {
 }
 
 void PanelWidget::setDuration(int frames) {
+  m_durationTimer->stop();  // the scene's answer wins over a pending edit
   m_durationSpin->blockSignals(true);
   m_durationSpin->setValue(frames);
   m_durationSpin->blockSignals(false);
@@ -1719,9 +1727,8 @@ void PanelWidget::setSeqVisible(bool visible) {
   m_seqField->setVisible(visible);
 }
 
-void PanelWidget::onDurationSpinChanged(int value) {
-  m_durationLabel->setText(framesToTimecode(value));
-  emit durationChanged(m_shotIndex, m_panelIndex, value);
+void PanelWidget::commitDuration() {
+  emit durationChanged(m_shotIndex, m_panelIndex, m_durationSpin->value());
 }
 
 // Maps a widget-local position to normalized 0-1 coordinates over the preview
@@ -2291,11 +2298,6 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   setWidget(main);
 
   connect(m_addShotButton, &QToolButton::clicked, this, &StoryboardPanel::onAddShot);
-  m_durationCommitTimer = new QTimer(this);
-  m_durationCommitTimer->setSingleShot(true);
-  m_durationCommitTimer->setInterval(600);
-  connect(m_durationCommitTimer, &QTimer::timeout, this, &StoryboardPanel::commitDurationUndo);
-
   m_panelDetectTimer = new QTimer(this);
   m_panelDetectTimer->setSingleShot(true);
   m_panelDetectTimer->setInterval(1000);
@@ -2837,16 +2839,6 @@ void StoryboardPanel::connectPanelWidget(PanelWidget *pw) {
   connect(pw, &PanelWidget::editRequested, this, &StoryboardPanel::onEditShot);
   connect(pw, &PanelWidget::matchDurationRequested, this, &StoryboardPanel::onMatchDuration);
   connect(pw, &PanelWidget::durationChanged, this, &StoryboardPanel::onDurationChanged);
-  connect(pw, &PanelWidget::totalDurationChanged, this, [this, pw](int frames){
-    // Trova lo shot corrispondente e aggiorna la durata sul main xsheet
-    for (int si = 0; si < (int)m_shots.size(); si++) {
-      if (!m_shots[si].panels.empty() && m_shots[si].panels[0] == pw) {
-        int col = m_shots[si].data->xsheetColumn;
-        onDurationChanged(si, 0, frames);
-        break;
-      }
-    }
-  });
   connect(pw, &PanelWidget::clicked, this, &StoryboardPanel::onPanelClicked);
   connect(pw, &PanelWidget::panelNavRequested, this,
           &StoryboardPanel::onPanelNavRequested);
@@ -3088,7 +3080,7 @@ void StoryboardPanel::clearShots() {
 void StoryboardPanel::refreshDurationLock() {
   for (Shot &shot : m_shots)
     for (PanelWidget *pw : shot.panels)
-      if (pw) pw->updateTotalEditable();
+      if (pw) pw->updateDurationEditable();
 }
 
 void StoryboardPanel::resequenceXsheet() {
@@ -7070,28 +7062,27 @@ void StoryboardPanel::onFollowFrameChanged(bool scroll) {
 }
 
 void StoryboardPanel::onDurationChanged(int shotIdx, int panelIdx, int frames) {
-  if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
   if (shotIdx < 0 || shotIdx >= (int)m_shots.size()) return;
-  if (panelIdx < 0 || panelIdx >= (int)m_shots[shotIdx].data->panels.size()) return;
-  // Capture "before" only on the first change in a coalescing window.
-  if (m_pendingDurationBefore.empty())
-    m_pendingDurationBefore = captureSnapshot();
-  m_durationCommitTimer->start();  // (re)start 600ms debounce
-  m_shots[shotIdx].data->panels[panelIdx].duration = frames;
-  int tot = m_shots[shotIdx].data->totalDuration();
-  for (PanelWidget *pw : m_shots[shotIdx].panels)
-    pw->setTotalDuration(tot);
-  resequenceXsheet();
-  markShotDocumentChanged();
-}
-
-void StoryboardPanel::commitDurationUndo() {
-  if (m_pendingDurationBefore.empty()) return;
-  auto after = captureSnapshot();
-  TUndoManager::manager()->add(
-      new UndoBoardState(this, tr("Resize Shot Duration"),
-                         std::move(m_pendingDurationBefore), std::move(after)));
-  m_pendingDurationBefore.clear();
+  const int col = m_shots[shotIdx].data->xsheetColumn;
+  // The shot may have been drawn on since its panels were counted: change only
+  // the panel that was on the card.
+  auto lengths = [&]() {
+    std::vector<int> d;
+    for (const PanelData &pd : m_shots[shotIdx].data->panels)
+      d.push_back(pd.duration);
+    return d;
+  };
+  const std::vector<int> shown = lengths();
+  detectAndUpdatePanels(shotIdx);
+  bool done = false;
+  if (lengths() == shown)
+    for (QWidget *w : QApplication::allWidgets())
+      if (auto *animatic = qobject_cast<ZtoryAnimaticPanel *>(w)) {
+        done = animatic->changePanelDuration(col, panelIdx, frames);
+        break;
+      }
+  // Refused, cancelled: the field goes back to the real length.
+  if (!done) recountShot(col);
 }
 
 void StoryboardPanel::commitTextUndo() {

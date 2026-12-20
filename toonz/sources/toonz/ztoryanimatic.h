@@ -1004,6 +1004,8 @@ public slots:
   void onReturnToMain();
   void onMergeShots();
   void onAddShot();
+  // The Board's D: field: panel `panel` of the shot in `col` gets a new length.
+  bool changePanelDuration(int col, int panel, int newDuration);
   // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
   void fitLastPanelToOut(const std::vector<int> &cols);
 

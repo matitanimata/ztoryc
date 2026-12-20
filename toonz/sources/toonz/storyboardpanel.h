@@ -56,6 +56,8 @@ class PanelWidget final : public QFrame {
   QLabel      *m_totalLabel;
   QSpinBox    *m_totalSpin;
   QSpinBox    *m_durationSpin;
+  // A run of clicks on D:'s arrows is one change, not one per frame.
+  QTimer      *m_durationTimer;
   QPushButton *m_matchButton;
   QLabel      *m_previewLabel;
   QPixmap      m_previewPixmap;
@@ -97,9 +99,8 @@ public:
   explicit PanelWidget(QWidget *parent = nullptr);
   void setShotIndex(int si);
   void setPanelIndex(int pi, int total);
-  // T: takes arrows and typing only on the first panel, and not while the
-  // animatic's video track is locked.
-  void updateTotalEditable();
+  // D: takes arrows and typing, not while the animatic's video track is locked.
+  void updateDurationEditable();
   void setFps(int fps);
   void setDuration(int frames);
   void setTotalDuration(int frames);
@@ -135,7 +136,6 @@ public:
   QString shotNumber() const;
   QList<QTextEdit *> textFields() const { return {m_dialogField, m_actionField, m_notesField}; }
 signals:
-  void totalDurationChanged(int frames);
   void editRequested(int shotIndex);
   void matchDurationRequested(int shotIndex);
   void durationChanged(int shotIndex, int panelIndex, int frames);
@@ -178,7 +178,7 @@ protected:
   void enterEvent(QEvent *e) override;
   void leaveEvent(QEvent *e) override;
 private slots:
-  void onDurationSpinChanged(int value);
+  void commitDuration();
 };
 
 #include "saveloadqsettings.h"
@@ -339,10 +339,6 @@ struct Shot {
   std::set<std::pair<int,int>>   m_rerenderQueue;
   // Debounce timer for window-resize → column-width recalculation.
   QTimer                        *m_resizeTimer   = nullptr;
-  // Coalescing undo for duration spin changes: captures "before" on first change,
-  // then commits one UndoBoardState after 600ms of inactivity.
-  ZtoryBoardSnap m_pendingDurationBefore;
-  QTimer                    *m_durationCommitTimer = nullptr;
   void addPanelWidget(int shotIdx, int panelIdx);
   void connectPanelWidget(PanelWidget *pw);
   // The breakdown strip under each shot's first panel. Coalesced: a tag can
@@ -530,7 +526,6 @@ protected:
                      double tailX, double tailY, double tipX, double tipY,
                      double depth, double spread);
   void onLightRemoved(int shotIdx, int panelIdx);
-  void commitDurationUndo();          // fires after coalescing timer expires
   void commitTextUndo();              // fires when a text field loses focus
   void onBackToBoard();
 private:
