@@ -50,7 +50,14 @@
 #include "toonz/tproject.h"
 #include "toonz/levelset.h"
 
+#include "storyboardpanel.h"
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QRadioButton>
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
@@ -505,6 +512,70 @@ static void runMatchContentTest(ZtoryModel *m) {
     state("empty shot, again", count + 5 - was + 1);
   }
   fprintf(stderr, "[ZTORY] match: %s\n", IoCmd::saveAll() ? "saved" : "NOT SAVED");
+}
+
+// «exportselected:<folder>»: «One clip per shot» with «Only the selected
+// shots» on the first and the third shot, through the real dialog. The clips
+// in the folder are the script's to check.
+// With onlySelected false: the second and the third shot by the from/to range.
+static void runExportSelectedTest(ZtoryModel *m, const QString &folder,
+                                  bool onlySelected) {
+  StoryboardPanel *board = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (auto *b = qobject_cast<StoryboardPanel *>(w))
+      if (!board || b->isVisible()) board = b;
+  if (!board || m->shotCount() < 3) {
+    fprintf(stderr, "[ZTORY] exportselected: no Board or too few shots\n");
+    return;
+  }
+  m->setSharedSelection({});
+  QTimer::singleShot(1500, qApp, [m, folder, onlySelected]() {
+    for (QWidget *found : QApplication::allWidgets()) {
+      auto *check = qobject_cast<QCheckBox *>(found);
+      if (!check || check->objectName() != "exportSelectedShots") continue;
+      QWidget *w   = check->window();  // the export dialog
+      auto *dialog = qobject_cast<QDialog *>(w);
+      if (!dialog) continue;
+      auto *each   = w->findChild<QRadioButton *>("exportOneClipPerShot");
+      auto *edit   = w->findChild<QLineEdit *>("exportFolder");
+      auto *ok     = w->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+      auto say = [&](const char *when) {
+        QStringList on;
+        for (QCheckBox *c : w->findChildren<QCheckBox *>())
+          if (c->isEnabled() && c->isVisible()) on << c->text().left(28);
+        fprintf(stderr, "[ZTORY] exportselected: %s: «%s» enabled=%d export=%d | %s\n",
+                when, qPrintable(check->text()), check->isEnabled(),
+                ok->isEnabled(), qPrintable(on.join(" / ")));
+      };
+      say("opened");
+      each->setChecked(true);
+      say("one clip per shot");
+      check->setChecked(true);
+      say("nothing selected");
+      m->setSharedSelection({m->shot(0).xsheetColumn, m->shot(2).xsheetColumn});
+      QElapsedTimer t;
+      t.start();
+      while (t.elapsed() < 800) QApplication::processEvents(QEventLoop::AllEvents, 50);
+      say("two selected");
+      if (!onlySelected) {
+        check->setChecked(false);
+        const QList<QComboBox *> range = w->findChildren<QComboBox *>();
+        if (range.size() >= 2) {
+          range[0]->setCurrentIndex(1);
+          range[1]->setCurrentIndex(2);
+        }
+        say("range instead");
+      }
+      edit->setText(folder);
+      QMetaObject::invokeMethod(edit, "editingFinished");
+      dialog->accept();
+      return;
+    }
+    fprintf(stderr, "[ZTORY] exportselected: dialog not found\n");
+  });
+  board->exportAnimaticCmd();
+  fprintf(stderr, "[ZTORY] exportselected: done, frames %d and %d\n",
+          m->shot(0).totalDuration(), m->shot(2).totalDuration());
 }
 
 // Test mode (ZTORYC_SCENETEST, docs/SHOT_DOCUMENT_PLAN.md): the shot and
@@ -1085,6 +1156,14 @@ static void ztoryArmSceneTest() {
       // film shows, frame by frame, must not change; nothing is saved.
       if (action == "dissolveops") {
         runDissolveOpsTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action.startsWith("exportselected:") ||
+          action.startsWith("exportrange:")) {
+        runExportSelectedTest(m, action.mid(action.indexOf(':') + 1),
+                              action.startsWith("exportselected:"));
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

@@ -9750,6 +9750,7 @@ void StoryboardPanel::onExportAnimatic() {
   auto *radioRange = new QRadioButton(tr("Shot range:"), modeGroup);
   auto *radioEach  = new QRadioButton(tr("One clip per shot  (one file per shot)"), modeGroup);
   radioFull->setChecked(true);
+  radioEach->setObjectName("exportOneClipPerShot");
   btnGroup->addButton(radioFull,  0);
   btnGroup->addButton(radioRange, 1);
   btnGroup->addButton(radioEach,  2);
@@ -9778,14 +9779,31 @@ void StoryboardPanel::onExportAnimatic() {
   modeVLay->addWidget(radioRange);
   modeVLay->addWidget(rangeWidget);
   modeVLay->addWidget(radioEach);
+  // The clips of the shots selected in the Board or the Animatic, wherever they
+  // are (Franco, 2026-12-20: three corrected shots to send to Kitsu again).
+  auto *selectedCheck = new QCheckBox(modeGroup);
+  selectedCheck->setObjectName("exportSelectedShots");
+  selectedCheck->setToolTip(
+      tr("Export only the clips of the shots selected in the Board or in the\n"
+         "Animatic. The selection can be changed while this window is open."));
+  auto *selectedRow = new QHBoxLayout();
+  selectedRow->setContentsMargins(20, 0, 0, 0);
+  selectedRow->addWidget(selectedCheck);
+  modeVLay->addLayout(selectedRow);
   mainLay->addWidget(modeGroup);
 
   // The shot range is meaningful for "Shot range" AND "One clip per shot" (export
   // only the clips of a sub-range), so enable it for both.
-  connect(radioRange, &QRadioButton::toggled, rangeWidget, &QWidget::setEnabled);
-  connect(radioEach, &QRadioButton::toggled, rangeWidget, [rangeWidget, radioRange](bool on) {
-    rangeWidget->setEnabled(on || radioRange->isChecked());
-  });
+  // Not with "only the selected shots", which says by itself which ones.
+  auto updateRange = [rangeWidget, radioRange, radioEach, selectedCheck]() {
+    selectedCheck->setEnabled(radioEach->isChecked());
+    rangeWidget->setEnabled(
+        radioRange->isChecked() ||
+        (radioEach->isChecked() && !selectedCheck->isChecked()));
+  };
+  connect(btnGroup, &QButtonGroup::idToggled, rangeWidget, updateRange);
+  connect(selectedCheck, &QCheckBox::toggled, rangeWidget, updateRange);
+  updateRange();
 
   // DaVinci / NLE handoff: also write an FCPXML edit referencing the per-shot clips.
   auto *fcpxmlCheck = new QCheckBox(
@@ -9798,10 +9816,6 @@ void StoryboardPanel::onExportAnimatic() {
          "Requires 'One clip per shot' (the timeline references those clips)."));
   // Only meaningful with per-shot clips: enable it only when that mode is active.
   fcpxmlCheck->setEnabled(false);
-  connect(radioEach, &QRadioButton::toggled, fcpxmlCheck, [fcpxmlCheck](bool on) {
-    fcpxmlCheck->setEnabled(on);
-    if (!on) fcpxmlCheck->setChecked(false);
-  });
   mainLay->addWidget(fcpxmlCheck);
 
   // Premiere Pro handoff: the same edit as Final Cut 7 XML, the format
@@ -9815,12 +9829,20 @@ void StoryboardPanel::onExportAnimatic() {
          "Premiere Pro imports (File > Import).\n"
          "Requires 'One clip per shot'."));
   premiereCheck->setEnabled(false);
-  connect(radioEach, &QRadioButton::toggled, premiereCheck,
-          [premiereCheck](bool on) {
-            premiereCheck->setEnabled(on);
-            if (!on) premiereCheck->setChecked(false);
-          });
   mainLay->addWidget(premiereCheck);
+
+  // The timelines hold a stretch of the animatic with its audio: selected shots
+  // can have gaps between them, and the sound would no longer match.
+  auto updateTimelines = [radioEach, selectedCheck, fcpxmlCheck,
+                          premiereCheck]() {
+    const bool on = radioEach->isChecked() && !selectedCheck->isChecked();
+    for (QCheckBox *check : {fcpxmlCheck, premiereCheck}) {
+      check->setEnabled(on);
+      if (!on) check->setChecked(false);
+    }
+  };
+  connect(radioEach, &QRadioButton::toggled, &dlg, updateTimelines);
+  connect(selectedCheck, &QCheckBox::toggled, &dlg, updateTimelines);
 
   // Upload the per-shot clips to Kitsu right after export — matched to each
   // shot's task by name + {TASK} code, set to WFA. Needs per-shot clips and a
@@ -9909,6 +9931,7 @@ void StoryboardPanel::onExportAnimatic() {
   // Output folder
   auto *folderRow = new QHBoxLayout;
   auto *folderEdit = new QLineEdit(defaultDir, &dlg);
+  folderEdit->setObjectName("exportFolder");
   auto *folderBtn  = new QToolButton(&dlg);
   folderBtn->setText("…");
   // Connected further down, after writeBackDest is defined: picking a folder
@@ -10079,6 +10102,36 @@ void StoryboardPanel::onExportAnimatic() {
   connect(btnBox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
   mainLay->addWidget(btnBox);
 
+  // The selection can change while the dialog is open (it is not modal): say
+  // which shots it means now, and never export everything for want of one.
+  auto selectedShots = [this]() {
+    std::vector<int> shots;
+    for (int si : m_selectedIndices)
+      if (si >= 0 && si < (int)m_shots.size()) shots.push_back(si);
+    return shots;
+  };
+  auto refreshSelection = [this, selectedShots, selectedCheck, btnBox]() {
+    const std::vector<int> shots = selectedShots();
+    QStringList names;
+    for (int si : shots) names << m_shots[si].data->label();
+    if (names.size() > 6)
+      names = names.mid(0, 6) << tr("%1 in all").arg((int)shots.size());
+    selectedCheck->setText(
+        names.isEmpty() ? tr("Only the selected shots (none selected)")
+                        : tr("Only the selected shots (%1)").arg(names.join(", ")));
+    btnBox->button(QDialogButtonBox::Ok)
+        ->setEnabled(!selectedCheck->isEnabled() || !selectedCheck->isChecked() ||
+                     !shots.empty());
+  };
+  connect(btnGroup, &QButtonGroup::idToggled, &dlg, refreshSelection);
+  connect(selectedCheck, &QCheckBox::toggled, &dlg, refreshSelection);
+  refreshSelection();
+  {
+    QTimer *selectionTimer = new QTimer(&dlg);
+    connect(selectionTimer, &QTimer::timeout, &dlg, refreshSelection);
+    selectionTimer->start(300);
+  }
+
   // The dialog must be truly NON-modal: the Output Settings popup parents to
   // the same main window, so any window-modal dialog in that chain would
   // freeze it (unusable, unclosable). show() + a local event loop keeps the
@@ -10113,6 +10166,12 @@ void StoryboardPanel::onExportAnimatic() {
 
   // ── Collect parameters ─────────────────────────────────���────────────────
   int mode       = btnGroup->checkedId();  // 0=full, 1=range, 2=each
+  // Read now: the renders below take time, and the selection stays clickable.
+  const bool onlySelected = mode == 2 && selectedCheck->isChecked();
+  const std::vector<int> chosenShots =
+      onlySelected ? selectedShots() : std::vector<int>();
+  if (onlySelected && chosenShots.empty()) return;
+  QStringList exportedClips;
   QString outDir = folderEdit->text();
   // Read once: while the shots render, the dialog's poll copies each shot's
   // output path into nameEdit, and the .fcpxml took the last shot's name
@@ -10267,7 +10326,11 @@ void StoryboardPanel::onExportAnimatic() {
       pTo   = toCombo->currentIndex();
       if (pFrom > pTo) std::swap(pFrom, pTo);
     }
-    for (int si = pFrom; si <= pTo && si < (int)m_shots.size(); si++) {
+    std::vector<int> clipShots = chosenShots;
+    if (!onlySelected)
+      for (int si = pFrom; si <= pTo; si++) clipShots.push_back(si);
+    for (int si : clipShots) {
+      if (si >= (int)m_shots.size()) break;
       auto [r0, r1] = shotFrameRange(si);
       // Use label() (= the shot name pushed to Kitsu), not the legacy
       // shotNumber, so the clip file name matches the Kitsu shot for preview
@@ -10329,6 +10392,8 @@ void StoryboardPanel::onExportAnimatic() {
       renderTimeout.start(30 * 60 * 1000);  // 30-min safety cap per shot
       renderLoop.exec();
       disconnect(conn);
+      const QString clipFile = QDir(outDir).filePath(fname);
+      if (QFileInfo::exists(clipFile)) exportedClips << clipFile;
     }
   }
 
@@ -10474,10 +10539,11 @@ void StoryboardPanel::onExportAnimatic() {
   // Upload the freshly rendered per-shot clips to Kitsu (same matching as the
   // Connect dialog: shot label + {TASK} code → task, set WFA). The per-shot
   // render loop above is serialized, so the clips already exist on disk here.
+  // Only the clips just exported: older ones in the folder are not sent again.
   if (mode == 2 && kitsuUploadCheck->isChecked()) {
     int unmatched = 0, noId = 0;
     QVector<KitsuPreviewUpload> uploads =
-        KitsuClient::buildUploadsFromFolder(outDir, unmatched, noId);
+        KitsuClient::buildUploadsFromFiles(exportedClips, unmatched, noId);
     if (!ZtoryKitsuSync::confirmProjectFolder()) {
       // Answered no: the clips stay on disk, nothing goes to Kitsu.
     } else if (uploads.isEmpty()) {
