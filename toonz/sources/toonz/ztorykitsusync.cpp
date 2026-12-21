@@ -637,6 +637,21 @@ ZtoryKitsuSync::ZtoryKitsuSync(QObject *parent) : QObject(parent) {
   KitsuClient *kc = KitsuClient::instance();
   // Ids: applied whenever they come.
   connect(kc, &KitsuClient::shotIdsResolved, this, &applyShotIds);
+  connect(kc, &KitsuClient::shotDescriptionsSent, this,
+          [](const QHash<QString, QString> &byKey) {
+            ZtoryModel *mm = ZtoryModel::instance();
+            bool dirty     = false;
+            for (ProjectShot &ps : mm->projectShots_rw()) {
+              const QString seq =
+                  ps.seq.trimmed().isEmpty() ? "SQ01" : ps.seq.trimmed();
+              auto it = byKey.find(seq + "\n" + ps.label.trimmed());
+              if (it != byKey.end() && ps.descriptionSynced != it.value()) {
+                ps.descriptionSynced = it.value();
+                dirty                = true;
+              }
+            }
+            if (dirty) mm->saveProjectDb();
+          });
   connect(kc, &KitsuClient::removedShotsHandled, this, [](const QStringList &ids) {
     ZtoryModel::instance()->forgetRemovedKitsuShots(ids);
   });

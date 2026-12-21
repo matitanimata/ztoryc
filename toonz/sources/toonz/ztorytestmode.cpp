@@ -7,6 +7,7 @@
 // Q_COREAPP_STARTUP_FUNCTION, so nothing calls into this file.
 
 #include "kitsuclient.h"
+#include "ztorykitsusync.h"
 #include "ztorymodel.h"
 #include "toonz/preferences.h"
 #include "ztorycharacter.h"
@@ -1267,6 +1268,43 @@ static void runKitsuUploadTest(ZtoryModel *m) {
   k->fetchTaskStatuses();
 }
 
+// «kitsusync»: a whole Sync against a real Kitsu (a test project), with a
+// session token from ZTORYC_KITSU_TOKEN. Prints each project shot's
+// description as the Sync will send it; the script reads Kitsu's.
+static void runKitsuSyncTest(ZtoryModel *m) {
+  KitsuClient *k = KitsuClient::instance();
+  k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  QObject::connect(ZtoryKitsuSync::instance(), &ZtoryKitsuSync::finished, qApp,
+                   [](bool ok, bool warn, const QString &summary) {
+                     fprintf(stderr, "[ZTORY] kitsusync: finished ok=%d warn=%d\n%s\n",
+                             ok, warn, qPrintable(summary));
+                     fflush(stderr);
+                     QTimer::singleShot(3000, qApp, []() { _exit(0); });
+                   });
+  QObject::connect(k, &KitsuClient::taskStatusesFetched, qApp, [m]() {
+    static bool started = false;
+    if (started) return;
+    started = true;
+    int skipped = 0;
+    QVector<KitsuTaskPush> tasks;
+    for (const KitsuShotPush &s : KitsuClient::buildShotPushFromProject(0, tasks, skipped))
+      fprintf(stderr, "[ZTORY] kitsusync: push %s description '%s'\n",
+              qPrintable(s.name), qPrintable(s.description));
+    QString why;
+    const bool ok = ZtoryKitsuSync::instance()->start(0, &why);
+    fprintf(stderr, "[ZTORY] kitsusync: start %s %s\n", ok ? "ok" : "REFUSED",
+            qPrintable(why));
+    fflush(stderr);
+    if (!ok) QTimer::singleShot(1000, qApp, []() { _exit(4); });
+  });
+  QTimer::singleShot(600000, qApp, []() {
+    fprintf(stderr, "[ZTORY] kitsusync: TIMEOUT\n");
+    fflush(stderr);
+    _exit(3);
+  });
+  k->fetchTaskStatuses();
+}
+
 static void ztoryArmSceneTest() {
   QString action = qEnvironmentVariable("ZTORYC_SCENETEST");
   if (action.isEmpty()) return;
@@ -1861,6 +1899,10 @@ static void ztoryArmSceneTest() {
         runPanelSectionsTest(m, action.mid(action.indexOf(':') + 1));
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "kitsusync") {
+        runKitsuSyncTest(m);  // exits by itself when the Sync ends
         return;
       }
       if (action == "kitsuupload") {

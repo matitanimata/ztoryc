@@ -1928,6 +1928,10 @@ QByteArray ZtoryModel::serializeProjectDb() const {
       xml.writeAttribute("technique", ps.technique);
     if (!ps.kitsuShotId.isEmpty())
       xml.writeAttribute("kitsuShotId", ps.kitsuShotId);
+    if (!ps.description.isEmpty())
+      xml.writeAttribute("description", ps.description);
+    if (!ps.descriptionSynced.isEmpty())
+      xml.writeAttribute("descriptionSynced", ps.descriptionSynced);
     // An EMPTY base is still a base (Kitsu had nothing for the shot): the
     // attribute says it exists and which Kitsu shot it was taken on, the
     // <castSynced> children say what it holds.
@@ -2267,6 +2271,8 @@ void ZtoryModel::loadProjectDbFromDevice(QIODevice &file) {
       ps.frames    = a.value("frames").toInt();
       ps.technique = a.value("technique").toString();
       ps.kitsuShotId = a.value("kitsuShotId").toString();
+      ps.description = a.value("description").toString();
+      ps.descriptionSynced = a.value("descriptionSynced").toString();
       ps.breakdownBaseShotId = a.value("castSynced").toString();
       ps.hasBreakdownBase    = a.hasAttribute("castSynced");
       if (!ps.uuid.isEmpty()) {
@@ -2388,6 +2394,14 @@ std::vector<std::pair<int, int>> ZtoryModel::projectShotFrameRanges() const {
   return ranges;
 }
 
+QString ZtoryModel::firstPanelAction(const ShotData &sd) {
+  for (const PanelData &pd : sd.panels) {
+    const QString a = pd.action.trimmed();
+    if (!a.isEmpty()) return a;
+  }
+  return QString();
+}
+
 void ZtoryModel::publishShotsToProjectDb(const QString &sourceFile) {
   if (sourceFile.isEmpty()) return;
   // Register the storyboard file.
@@ -2434,6 +2448,7 @@ void ZtoryModel::publishShotsToProjectDb(const QString &sourceFile) {
       ps.seq    = seqLabel(sd);
       ps.label  = sd.label();
       ps.frames = sd.totalDuration();
+      ps.description = firstPanelAction(sd);
       // technique: only update if the scene has a value (project may have an override)
       if (!sd.technique.isEmpty()) ps.technique = sd.technique;
     } else if (it == byUuid.end()) {
@@ -2445,6 +2460,7 @@ void ZtoryModel::publishShotsToProjectDb(const QString &sourceFile) {
       ps.label     = sd.label();
       ps.frames    = sd.totalDuration();
       ps.technique = sd.technique;
+      ps.description = firstPanelAction(sd);
       ps.tasks     = sd.tasks;
       // A shot born after its words were tagged: the tags could not reach a
       // tracker entry that did not exist yet, so it gets them here.

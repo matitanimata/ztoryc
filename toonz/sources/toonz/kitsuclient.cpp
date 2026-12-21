@@ -14,6 +14,9 @@
 #include <QFileInfo>
 #include "ztorysecret.h"
 #include "ztorytaskflow.h"
+#include "tapp.h"
+#include "toonz/toonzscene.h"
+#include "toonz/tscenehandle.h"
 
 #include <QDir>
 #include <QMimeDatabase>
@@ -505,6 +508,8 @@ void KitsuClient::pushShots(const QString &projectId, const QString &episodeName
   m_pushSeqIds.clear();
   m_pushShotIds.clear();
   m_pushShotData.clear();
+  m_pushShotDesc.clear();
+  m_pushDescSent.clear();
   m_pushShotSeq.clear();
   m_pushShotName.clear();
   m_pushRenamePlan.clear();
@@ -601,6 +606,7 @@ void KitsuClient::pushLoadShots() {
           o.value("parent_id").toString() + "/" + o.value("name").toString().toLower(),
           shotId);
       m_pushShotData.insert(shotId, o.value("data").toObject());
+      m_pushShotDesc.insert(shotId, o.value("description").toString());
       m_pushShotSeq.insert(shotId, o.value("parent_id").toString());
       m_pushShotName.insert(shotId, o.value("name").toString());
     }
@@ -706,6 +712,7 @@ void KitsuClient::pushForgetShot(const QString &id) {
   m_pushShotSeq.remove(id);
   m_pushShotName.remove(id);
   m_pushShotData.remove(id);
+  m_pushShotDesc.remove(id);
 }
 
 // base, or base2, base3 … : the first name no shot of the sequence holds.
@@ -796,12 +803,27 @@ QJsonObject KitsuClient::pushBodyFor(const KitsuShotPush &sh,
   // Ztoryc: until the storyboard is locked, Ztoryc is the authority on names
   // and a renumber reaches Kitsu too (Franco, 2026-10-23).
   if (shotId.isEmpty() || m_pushRenames) body["name"] = sh.name;
+  // The description starts as Ztoryc's — the Action of the first panel that
+  // has one — and follows it while Kitsu still holds what Ztoryc sent (or
+  // nothing). A text changed on Kitsu stays there, and never comes back into
+  // the panel (Franco, 2026-12-21). An empty Action sends nothing.
+  if (!sh.description.isEmpty()) {
+    const QString key    = sh.seq + "\n" + sh.name;
+    const QString onKitsu = shotId.isEmpty() ? QString() : m_pushShotDesc.value(shotId);
+    if (onKitsu == sh.description)
+      m_pushDescSent.insert(key, onKitsu);  // already there: it becomes the base
+    else if (onKitsu.isEmpty() || onKitsu == sh.descriptionSynced) {
+      body["description"] = sh.description;
+      m_pushDescSent.insert(key, sh.description);
+    }
+  }
   return body;
 }
 
 void KitsuClient::pushProcessNext() {
   if (m_pushIndex >= m_pushQueue.size()) {
     emit shotIdsResolved(m_pushResolved);  // record ids so future syncs are rename-proof
+    emit shotDescriptionsSent(m_pushDescSent);
     emit shotsPushed(true, m_pushCreated, m_pushUpdated,
                      tr("Done — %1 created, %2 updated.")
                          .arg(m_pushCreated)
@@ -2630,6 +2652,13 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
   ZtoryModel *m = ZtoryModel::instance();
   const QString kDefaultSeq = "SQ01";  // Kitsu shots must live under a sequence
   const auto frameRanges = m->projectShotFrameRanges();  // cumulative in/out
+  // The open storyboard, by its sidecar name as the tracker records it.
+  QString openSource;
+  if (ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene())
+    if (!scene->isUntitled())
+      openSource = QFileInfo(QString::fromStdWString(
+                                 scene->getScenePath().getWideString()))
+                       .completeBaseName() + ".ztoryc";
   const auto &pshots = m->projectShots();
   for (size_t i = 0; i < pshots.size(); i++) {
     const ProjectShot &ps = pshots[i];
@@ -2641,6 +2670,16 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
     s.frameOut    = frameRanges[i].second + handles;
     s.nbFrames    = s.frameOut - s.frameIn + 1;
     s.kitsuShotId = ps.kitsuShotId;  // rename-proof update when known
+    // From the open storyboard when the shot is there (its texts may not be
+    // saved yet), otherwise as the tracker recorded it at the last save.
+    // Only a shot of THIS storyboard: a copied storyboard can share uuids.
+    s.description = ps.description;
+    s.descriptionSynced = ps.descriptionSynced;
+    for (int k = 0; ps.source == openSource && k < m->shotCount(); ++k)
+      if (m->shot(k).uuid == ps.uuid) {
+        s.description = ZtoryModel::firstPanelAction(m->shot(k));
+        break;
+      }
     shots.push_back(s);
     // Every task of the shot's WORKFLOW goes up, not only the ones that have a
     // state here: a fresh shot has Storyboard and Layout at most, and Kitsu

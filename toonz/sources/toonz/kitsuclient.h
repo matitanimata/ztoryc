@@ -135,6 +135,8 @@ struct KitsuShotPush {
   QString seq;          // sequence name, e.g. "SQ010"
   QString name;         // shot name,     e.g. "SH010"
   QString kitsuShotId;  // if known, update THAT shot (rename-proof) instead of by name
+  QString description;  // the first panel's Action; empty = Kitsu's is left alone
+  QString descriptionSynced;  // what Ztoryc last sent: Kitsu's text differs = changed there
   int     nbFrames = 0;
   int     frameIn  = 1;
   int     frameOut = 0;
@@ -505,6 +507,9 @@ signals:
   // Resolved Kitsu shot ids per "seq\nlabel" key — lets the caller record them so
   // later syncs are rename-proof. Emitted just before shotsPushed.
   void shotIdsResolved(const QHash<QString, QString> &byKey);
+  // The descriptions this push wrote on Kitsu, per "seq\nlabel": the tracker
+  // keeps them as the base of the next Sync. Emitted just before shotsPushed.
+  void shotDescriptionsSent(const QHash<QString, QString> &byKey);
   // The removed shots this push has dealt with: the tracker forgets them.
   void removedShotsHandled(const QStringList &ids);
   // The episode the shot push found or created on Kitsu, by id. A project that
@@ -634,6 +639,10 @@ private:
   QHash<QString, QString>    m_pushSeqIds;   // seqName  -> sequence id
   QHash<QString, QString>    m_pushShotIds;  // "seqId/shotName" -> shot id
   QHash<QString, QJsonObject> m_pushShotData;  // shot id -> data gia' su Kitsu
+  QHash<QString, QString>    m_pushShotDesc;  // shot id -> its description on Kitsu now
+  // "seq\nlabel" -> the description now on Kitsu that Ztoryc wrote (or found
+  // equal to its own): the new base. Filled while the bodies are built.
+  mutable QHash<QString, QString> m_pushDescSent;
   QHash<QString, QString>    m_pushShotSeq;  // shot id -> sequence id, whole project
   QHash<QString, QString>    m_pushShotName; // shot id -> its name on Kitsu now
   QVector<QPair<QString, QString>> m_pushRenamePlan;  // shot id -> name, before the push

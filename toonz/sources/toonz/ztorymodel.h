@@ -369,6 +369,15 @@ struct ProjectShot {
   int     frames = 0;
   QString technique;
   QString kitsuShotId;  // Kitsu shot id once synced — keeps the link across renames
+  // The shot's description on Kitsu: the Action of its first panel that has
+  // one (Franco, 2026-12-21). Kept here so a Sync reaches the shots of the
+  // storyboards that are not open.
+  QString description;
+  // The description Ztoryc last sent to Kitsu, the base that tells whether it
+  // was changed there: a text on Kitsu that is neither empty nor this one was
+  // written on Kitsu, and stays (Franco, 2026-12-21). It never comes back into
+  // the panel's Action. Empty = nothing sent yet.
+  QString descriptionSynced;
   QMap<QString, TaskState> tasks;  // progress — authoritative for the project DB
   QVector<BreakdownEntry>  breakdown;  // assets this shot needs
   // The breakdown Kitsu had at the last sync — the «base» of the three-way
@@ -899,6 +908,8 @@ public:
 
   // B3b — Project shots (multi-storyboard)
   const std::vector<ProjectShot> &projectShots() const { return m_projectShots; }
+  // The Action of the shot's first panel that has one, trimmed; empty if none.
+  static QString firstPanelAction(const ShotData &sd);
   // Replace one shot's breakdown. A setter and not a non-const projectShots():
   // this is the only field of a project shot the sync writes, and opening the
   // whole vector to mutation to write one field is how invariants get lost.
