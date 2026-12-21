@@ -9270,6 +9270,18 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
   TXsheet *xsh = scene->getChildStack()->getTopXsheet();
   if (!xsh) return;
 
+  // A dissolve is written into the sub-scenes of the two shots.  A shot that
+  // shares its sub-scene (Copy) would give it to every copy as well: asked
+  // BEFORE anything changes, and the clone shares the undo step with the
+  // dissolve (Franco, 2026-12-21: a dissolve on one copy does not touch the
+  // others).  Not while undo/redo replays a change.
+  std::unique_ptr<TUndoScopedBlock> cloneUndo;
+  if (!m_suppressTransitionUndo &&
+      !resolveSharedShotsForDissolve(xsh, colA, colB, frames, cloneUndo)) {
+    m_track->refreshFromScene();
+    return;
+  }
+
   // Strip any currently-exposed cross-dissolve overlap cells FIRST, while the XD
   // note columns still hold the OLD half (they match the exposed overlap).  If
   // we let the code below rewrite the XD columns first, a later teardown would
@@ -9465,6 +9477,55 @@ void ZtoryAnimaticPanel::onTransitionChanged(int colA, int colB, int frames) {
   if (!m_suppressTransitionUndo && oldFrames != frames)
     TUndoManager::manager()->add(
         new UndoTransition(this, colA, colB, oldFrames, frames));
+}
+
+// The shots on the two sides of the dissolve that share their sub-scene, and
+// whose sub-scene the change would touch: A loses or gains its tail, B its
+// head.  One question for both; «Clone» makes them independent and opens the
+// undo block the dissolve joins.  False = cancelled.
+bool ZtoryAnimaticPanel::resolveSharedShotsForDissolve(
+    TXsheet *xsh, int colA, int colB, int frames,
+    std::unique_ptr<TUndoScopedBlock> &cloneUndo) {
+  TXshChildLevel *levelA = mainColumnChildLevel(xsh, colA);
+  const int oldFrames =
+      levelA ? 2 * ZtoryShotOps::xdOutTailCount(levelA->getXsheet()) : 0;
+  if (frames / 2 == oldFrames / 2) return true;  // nothing will change
+  std::vector<int> shared;
+  int copies = 0;
+  for (int col : {colA, colB}) {
+    if (col < 0) continue;
+    const std::vector<int> others = ZtoryShotOps::sharedCopiesOf(xsh, col);
+    if (others.empty()) continue;
+    shared.push_back(col);
+    copies += (int)others.size();
+  }
+  if (shared.empty()) return true;
+  QMessageBox box(QMessageBox::Warning, tr("Shared Sub-Scene"),
+                  tr("This dissolve touches a shot that shares its sub-scene "
+                     "with %n other shot(s).", "", copies),
+                  QMessageBox::NoButton, this);
+  box.setInformativeText(
+      tr("A cross-dissolve is written into the sub-scene, so every copy would "
+         "get it too.\n\nClone the sub-scene first to give the dissolve to "
+         "this shot only."));
+  QPushButton *clone =
+      box.addButton(tr("Clone and Change Dissolve"), QMessageBox::AcceptRole);
+  box.addButton(QMessageBox::Cancel);
+  box.setDefaultButton(clone);
+  box.exec();
+  if (box.clickedButton() != clone) return false;
+  cloneUndo.reset(new TUndoScopedBlock);
+  ZtoryBoardSnap before = ztoryCaptureShotSnapshot();
+  for (int col : shared)
+    // The shot on the other side may have become independent already (a copy
+    // next to itself).
+    if (!ZtoryShotOps::sharedCopiesOf(xsh, col).empty() &&
+        !ZtoryShotOps::makeShotIndependent(xsh, col))
+      return false;
+  TUndoManager::manager()->add(
+      new UndoBoardState(findBoardPanel(), tr("Clone Shot"), std::move(before),
+                         ztoryCaptureShotSnapshot()));
+  return true;
 }
 
 // Replay a transition change during undo/redo without registering a new undo.

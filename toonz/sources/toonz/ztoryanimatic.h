@@ -26,6 +26,8 @@
 // Singleton that owns the dedicated frame state for the animatic timeline
 // and viewer, isolating them from TApp's global TFrameHandle.
 class TFrameHandle;
+struct TUndoScopedBlock;
+#include <memory>
 class ZtoryAnimaticViewer;
 class ColumnLevel;  // toonz/txshsoundcolumn.h — audio clipboard payload
 #include "tsound.h"
@@ -1019,6 +1021,9 @@ public slots:
   bool changePanelDuration(int col, int panel, int newDuration);
   // The Trim tool on a panel edge: the cut after `panel` moves by delta.
   bool rollPanelCut(int col, int panel, int delta);
+  bool resolveSharedShotsForDissolve(TXsheet *xsh, int colA, int colB,
+                                     int frames,
+                                     std::unique_ptr<TUndoScopedBlock> &cloneUndo);
   bool askAboutCopies(TXsheet *mainXsh, int col, std::vector<int> *copies);
   // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
   void fitLastPanelToOut(const std::vector<int> &cols);

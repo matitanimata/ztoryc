@@ -325,6 +325,66 @@ static void runDissolveOpsTest(ZtoryModel *m) {
     mergeNext(1, plain);
     return;
   }
+  // ZTORYC_TEST_COPYDISSOLVE: a shared copy of shot 0, pasted before shot 2,
+  // then a dissolve on the copy only. Does the original change with it?
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_COPYDISSOLVE")) {
+    TXsheet *top      = TApp::instance()->getCurrentXsheet()->getXsheet();
+    ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+    ZtoryShotOps::pasteSharedClip(
+        ZtoryShotOps::makeShotClip(top, {m->shot(0).xsheetColumn},
+                                   ZtoryShotOps::ClipKind::Copy),
+        m->shot(2).xsheetColumn, top, scene);
+    m->resequenceXsheet();
+    settle();
+    const QStringList copied = filmFrames();
+    printDissolveState("shared copy of shot 0 as shot 2", copied);
+    auto shared = [&](const char *when) {
+      fprintf(stderr, "[ZTORY] dissolve:    %s: shot 0 shares its sub-scene with %d\n",
+              when, (int)ZtoryShotOps::sharedCopiesOf(
+                         TApp::instance()->getCurrentXsheet()->getXsheet(),
+                         m->shot(0).xsheetColumn).size());
+    };
+    shared("before");
+    // The question about the copies, answered as a person would.
+    qApp->setProperty("ztoryKeepDialogs", true);
+    QString answer;
+    QTimer clicker;
+    QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
+      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+      if (!box) return;
+      fprintf(stderr, "[ZTORY] dissolve:    asked '%s' -> %s\n",
+              qPrintable(box->text()), qPrintable(answer));
+      for (QAbstractButton *b : box->buttons())
+        if (b->text().remove('&') == answer ||
+            (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
+          b->click();
+          return;
+        }
+    });
+    clicker.start(100);
+    answer = "Cancel";
+    setDissolve(1, 12);  // into the copy: cancelled
+    printDissolveState("dissolve into the copy, cancelled", copied);
+    shared("cancelled");
+    answer = "Clone and Change Dissolve";
+    setDissolve(1, 12);  // into the copy, which becomes a clone
+    printDissolveState("dissolve into the copy, cloned", copied);
+    shared("cloned");
+    setDissolve(2, 8);   // out of the clone: no question any more
+    printDissolveState("dissolve out of the clone", copied);
+    TUndoManager::manager()->undo();
+    TUndoManager::manager()->undo();
+    settle();
+    printDissolveState("both undone", copied);
+    shared("undone");
+    TUndoManager::manager()->redo();
+    settle();
+    printDissolveState("redo", copied);
+    shared("redo");
+    clicker.stop();
+    qApp->setProperty("ztoryKeepDialogs", false);
+    return;
+  }
   setDissolve(0, 12);
   setDissolve(1, 8);
   printDissolveState("two dissolves", plain);
