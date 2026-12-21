@@ -1,3 +1,45 @@
+## [2026-12-21] — 0.23 chiusa nel codice: durata dei panel, timeline, Kitsu, dissolvenze
+
+Commit da `bf36f2117` a `fbb92169f` (13), dal 19/12 sera. Non ancora rilasciati: escono con la 0.23.
+
+### Added
+- **Panel nella timeline** (`0d1d6f243`): linee e miniature dei panel dentro il blocco di ogni shot.
+- **Campo D: modificabile** nel Board (`3faef8e09`, `ztorypanellength.cpp`): cambia la durata di quel panel, i successivi
+  scivolano, lo shot segue. T: in sola lettura. Sulle copie condivise chiede: Clone and Change / Change All Copies / Cancel.
+- **Confini fra panel trascinabili nella timeline** (`83dc56dd3`): strumento normale = ripple, Trim = roll. Collaudato da Franco.
+- **Kitsu, descrizione dello shot** (`7d2aa0d81`): il Sync manda l'Action del primo panel che ne ha una. Se la descrizione
+  viene cambiata su Kitsu resta quella, e non torna mai nell'Action del panel (base `descriptionSynced` nel tracker).
+- **Export Animatic «One clip per shot»** solo per gli shot selezionati (`9046153a4`).
+- **Export Layout**: casella auto-matte, la maschera esce col suo disegno (`8c55214d9`).
+
+### Fixed
+- **Board**: i panel nuovi compaiono appena uno shot cambia lunghezza, anche con «Match shot to its content» (`a14cd925a`).
+- **Roll fra shot con dissolvenza**: l'Out mark conta i fotogrammi della dissolvenza; ⌘Z su «Change All Copies» non
+  scambia piu' i testi fra le copie (`1d0af6609`).
+- **Kitsu**: caricare un'anteprima lascia Done un task Done; Retake, WIP e Todo vanno in WFA. Se un'automazione parte da
+  Done lo shot non si carica e viene elencato (`3ab17190b`). Provato su ZTORYC-AI, anche con un'automazione temporanea.
+- **Razor a meno di mezza dissolvenza dal bordo**: la dissolvenza si accorcia al doppio del pezzo, nello stesso ⌘Z
+  (`ed137eb0f`). Il film era giusto, ma XML e clip per shot avevano una transizione piu' lunga della clip.
+- **Dissolvenza su uno shot con copie condivise**: prima finiva anche nella sottoscena dell'originale (film giusto, colonne
+  XD sbagliate). Ora chiede «Clone and Change Dissolve / Cancel»; clone e dissolvenza in un ⌘Z (`fbb92169f`).
+- **Livelli vettoriali di altri fork** (`bf36f2117`): il loro tag PLI 27 privato faceva perdere il disegno intero.
+- **Scene OpenToonz e Tahoma pre-1.6**: le clipping mask si convertono all'apertura (`b3e903b5b`).
+
+### Decisioni di Franco
+- **Le dissolvenze restano nelle sottoscene** (21/12): i fotogrammi extra segnati li' sono giusti. Niente modello «a
+  giunta» e niente copie condivise con dissolvenze diverse. Nel blocco SOSPESI.
+- Su upload di un'anteprima: Retake e WIP vanno in WFA, Done resta Done.
+- Il collaudo di roll Out, Razor, dissolvenza su copia e Kitsu lo fa Franco lavorandoci.
+
+### Upstream candidates
+- **Lettore PLI**: un gruppo che punta a un tag saltato gira all'infinito in release (`assert(false)`); ora eccezione
+  (`bf36f2117`, aggiunto a UPSTREAM_PR_CANDIDATES, solo letto dal codice). Clipping mask pre-1.6 gia' in lista (`b3e903b5b`).
+
+### Notes
+- Prove automatiche nuove: `panelduration`, `kitsuupload`, `kitsusync`, varianti `ZTORYC_TEST_NEARCUT` e
+  `ZTORYC_TEST_COPYDISSOLVE` di `dissolveops` (42 passi, film identico).
+- Le descrizioni degli shot di ZTORYC-AI su Kitsu sono state cambiate dalle prove (progetto sacrificabile).
+
 ## [2026-12-19b] — Tutorial storyboard su YouTube, 1.0 spostata a fine febbraio
 
 Commit `b6c9e9884`.

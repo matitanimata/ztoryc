@@ -87,6 +87,15 @@ degli status).
 
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
+- **Dissolvenze indipendenti dalla sottoscena (giunta nel `.ztoryc`)** — NON si fanno (Franco, 21/12):
+  «nella sottoscena e' giusto avere la segnalazione dei frame extra; se riusciamo a gestirle restano cosi'».
+  Il formato delle dissolvenze non cambia per la 1.0; i difetti si correggono operazione per operazione.
+  Discusso anche (21/12): copie condivise con dissolvenze diverse (materiale nella sottoscena, lunghezza
+  per giunta) — «lasciamo cosi' com'e'». Resta: Copy di uno shot con dissolvenza = Clone con avviso.
+  Dissolvenza aggiunta DOPO a uno shot con copie condivise: provato il 21/12, il film restava giusto ma
+  l'originale si prendeva le colonne XD della copia. ✅ FATTO 21/12, `fbb92169f` (Franco: «fai la 2»; collauda lavorandoci):
+  `onTransitionChanged` chiede prima «Clone and Change Dissolve / Cancel» (`resolveSharedShotsForDissolve`),
+  clone e dissolvenza in un solo ⌘Z. Prova `ZTORYC_TEST_COPYDISSOLVE`.
 - **Exclude from Panels: i testi di un pannello che sparisce passano al pannello prima, senza chiedere** —
   «va bene così» (Franco, 18/12). Niente richiesta di conferma in piu'.
 - **Thumbs: tenere selezionato il pannello dopo Merge** — «no, direi che non serve» (Franco, 18/12). Per dividere si riclicca il pannello.
@@ -240,6 +249,10 @@ degli status).
 
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
+> ⏸️ **QUANDO: ULTIMO PASSO prima del rilascio della 1.0**, a 1.0 pronta (Franco, 20/12). Non proporlo prima:
+> vale per tutta la voce, maschere verso OpenToonz comprese.
+
+
 - [ ] File › Export › Ztoryc › Shots to New Project (fatto il 04/07, `36e2c70cc`): da allora il codice e' cambiato molto e la
   prova completa NON e' stata rifatta. Su una **copia**, mai nel progetto vero; aprire nelle app ufficiali
   (`/Applications/OpenToonz`, `/Applications/Tahoma2D`), segnando la versione provata.
@@ -248,12 +261,58 @@ degli status).
   - numero di fotogrammi, esposizioni (implicit hold → espliciti in OT), chiavi, camera e pegbar;
   - livelli vettoriali, Toonz raster, raster, PSD a gruppi; palette; nomi con `_` e `-`;
   - audio dello shot: presente e a tempo;
+  - **maschere**: OpenToonz ritaglia la colonna dopo la maschera, noi quella prima (19/12): invertire nell'export OT;
   - dissolvenze, shot copiati (Copy) e clonati;
   - cio' che c'e' solo in Ztoryc: assistants in Tahoma, ZtoRig/plastic, Speed In/Out, colonne escluse dai pannelli, effetti.
     Deve aprirsi lo stesso, e cio' che si perde va detto all'utente;
   - **render dello stesso fotogramma** in Ztoryc e nell'app ufficiale, confrontati (singolo E intervallo).
   Edge case noto: se lo shot viene rinominato per nome gia' esistente, il `.ztoryc` non lo segue.
   Quando: una prima passata PRIMA del corto di gennaio, l'ultima prima della 1.0.
+
+### 🟡 CORRETTO il 19/12 (`bf36f2117`, provato coi render e da Franco con Pip-Walk) — i `.pli` di altri fork si aprivano vuoti (dalla 0.19.0); restano due punti aperti
+
+- **Sintomo:** le scene di ThreeStars (`featurerequest/Production`) si aprono col solo fondale: tutti i livelli
+  vettoriali mancano, senza nessun messaggio.
+- **Causa:** il tag PLI **27** vuol dire tre cose diverse. Da noi «region finding mode» (dal port FLA,
+  `de990b73d`), in GroundZero `HIDE_LINE_SEGMENTS`, nella build di ThreeStars un terzo dato non identificato.
+  Il nostro lettore lo pretendeva di 2 byte e versione 151, e buttava via il disegno; Tahoma e OpenToonz stock
+  saltano i tag che non conoscono.
+- **Correzione** (`image/pli/pli_io.cpp`, `bf36f2117`): sotto la versione 151 il tag si salta; se un oggetto
+  citato non si trova si esce con un errore invece di girare all'infinito.
+- **Provato** con la build corretta (tcomposer): BunRun 1/85/110 e Pip-Walk 10 dai file originali mostrano il
+  personaggio, MD5 uguali alla copia col tag rinumerato; cinque livelli v151 veri (import FLA) messi nella stessa scena:
+  si vedono gli stessi tre (`flash_000025`, `_013`, `_028`) e mancano gli stessi due (`_009`, `_007`) con la 0.22.0 e con la
+  build corretta: nessuna regressione. Perche' quei due non si vedano (fuori campo? vuoti?) non e' stato guardato. Collaudato
+  il 19/12 nella build di sviluppo.
+- **Aperto:** i file di GroundZero con segmenti nascosti citano il tag dentro i gruppi: daranno errore, non il
+  disegno. Proposta (19/12, messaggio preparato, lo manda
+  Franco): 27 a GroundZero, 28 a ThreeStars, 30 al region finding mode (Ztoryc e PR opentoonz-dev #267, che e' di ThreeStars).
+  Aspettare la risposta prima di toccare il codice; poi scrivere il 30 e continuare a leggere il 27 nei file v151.
+- **Aperto:** un livello che non si legge sparisce in silenzio nel render: ci vuole un avviso nel log.
+
+### 🟡 CORRETTO il 19/12 (`b3e903b5b`, collaudato da Franco su Pip-Walk) — resta l'export verso OpenToonz — maschere delle scene OpenToonz
+
+- **Sintomo:** nel grembiule di BunRun le foglie escono dalla maschera.
+- **Causa:** in OpenToonz (e GroundZero) la maschera ritaglia la colonna DOPO, in Tahoma dalla 1.6 (`f1c16a263`) e in
+  Ztoryc quella PRIMA. Il file non lo dice.
+- **Correzione** (`toonzlib/toonzscene.cpp`): all'apertura, se `generator` non e' Ztoryc ne' Tahoma >= 1.6, le maschere
+  passano dopo la colonna che ritagliano, sotto-scene comprese. Scene di programmi sconosciuti = regola OpenToonz.
+- **Limite:** una scena OpenToonz gia' aperta e RISALVATA da noi prima della correzione resta con la regola sbagliata.
+- **Aperto, verso l'esterno:** l'export verso OpenToonz dovrebbe fare il giro contrario (vedi «BLOCCA LA 1.0»): oggi una
+  scena nostra con maschere si apre in OpenToonz ritagliata male. Dedotto dal codice, non provato.
+
+### ✅ FATTO il 20/12 (`a14cd925a`, collaudato da Franco su Nib and Dot) — durata cambiata, pannelli e tracker indietro
+
+Da spostare in archivio alla chiusura. Prova automatica: `ZTORYC_SCENETEST=matchcontent`. Comando rinominato «Match Shot to Its Content».
+
+- [ ] **Non provato:** Match su shot con dissolvenza; fluidita' mentre si disegna dentro uno shot con l'auto-match acceso.
+- [x] **Kitsu:** «One clip per shot» per i soli shot selezionati — ✅ FATTO il 20/12 (`9046153a4`); l'intervallo from/to funzionava gia'. L'upload dopo l'export manda solo le clip appena esportate. Provato su copia in TIFF; caricamento vero su Kitsu collaudato da Franco il 20/12.
+
+### ✅ FATTO il 20/12 (`8c55214d9`, collaudato da Franco) — auto-matte unito al disegno in Export Layout
+
+- [x] Casella «Merge auto-mattes with their drawing» (`ztorylayoutexport.cpp`, `matteBelow`), accesa di default. Prova `ZTORYC_SCENETEST=layoutmatte:<cartella>`
+  su filorosso 7 (copia): PNG e PSD uniti = matte + disegno sovrapposti, 27 disegni.
+  Non provati: maschera o alpha lock (restano separati, con avviso), disegno con rig o FX.
 
 ### 🆕 Aperti il 18/12 — visti registrando il tutorial storyboard («Nib and Dot»)
 
@@ -265,7 +324,7 @@ degli status).
 
 ### 🆕 Aperti il 18/12 — dalla review dei cinque commit (`reviews/2026-12-18_reviewer.md`)
 
-- [ ] **Taglio a meno di mezza dissolvenza dal bordo**: la dissolvenza puo' andare oltre lo shot corto. Letto nel codice, NON provato.
+- [x] **✅ FATTO 21/12, `ed137eb0f`, Franco collauda lavorandoci — Taglio a meno di mezza dissolvenza dal bordo**: riprodotto (`ZTORYC_SCENETEST=dissolveops` con `ZTORYC_TEST_NEARCUT=1`): l'immagine restava giusta, ma uno shot da 1 fotogramma si teneva una dissolvenza da 12 (XML di montaggio e clip per shot). **Decisione di Franco: si accorcia da sola**, a due volte il pezzo, nello stesso ⌘Z del taglio (`onRazorRequested`). Prova completa delle dissolvenze ripassata.
 - [ ] **Merge: le cartelle** del secondo shot restano fuori; il loro stato passa alle singole colonne. Plastic copiata, ma non
   provata: la scena di prova non ha rig.
 - [ ] **Kitsu: asset rifiutato** (cambio di tipo o creazione): ora si salta con un avviso e l'invio continua. Compila, ma il
@@ -426,29 +485,9 @@ dice cosa c'e' in fondo. Dopo ogni punto si aggiorna il documento.
   - decidere con Franco se la scelta si ricorda per scena (la stessa colonna = lo stesso personaggio).
   L'export di massa (storyboardpanel.cpp ~7952, ~8309) resta sul mix: li' c'e' il copione dei pannelli.
 
-### 🆕 Aperti il 05/12 — durata dei singoli panel — 🔝 PRIMO LAVORO, per la 0.23 entro fine anno (Franco, 19/12)
+### 🆕 Aperti il 05/12 (resto)
 
-- **Timeline (19/12):** Franco vuole i panel come sottosezioni del blocco dello shot e il timing modificabile da li'.
-  Passi proposti: (1) linee e miniature dei panel nel blocco (`isPanelStart` c'e' gia', lo usa il Razor); (2) il motore
-  «cambia la durata del panel N» e il campo D: nel Board; (3) trascinare il confine nella timeline: **le stesse due
-  modalita' degli shot** (Franco, 19/12), nessun tasto nuovo: strumento normale = **ripple** (il panel cambia durata, i
-  successivi scivolano, lo shot segue); strumento Trim = **roll** (si sposta solo il confine fra i due panel, lo shot
-  resta uguale).
-
-- **D: modificabile, T: in sola lettura** (Board, e poi anche la timeline). Oggi D: e' calcolata
-  dalla sotto-scena e T: allunga/accorcia in CODA (con «Fit last panel» si allunga l'ultimo panel).
-  Decisioni di Franco (05/12):
-  - cambiare D del panel N inserisce/toglie frame ALLA FINE di quel panel, su tutte le colonne della
-    sotto-scena; i panel dopo scivolano con le loro chiavi; lo shot e T: seguono;
-  - accorciare un panel che contiene animazione ne toglie gli ultimi frame: accettato, con ⌘Z;
-  - shot condivisi (Copy): chiedere conferma (clona / cambia tutte le copie / annulla);
-  - con la traccia VIDEO bloccata D: e T: disabilitati; con il solo audio bloccato le durate si cambiano
-    e l'audio bloccato resta fermo (avviso «Locked Audio Did Not Follow»).
-  Rinviata da Franco per non avere build instabili prima della consegna. Base gia' pronta: `fitLastPanel`
-  (ztoryanimatic.cpp) fa la stessa cosa per l'ultimo panel, undo compreso; generalizzarla a un panel N
-  passando la riga di fine panel. Il Board deve passare dall'Animatic (`onShotDurationChanged` con
-  `m_suppressPanelFit`) perche' e' li' che l'audio segue gli shot. Digitare nel campo: usare
-  `setKeyboardTracking(false)`, o «12» passa da 1 e distrugge il panel.
+> Durata dei panel: FATTA e collaudata il 20/12, spostata nell'archivio il 21/12.
 
 - [ ] **FIX — «File … already exists. Overwrite?» falso al primo salvataggio di una scena con un PSD a
   gruppi** (05/12, Altopascio, scena nuova `SCIMMIA`) — **CORRETTO il 05/12, DA COLLAUDARE** (Franco
@@ -489,16 +528,6 @@ dice cosa c'e' in fondo. Dopo ogni punto si aggiorna il documento.
 
 ### 🆕 Aperti il 03/12 (fit dell'ultimo panel, dissolvenze e copie)
 
-- [ ] **MOD — le dissolvenze vanno rese indipendenti dalla sottoscena** (deciso da Franco il 03/12).
-  Oggi una dissolvenza vive DENTRO la sottoscena dello shot: colonne di testo XD-in/XD-out, fotogrammi
-  di attesa in testa (insertCells a riga 0), fotogrammi extra in coda, e gli id delle celle del main
-  spostati di +head. Conseguenze: una **Copy** (sottoscena condivisa) non puo' avere una dissolvenza
-  diversa dall'originale, e ogni operazione sullo shot deve ricordarsi di contarla (trim, roll, fit,
-  clone, export). Direzione da progettare: la dissolvenza come proprieta' della **giunta** fra due shot,
-  nel `.ztoryc`, con il materiale extra calcolato al momento (come gia' il blend a render-time in
-  `scenefx.cpp`). Tocca il formato: va deciso prima del congelamento 1.0 o dichiarato 1.x.
-  Intanto (03/12, da committare): Copy di uno shot con dissolvenza = Clone con avviso; il Clone nasce
-  senza la dissolvenza della sorgente (`ztoryshotops.cpp`, `stripCloneDissolves`).
 - [ ] **Collaudo** (03/12, `f372ed23e`): «Fit Last Panel» — trim/Set Duration/Ripple End/roll
   allungano o accorciano l'ultimo panel fino all'Out (interruttore nella barra dell'Animatic, acceso di
   default); avviso sulle copie condivise con «Clone and Fit»; comando «Fit Last Panel to Out Mark» dal
@@ -506,8 +535,14 @@ dice cosa c'e' in fondo. Dopo ogni punto si aggiorna il documento.
   l'incolla del copione nei panel). Togliere una dissolvenza in entrata ora
   toglie le righe di testa da riga 0, non dalla prima cella di ogni colonna (una colonna che partiva
   piu' tardi perdeva le sue prime celle vere).
-- [ ] **BUG (gia' esistente, non toccato)** — il roll mette l'Out mark a `newDur - 1` senza contare i
-  fotogrammi della dissolvenza (`onRollEdit`, `ztorySetShotRange(colA, 0, newDurA - 1)`); il trim li conta.
+- [ ] **🟡 CORRETTO 21/12, `1d0af6609`, Franco collauda lavorandoci** — il roll metteva l'Out mark a `newDur - 1` senza
+  contare i fotogrammi della dissolvenza; ora `onRollEdit` passa da `syncShotOutMark` come il trim. Prova
+  automatica OK su filorosso (passo «roll out», +6 e -9). Nello stesso giro: ⌘Z su «Change All Copies» non
+  scambia piu' i testi fra le copie (`ShotIdentity::column` e' un `TXshColumnP`, `ztorymodel.h`).
+  Stallo della prova: tolto il `findChildren` in `updateNumberingLock`/`updateOpenShotHighlight`
+  (camminava sui pannelli ritirati, `deleteLater` non gira dentro la prova); resta un giro su sei a ~3 min,
+  ora nel polish dello stylesheet dei pannelli nuovi (ricostruzioni ripetute del Board): normale costo di
+  ricostruzione, non toccato. Collaudo: roll fra due shot con dissolvenza, e ⌘Z su Change All Copies.
 - [ ] **Collaudo audio link** (03/12, `f372ed23e`): con il link acceso un segmento
   audio che attraversa l'inizio di uno shot si TAGLIA sul confine e ogni parte segue il suo shot
   (`resequenceXsheet`, «3b»). Confrontato con Resolve 21: fa lo stesso quando non c'e' un taglio audio
@@ -2392,6 +2427,43 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 ---
 
 ## 🗂️ Kitsu / produzione
+
+### 🆕 2026-12-21 — dalla review di chiusura, da fare PRIMA del rilascio 0.23 (`reviews/2026-12-21_reviewer.md`)
+
+Nessun bloccante. Questi sono «da correggere presto»; dettagli e righe nel report.
+- [ ] Kitsu: se la lettura delle automazioni fallisce, l'upload si ferma per tutti (`kitsuclient.cpp:2804`) — proseguire.
+- [ ] Kitsu: shot saltati (Done + automazione) e upload caduti a meta' restano WFA in locale (`kitsuclient.cpp:2884`,
+  `mirrorUploadedWfa`) — rimettere lo stato o specchiare WFA solo dopo l'esito.
+- [ ] «One clip per shot»: un clip vecchio rimasto nella cartella conta come esportato se il render fallisce
+  (`storyboardpanel.cpp:10399`).
+- [ ] Timeline: `panelSpans` di tutti gli shot a ogni ridisegno (`ztoryanimatic.cpp:2937`) — saltare i blocchi fuori schermo.
+- [ ] Prove Kitsu: imporre il progetto ZTORYC-AI (`ztorytestmode.cpp:1300`, `:1345`).
+- [ ] Collaudo: scena A, scena B, altro progetto, chiudere l'app (colonne tenute vive da `ShotIdentity::column`).
+- [ ] Collaudo: dissolvenze e panel da 1 frame, il ricalcolo dei panel non deve girare a vuoto (`storyboardpanel.cpp:5876`).
+- [ ] D: senza pannello Animatic nel layout torna indietro senza dire niente (`storyboardpanel.cpp:7089`).
+- Debito (piccolo): costante per `1 << 24`, helper unico per le durate dei panel, `recountShotOnAllBoards`; grosso:
+  `ztoryanimatic.cpp` oltre 10.000 righe -> modulo `ztorypanelops.cpp`; `ztorytestmode.cpp` dietro un'opzione CMake.
+
+### 🆕 Aperti il 19/12 — per la 0.23 (Franco, dal caso filorosso)
+
+- [x] **✅ FATTO 21/12, `7d2aa0d81`, PROVATO su ZTORYC-AI** (`ZTORYC_SCENETEST=kitsusync`). **Decisioni di
+  Franco (21/12): si prende il primo panel CHE HA un'Action; di base la descrizione e' quella di Ztoryc e
+  la segue, ma se viene modificata su Kitsu resta quella di Kitsu, e non torna mai nell'Action del panel**
+  (base `descriptionSynced` = l'ultima mandata; Kitsu diverso da vuoto e dalla base = cambiato li'). Un testo
+  gia' su Kitsu prima del primo Sync, diverso dall'Action, resta anche lui. Un'Action vuota non manda niente. La descrizione sta nel tracker (`description` del
+  `<shot>`, scritta a ogni pubblicazione dello storyboard) e dal Board aperto quando lo shot e' li'.
+  **Il Sync manda l'Action come descrizione dello shot su Kitsu.** Oggi il push degli shot non
+  tocca `description` (`kitsuclient.cpp`, `buildShotPushFromProject`): su filorosso erano rimaste le
+  frasi del dossier di agosto. Regola: l'Action del **primo panel**.
+  - Da decidere con Franco: se il primo panel e' vuoto si prende il primo con un'Action? (fatto cosi'
+    a mano per sh020); e se la descrizione e' stata scritta o cambiata su Kitsu, chi vince? Un'Action
+    vuota non deve cancellare un testo scritto su Kitsu.
+- [x] **✅ FATTO 21/12, `3ab17190b`, PROVATO su ZTORYC-AI** (`kitsuclient.cpp` `uplProcessNext`, `mirrorUploadedWfa`; prova `ZTORYC_SCENETEST=kitsuupload`, copia `reference/test_projects/kitsu_keepdone_2112`): Done resta Done, Retake/WIP/Todo -> WFA, con automazione da Done lo shot non si carica) — **Caricare un'anteprima non riporta a WFA un task gia' Done.** Lo stato e' fisso:
+  `buildUploadsFromFiles` mette `TaskStatus::Wfa` (`kitsuclient.cpp:2619`) e `mirrorUploadedWfa`
+  (`kitsuclient.cpp:3128`) lo scrive anche in Ztoryc. Vale per «Upload shot previews →» e per
+  «Upload clips to Kitsu after export». Se il task e' Done si tiene lo stato del server, come fa gia'
+  `keepServerStatus` nelle anteprime di review; attenzione alle automazioni, che scattano sui commenti.
+  Aggiornare i due tooltip, che dicono «setting it to WFA».
 
 ### 🆕 2026-10-06 — Cut + Paste di uno shot e i dati del production.ztrack (P2, review 0.16.2 D1)
 

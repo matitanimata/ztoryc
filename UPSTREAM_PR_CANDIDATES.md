@@ -857,6 +857,30 @@ not portable.
 - **Still latent (not fixed):** the model is a QObject child of the *first* view; destroying that panel while a second one lives deletes the model under the second.
 - **Status:** diagnosed under lldb on Ztoryc (m_view = first view, empty index list, `startAll` branch); the code is stock, **not yet reproduced on stock Tahoma2D**. Commit: `8b81097a3` (Ztoryc 0.21.0).
 
+### Tahoma2D only: OpenToonz and pre-1.6 scenes open with their clipping masks reversed
+
+- **Symptom:** a mask clips the wrong column: the masked level shows whole, its left neighbour gets clipped.
+- **Cause:** `f1c16a263` (2024-12-08, first in 1.6) reversed the rule: a mask now clips the column before it, not the one
+  after it. Scenes written earlier, or by OpenToonz, are not converted on load and nothing in the file says which rule applies.
+- **Fix in Ztoryc:** `toonzlib/toonzscene.cpp`, `moveMasksAfterContent()` at the end of `loadTnzFile()`: when `<generator>` is
+  neither Ztoryc nor Tahoma2D >= 1.6, each run of masks moves after the column it clips, sub-xsheets included.
+- **Status:** fixed on 2026-12-19, commit `b3e903b5b`. Verified by render on a scene from another OpenToonz fork.
+  **Not verified on stock Tahoma2D**: read from its code only.
+
+### PLI reader: a group whose object is a skipped tag loops forever (release) or asserts (debug)
+
+- **Symptom:** opening a vector level whose group, image or transformation tag points at an object the reader skipped (an
+  unknown tag, e.g. a private tag of another fork) hangs or loses the whole drawing.
+- **Where:** `image/pli/pli_io.cpp`, `readGroupTag()`, `readGeometricTransformationTag()`, `readImageTag()`: `while (!(object
+  = findTagFromOffset(...))) if ((elem = readTag())) addTag(*elem); else assert(false);` — in release the `assert` vanishes
+  and the loop goes on.
+- **Fix in Ztoryc:** `throw TImageException(m_filePath, "PLI object not found")` in place of the `assert`. The other half of
+  the commit (tag 27 read only from version 151) is Ztoryc-only: tag 27 is our region finding mode, and other forks use the
+  same number for their own data in version-150 files. The tag numbering itself is being agreed with the other forks
+  (ThreeStars, through Franco), not a PR.
+- **Status:** commit `bf36f2117` (2026-12-19), found on a file from another fork. ❓ The stock half is **read from the code
+  only**: not reproduced on stock Tahoma2D or OpenToonz.
+
 ### 2.2 — Features that can go upstream as they are
 
 - 🟡 **Alt (⌥) + middle-drag = the Rotate tool, held** — `toonz/sceneviewerevents.cpp`
