@@ -4456,7 +4456,7 @@ void ZtoryModel::reconcileWithXsheet() {
     if (TXshColumn *column = top->getColumn(c)) colIndex[column] = c;
   std::vector<int> expected(n, -1);
   for (int k = 0; k < n; k++) {
-    auto it = m_shotIds[k].column ? colIndex.find(m_shotIds[k].column)
+    auto it = m_shotIds[k].column ? colIndex.find(m_shotIds[k].column.getPointer())
                                   : colIndex.end();
     const int now = it != colIndex.end() ? it->second : -1;
     // A column that is no longer in the scene expects nothing: its entry
@@ -4491,7 +4491,13 @@ void ZtoryModel::reconcileWithXsheet() {
   pass(matchedSame, [&](int k, int j) {
     return m_shotIds[k].level == levels[j] && expected[k] == cols[j];
   });
-  // 2. its sub-scene, elsewhere (the undo re-creates columns)
+  // 2. its sub-scene, elsewhere (the undo re-creates columns).  Copies share
+  // one sub-scene, so the sub-scene alone does not say which is which: first
+  // the entry that was on this column, then any.  With «any» alone two Copies
+  // swapped their texts after ⌘Z on «Change All Copies» (2026-12-20).
+  pass(matchedLevel, [&](int k, int j) {
+    return m_shotIds[k].level == levels[j] && m_shots[k].xsheetColumn == cols[j];
+  });
   pass(matchedLevel, [&](int k, int j) { return m_shotIds[k].level == levels[j]; });
   // 3. an entry not matched to any column yet, appended for this one
   pass(matchedIndex, [&](int k, int j) {

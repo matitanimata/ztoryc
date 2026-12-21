@@ -12,6 +12,7 @@
 #include <set>
 #include <memory>
 #include "toonz/txshchildlevel.h"  // for TXshLevelP
+#include "toonz/txshcolumn.h"      // TXshColumnP
 #include "traster.h"               // TRaster32P (export-to-board panels)
 
 class QFileSystemWatcher;
@@ -451,7 +452,11 @@ class ZtoryModel : public QObject {
   // never saved): the shot's identity while the scene is open.  nullptr = not
   // known yet (an entry appended before its column was matched).
   struct ShotIdentity {
-    TXshColumn     *column = nullptr;
+    // Held, not just pointed at: an undo removes the shot columns and creates
+    // new ones, and a new column could take the address of an old one — the
+    // entry then «found» its column elsewhere, and two Copies of one sub-scene
+    // swapped their texts (2026-12-20).  Kept alive, no address is reused.
+    TXshColumnP     column;
     TXshChildLevel *level  = nullptr;
     // Where that column stood when recorded.  Compared with where it stands
     // now: different = the column moved (insert/delete before it); equal while

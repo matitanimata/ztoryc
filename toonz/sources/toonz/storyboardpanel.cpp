@@ -944,7 +944,11 @@ void StoryboardPanel::updateOpenShotHighlight() {
         }
   }
   PanelWidget::setOpenShot(open);
-  for (PanelWidget *pw : findChildren<PanelWidget *>()) pw->update();
+  // The live panels only: findChildren() also walks the retired ones, which
+  // stay children until their deleteLater() runs (see updateNumberingLock).
+  for (const Shot &shot : m_shots)
+    for (PanelWidget *pw : shot.panels)
+      if (pw) pw->update();
 }
 
 void PanelWidget::paintEvent(QPaintEvent *e) {
@@ -7297,8 +7301,15 @@ void StoryboardPanel::updateNumberingLock() {
   // until the lock a push renames them there too.
   const bool lock = ZtoryStoryboardLock::isLocked();
   // Locked: Dialog, Action and Notes read only — nothing could save them.
-  for (PanelWidget *pw : findChildren<PanelWidget *>())
-    for (QTextEdit *field : pw->textFields()) field->setReadOnly(lock);
+  // The live panels, not findChildren(): a retired panel stays a child, with
+  // its text documents, until its deleteLater() runs, which waits for the
+  // event loop. A chain of rebuilds with no return to it (the undo of
+  // «Change All Copies» in the panelduration test, 2026-12-21) piled them up
+  // and the search took minutes on filorosso's 275 panels.
+  for (const Shot &shot : m_shots)
+    for (PanelWidget *pw : shot.panels)
+      if (pw)
+        for (QTextEdit *field : pw->textFields()) field->setReadOnly(lock);
   if (m_lockBoardBtn) {
     m_lockBoardBtn->blockSignals(true);
     m_lockBoardBtn->setChecked(lock);
@@ -9845,7 +9856,8 @@ void StoryboardPanel::onExportAnimatic() {
   kitsuUploadCheck->setVisible(ZtoryModel::instance()->useKitsu());
   kitsuUploadCheck->setToolTip(
       tr("After exporting one clip per shot, upload each clip to its shot's task\n"
-         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA.\n"
+         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA;\n"
+         "a task already Done keeps its status.\n"
          "Requires 'One clip per shot' and a project linked to Kitsu."));
   kitsuUploadCheck->setEnabled(false);
   connect(radioEach, &QRadioButton::toggled, kitsuUploadCheck,

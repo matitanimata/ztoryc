@@ -9011,6 +9011,7 @@ namespace {
 TUndo *fitLastPanel(TXshChildLevel *cl, int netDuration);
 TXshChildLevel *mainColumnChildLevel(TXsheet *mainXsh, int col);
 TUndo *reanchorXDOutNotes(int col, TXsheet *sub, int netDuration);
+TUndo *syncShotOutMark(ToonzScene *scene, int col, int newDuration);
 }  // namespace
 
 // ── onRollEdit ────────────────────────────────────────────────────────────────
@@ -9098,35 +9099,13 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
     fitShot(colB, newDurB);
 
   resequenceXsheet();
-  ztorySetShotRange(colA, 0, newDurA - 1);
-  ztorySetShotRange(colB, 0, newDurB - 1);
-
-  // Live-update the play range if one of the two shots is currently open
-  // in the sub-scene editor (SHOTEDITOR room).  resequenceXsheet() has
-  // already repositioned the cells, so we re-read r0/r1 post-resequence.
-  {
-    ChildStack *cs = scene->getChildStack();
-    if (cs && cs->getAncestorCount() == 1) {
-      TXsheet *curXsh = cs->getXsheet();
-      auto tryUpdate = [&](int col, int newDur) {
-        TXshColumn *c = xsh->getColumn(col);
-        if (!c) return;
-        int r0 = 0, r1 = 0;
-        c->getRange(r0, r1);
-        for (int r = r0; r <= r1; r++) {
-          TXshCell cell = xsh->getCell(r, col);
-          if (!cell.isEmpty() && cell.m_level && cell.m_level->getChildLevel()) {
-            TXsheet *shotXsh = cell.m_level->getChildLevel()->getXsheet();
-            if (shotXsh && shotXsh == curXsh)
-              XsheetGUI::setPlayRange(0, newDur - 1, 1, false);
-            break;
-          }
-        }
-      };
-      tryUpdate(colA, newDurA);
-      tryUpdate(colB, newDurB);
-    }
-  }
+  // The Out mark, the outgoing dissolve notes and the open shot's play range,
+  // as the trim does: newDur is NET, and with a dissolve the Out has to count
+  // its frames too (here it was newDur - 1, one dissolve short).
+  for (const std::pair<int, int> &shot : {std::make_pair(colA, newDurA),
+                                          std::make_pair(colB, newDurB)})
+    if (TUndo *u = syncShotOutMark(scene, shot.first, shot.second))
+      fitUndos.push_back(u);
 
   m_track->refreshFromScene();
 
