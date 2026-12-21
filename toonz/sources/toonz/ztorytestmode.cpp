@@ -6,6 +6,7 @@
 // headers only for them (review 0.17, M10).  Registered with
 // Q_COREAPP_STARTUP_FUNCTION, so nothing calls into this file.
 
+#include "kitsuclient.h"
 #include "ztorymodel.h"
 #include "toonz/preferences.h"
 #include "ztorycharacter.h"
@@ -879,6 +880,8 @@ static void runPanelDurationTest(ZtoryModel *m) {
   };
   settle(1500);
   int tried = 0, multi = -1;
+  // Only the shared-copies case, repeated: it fails now and then.
+  const bool onlyCopies = qEnvironmentVariableIsSet("ZTORYC_PANELDUR_COPIES");
   // Shots with three panels if there are any, else with two.
   int enough = 2;
   for (int i = 0; i < m->shotCount(); i++)
@@ -891,6 +894,7 @@ static void runPanelDurationTest(ZtoryModel *m) {
     if (n < enough || n > 8 || tried == (enough == 3 ? 1 : 3)) continue;
     if (multi < 0) multi = i;
     tried++;
+    if (onlyCopies) continue;
     const std::vector<int> d = durs(i);
     fprintf(stderr, "[ZTORY] paneldur: keys %d, audio segments %d\n",
             (int)keys(subOf(i)).size(), (int)audioStarts().size());
@@ -908,7 +912,7 @@ static void runPanelDurationTest(ZtoryModel *m) {
   }
   // The panel edges in the timeline, with the mouse: the normal tool ripples
   // (like D:), the Trim tool rolls (the cut moves, the shot keeps its length).
-  {
+  if (!onlyCopies) {
     ZtoryAnimaticTrack track;
     QObject::connect(&track, &ZtoryAnimaticTrack::panelDurationChanged, animatic,
                      [animatic](int col, int panel, int frames) {
@@ -1033,7 +1037,7 @@ static void runPanelDurationTest(ZtoryModel *m) {
     track.hide();
   }
   // A text written after the change stays in its panel through ⌘Z and ⇧⌘Z.
-  {
+  if (!onlyCopies) {
     const int last = (int)durs(multi).size() - 1;
     type(multi, 0, durs(multi)[0] + 5);
     card(multi, last)->textFields()[1]->setPlainText("written later");
@@ -1051,7 +1055,7 @@ static void runPanelDurationTest(ZtoryModel *m) {
             qPrintable(texts(multi).join(" | ")));
   }
   // Dissolves on both sides of a shot.
-  if (multi > 0 && multi + 1 < m->shotCount()) {
+  if (!onlyCopies && multi > 0 && multi + 1 < m->shotCount()) {
     animatic->onTransitionChanged(m->shot(multi - 1).xsheetColumn,
                                   m->shot(multi).xsheetColumn, 8);
     animatic->onTransitionChanged(m->shot(multi).xsheetColumn,
@@ -1061,6 +1065,32 @@ static void runPanelDurationTest(ZtoryModel *m) {
     change("dissolves", multi, 1, 6);
     change("dissolves", multi, (int)durs(multi).size() - 1, 10);
     change("dissolves", multi, (int)durs(multi).size() - 1, -5);
+    // A roll between two shots with dissolves: the Out mark counts the
+    // dissolve frames, as after a trim (it used to stop at newDur - 1).
+    auto outOk = [&](int shot, QString *why) {
+      const int col = m->shot(shot).xsheetColumn;
+      TXsheet *x    = subOf(shot);
+      int start = 0, net = 0, f0 = 0, f1 = 0;
+      ZtoryShotOps::shotTrueSpan(top(), col, start, net);
+      const bool has = ztoryGetShotRange(col, f0, f1);
+      const int want = net - 1 + ZtoryShotOps::xdInHeadOffset(x) +
+                       ZtoryShotOps::xdOutTailCount(x);
+      *why += QString(" %1: out %2 want %3").arg(m->shot(shot).label())
+                  .arg(has ? f1 : -1).arg(want);
+      return has && f1 == want;
+    };
+    for (int delta : {6, -9}) {
+      int s0 = 0, a = 0, b = 0;
+      ZtoryShotOps::shotTrueSpan(top(), m->shot(multi).xsheetColumn, s0, a);
+      ZtoryShotOps::shotTrueSpan(top(), m->shot(multi + 1).xsheetColumn, s0, b);
+      animatic->onRollEdit(m->shot(multi).xsheetColumn, a + delta,
+                           m->shot(multi + 1).xsheetColumn, b - delta);
+      settle(400);
+      QString why;
+      const bool ok = outOk(multi, &why) & outOk(multi + 1, &why);
+      fprintf(stderr, "[ZTORY] paneldur: %s roll out %+d:%s\n",
+              ok ? "OK   " : "WRONG", delta, qPrintable(why));
+    }
   }
   // A Copy of the last shot tried: all the copies, then only one, then Cancel.
   {
@@ -1081,7 +1111,15 @@ static void runPanelDurationTest(ZtoryModel *m) {
       QString answer;
       QTimer clicker;
       QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
-        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        QWidget *modal = QApplication::activeModalWidget();
+        auto *box      = qobject_cast<QMessageBox *>(modal);
+        static QWidget *told = nullptr;
+        if (modal && modal != told && (!box || answer.isEmpty())) {
+          told = modal;  // a window the test does not expect: say which
+          fprintf(stderr, "[ZTORY] paneldur: UNEXPECTED window '%s' %s: %s\n",
+                  qPrintable(modal->windowTitle()), modal->metaObject()->className(),
+                  box ? qPrintable(box->text().left(150)) : "");
+        }
         if (!box) return;
         for (QAbstractButton *b : box->buttons())
           if (b->text().remove('&') == answer ||
@@ -1098,7 +1136,17 @@ static void runPanelDurationTest(ZtoryModel *m) {
                 qPrintable(str(durs(src))), qPrintable(str(durs(twin))));
       };
       answer = "Change All Copies";
-      change("all copies", src, 0, 6);
+      for (int round = 0; round < (onlyCopies ? 6 : 1); round++) {
+        if (onlyCopies)
+          fprintf(stderr, "[ZTORY] paneldur: round %d, src %d twin %d: %s | %s\n",
+                  round, src, twin, qPrintable(texts(src).join("|").left(60)),
+                  qPrintable(texts(twin).join("|").left(60)));
+        change("all copies", src, 0, 6);
+      }
+      if (onlyCopies) {
+        qApp->setProperty("ztoryKeepDialogs", false);
+        return;
+      }
       twins("the copy too", true);
       answer = "Cancel";
       const QStringList was = print();
@@ -1173,6 +1221,52 @@ static void runPanelSectionsTest(ZtoryModel *m, const QString &folder) {
 // from the command line is loaded, in whatever workflow the preferences say:
 // write the project DB as an edit would, then ⌘S ("save") or Save As
 // ("saveas:<abs .tnz>"), and exit. Watching the tracker is the script's job.
+// «kitsuupload»: the bulk preview upload against a real Kitsu (a test
+// project: ZTORYC-AI). ZTORYC_KITSU_TOKEN is a session token,
+// ZTORYC_UPLOAD_FILES the clips, separated by ';'. Prints the local task
+// statuses before and after; the script reads Kitsu's.
+static void runKitsuUploadTest(ZtoryModel *m) {
+  auto dump = [m](const char *when) {
+    for (const ProjectShot &ps : m->projectShots())
+      fprintf(stderr, "[ZTORY] kitsuupload: %s %s Storyboard=%s\n", when,
+              qPrintable(ps.label),
+              qPrintable(ZtoryModel::taskStatusLabel(m->taskStatusOf(
+                  0, ps.uuid, ZtoryModel::kStoryboardTask))));
+  };
+  KitsuClient *k = KitsuClient::instance();
+  k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  QObject::connect(k, &KitsuClient::previewsUploaded, qApp,
+                   [dump](bool ok, int n, const QString &msg) {
+                     fprintf(stderr, "[ZTORY] kitsuupload: finished ok=%d n=%d\n%s\n",
+                             ok, n, qPrintable(msg));
+                     dump("after");
+                     fflush(stderr);
+                     QTimer::singleShot(3000, qApp, []() { _exit(0); });
+                   });
+  QObject::connect(k, &KitsuClient::taskStatusesFetched, qApp, [m, k, dump]() {
+    static bool started = false;
+    if (started) return;
+    started = true;
+    int unmatched = 0, noId = 0;
+    const QVector<KitsuPreviewUpload> uploads = KitsuClient::buildUploadsFromFiles(
+        qEnvironmentVariable("ZTORYC_UPLOAD_FILES").split(';', Qt::SkipEmptyParts),
+        unmatched, noId);
+    fprintf(stderr, "[ZTORY] kitsuupload: %d uploads, %d unmatched, %d without id\n",
+            (int)uploads.size(), unmatched, noId);
+    dump("before");
+    KitsuClient::mirrorUploadedWfa(uploads);
+    dump("mirrored");
+    fflush(stderr);
+    k->uploadPreviews(m->kitsuProjectId(), uploads);
+  });
+  QTimer::singleShot(600000, qApp, []() {
+    fprintf(stderr, "[ZTORY] kitsuupload: TIMEOUT\n");
+    fflush(stderr);
+    _exit(3);
+  });
+  k->fetchTaskStatuses();
+}
+
 static void ztoryArmSceneTest() {
   QString action = qEnvironmentVariable("ZTORYC_SCENETEST");
   if (action.isEmpty()) return;
@@ -1767,6 +1861,10 @@ static void ztoryArmSceneTest() {
         runPanelSectionsTest(m, action.mid(action.indexOf(':') + 1));
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "kitsuupload") {
+        runKitsuUploadTest(m);  // exits by itself when the upload ends
         return;
       }
       if (action == "panelduration") {

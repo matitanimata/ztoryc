@@ -319,6 +319,13 @@ public:
   void saveSettings(bool savePassword);
 
   bool isLoggedIn() const { return !m_accessToken.isEmpty(); }
+  // Test mode only (ZTORYC_SCENETEST=kitsuupload): a token taken outside the
+  // app, so a fresh ad-hoc build never asks the keychain for the password.
+  void useAccessTokenForTest(const QString &token) {
+    m_accessToken = token;
+    m_trCachesLoaded = false;
+    m_revAutomationsProject.clear();
+  }
   // Ztoryc: the server's task statuses are loaded. Without them every status
   // read from Kitsu would map to Todo — a Sync must not run (2026-09-27).
   bool hasTaskStatuses() const { return !m_statusById.isEmpty(); }
@@ -874,6 +881,9 @@ private:
   QString m_uploadBase;  // resolved per run: local URL if reachable, else empty
   QVector<KitsuPreviewUpload> m_uplQueue;
   QHash<QString, QString> m_uplTaskIdByKey;  // "entityId/ttId" -> task id
+  QHash<QString, QString> m_uplStatusByKey;  // "entityId/ttId" -> its status id on Kitsu
+  QVector<KitsuPreviewUpload> m_uplKeptDone;  // uploaded, task left Done
+  QStringList                 m_uplSkipped;   // not uploaded: Done + automation
   QVector<QString>        m_uplTtCreate;     // distinct task-type ids to ensure
   int m_uplTtIdx = 0;
   int m_uplIndex = 0;

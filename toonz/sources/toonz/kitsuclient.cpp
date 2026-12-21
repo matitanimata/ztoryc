@@ -2687,6 +2687,9 @@ void KitsuClient::uploadPreviews(const QString &projectId,
   m_uploadBase.clear();  // resolved by uplProbeLocalThenRun() below
   m_ttIdByName.clear();
   m_uplTaskIdByKey.clear();
+  m_uplStatusByKey.clear();
+  m_uplKeptDone.clear();
+  m_uplSkipped.clear();
   m_uplTtCreate.clear();
   m_uplTtIdx = m_uplIndex = m_uplDone = 0;
 
@@ -2751,12 +2754,16 @@ void KitsuClient::uplLoadTasks() {
     if (r->error() != QNetworkReply::NoError) { uplFail(errorMessage(r, b)); return; }
     for (const QJsonValue &v : QJsonDocument::fromJson(b).array()) {
       const QJsonObject o = v.toObject();
-      m_uplTaskIdByKey.insert(o.value("entity_id").toString() + "/" +
-                                  o.value("task_type_id").toString(),
-                              o.value("id").toString());
+      const QString key = o.value("entity_id").toString() + "/" +
+                          o.value("task_type_id").toString();
+      m_uplTaskIdByKey.insert(key, o.value("id").toString());
+      m_uplStatusByKey.insert(key, o.value("task_status_id").toString());
     }
     m_uplTtIdx = 0;
-    uplEnsureTasks();
+    // The automations decide whether a Done task can take a comment at all
+    // (see uplProcessNext).
+    revLoadAutomations([this]() { uplEnsureTasks(); },
+                       [this](const QString &msg) { uplFail(msg); });
   });
 }
 
@@ -2797,8 +2804,23 @@ void KitsuClient::uplProcessNext() {
   while (m_uplIndex < m_uplQueue.size()) {
     const KitsuPreviewUpload u = m_uplQueue[m_uplIndex];
     const QString ttId     = resolveTaskTypeId(u.taskType);
-    const QString taskId   = m_uplTaskIdByKey.value(u.kitsuShotId + "/" + ttId);
-    const QString statusId = statusIdFor(u.status);
+    const QString key      = u.kitsuShotId + "/" + ttId;
+    const QString taskId   = m_uplTaskIdByKey.value(key);
+    QString       statusId = statusIdFor(u.status);
+    // A task already Done (or Approved) on Kitsu stays as it is: a new
+    // preview is not a new review (Franco, 2026-12-19). The comment carries
+    // the task's own status. Kitsu runs its automations at every comment,
+    // changed status or not: if one starts from this type and status, the
+    // clip is not uploaded rather than run it again.
+    const QString serverStatus = m_uplStatusByKey.value(key);
+    const bool keepDone =
+        !serverStatus.isEmpty() && toZtoryStatus(serverStatus) == TaskStatus::Done;
+    if (keepDone && m_revAutomations.contains(ttId + "|" + serverStatus)) {
+      m_uplSkipped << u.shot;
+      ++m_uplIndex;
+      continue;
+    }
+    if (keepDone) statusId = serverStatus;
     // Skip anything we can't resolve, or whose file is gone.
     if (u.kitsuShotId.isEmpty() || ttId.isEmpty() || taskId.isEmpty() ||
         statusId.isEmpty() || u.filePath.isEmpty() ||
@@ -2806,6 +2828,7 @@ void KitsuClient::uplProcessNext() {
       ++m_uplIndex;
       continue;
     }
+    if (keepDone) m_uplKeptDone.push_back(u);
     emit shotsPushProgress(tr("Uploading preview %1/%2 (%3)…")
                                .arg(m_uplIndex + 1)
                                .arg(m_uplQueue.size())
@@ -2814,8 +2837,28 @@ void KitsuClient::uplProcessNext() {
     uplPostComment(taskId, statusId, u.filePath, u.shot);
     return;  // resume in the callback chain
   }
-  emit previewsUploaded(true, m_uplDone,
-                        tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone));
+  // Ztoryc wrote WFA before the upload (mirrorUploadedWfa) without knowing
+  // the task was Done on Kitsu: put it back.
+  ZtoryModel *m  = ZtoryModel::instance();
+  const int shot = static_cast<int>(ZtoryTaskFlow::Entity::Shot);
+  bool dirty     = false;
+  for (const KitsuPreviewUpload &u : m_uplKeptDone) {
+    if (m->taskStatusOf(shot, u.uuid, u.taskType) != TaskStatus::Done &&
+        m->writeTaskStatus(shot, u.uuid, u.taskType, TaskStatus::Done))
+      dirty = true;
+    if (m->setTaskSynced(shot, u.uuid, u.taskType, TaskStatus::Done))
+      dirty = true;
+  }
+  if (dirty) m->saveAndNotifyTasks();
+  QString msg = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
+  if (!m_uplKeptDone.isEmpty())
+    msg += " " + tr("%1 task(s) already Done kept their status.")
+                     .arg(m_uplKeptDone.size());
+  if (!m_uplSkipped.isEmpty())
+    msg += " " + tr("Not uploaded, because the task is Done and a Kitsu "
+                    "automation starts from there: %1.")
+                     .arg(m_uplSkipped.join(", "));
+  emit previewsUploaded(true, m_uplDone, msg);
 }
 
 void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
@@ -3130,6 +3173,8 @@ void KitsuClient::mirrorUploadedWfa(const QVector<KitsuPreviewUpload> &uploads) 
   const int shot = static_cast<int>(ZtoryTaskFlow::Entity::Shot);
   bool dirty     = false;
   for (const KitsuPreviewUpload &u : uploads) {
+    // A task already Done stays Done: a new preview is not a new review.
+    if (m->taskStatusOf(shot, u.uuid, u.taskType) == TaskStatus::Done) continue;
     if (m->taskStatusOf(shot, u.uuid, u.taskType) != TaskStatus::Wfa &&
         m->writeTaskStatus(shot, u.uuid, u.taskType, TaskStatus::Wfa))
       dirty = true;
