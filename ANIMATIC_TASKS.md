@@ -2432,8 +2432,12 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 
 Nessun bloccante. Questi sono «da correggere presto»; dettagli e righe nel report.
 - [ ] Kitsu: se la lettura delle automazioni fallisce, l'upload si ferma per tutti (`kitsuclient.cpp:2804`) — proseguire.
-- [ ] Kitsu: shot saltati (Done + automazione) e upload caduti a meta' restano WFA in locale (`kitsuclient.cpp:2884`,
-  `mirrorUploadedWfa`) — rimettere lo stato o specchiare WFA solo dopo l'esito.
+- [x] Kitsu: shot saltati (Done + automazione) e upload caduti a meta' restano WFA in locale (`kitsuclient.cpp:2884`,
+  `mirrorUploadedWfa`). **Regola di Franco (21/12): lo stato in Ztoryc e su Kitsu devono SEMPRE coincidere.**
+  ✅ CORRETTO 21/12 sera (`fb3a4c368`): lo stato locale si scrive per ogni clip quando Kitsu accetta il commento
+  (`mirrorUploadStatus`), gli shot saltati prendono Done, un upload caduto lascia gli altri com'erano. PROVATO su ZTORYC-AI:
+  senza automazioni (Done resta Done, Retake/WIP/Todo -> WFA) e con «Storyboard Done -> Layout Ready» (sh010 e sh050 saltati,
+  sh010 locale messo apposta a WIP torna Done); Kitsu e production.ztrack coincidono. Non provato: upload caduto a meta'.
 - [ ] «One clip per shot»: un clip vecchio rimasto nella cartella conta come esportato se il render fallisce
   (`storyboardpanel.cpp:10399`).
 - [ ] Timeline: `panelSpans` di tutti gli shot a ogni ridisegno (`ztoryanimatic.cpp:2937`) — saltare i blocchi fuori schermo.

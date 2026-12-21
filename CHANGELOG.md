@@ -18,6 +18,8 @@ Commit da `bf36f2117` a `fbb92169f` (13), dal 19/12 sera. Non ancora rilasciati:
   scambia piu' i testi fra le copie (`1d0af6609`).
 - **Kitsu**: caricare un'anteprima lascia Done un task Done; Retake, WIP e Todo vanno in WFA. Se un'automazione parte da
   Done lo shot non si carica e viene elencato (`3ab17190b`). Provato su ZTORYC-AI, anche con un'automazione temporanea.
+- **Kitsu, stati sempre uguali** (`fb3a4c368`, regola di Franco): dopo un upload lo stato in Ztoryc e' quello che Kitsu ha
+  preso, clip per clip; uno shot saltato resta Done anche in Ztoryc. Prima Ztoryc metteva WFA prima dell'upload. Dalla review.
 - **Razor a meno di mezza dissolvenza dal bordo**: la dissolvenza si accorcia al doppio del pezzo, nello stesso ⌘Z
   (`ed137eb0f`). Il film era giusto, ma XML e clip per shot avevano una transizione piu' lunga della clip.
 - **Dissolvenza su uno shot con copie condivise**: prima finiva anche nella sottoscena dell'originale (film giusto, colonne
