@@ -1594,7 +1594,6 @@ void ZtoryProductionPanel::onKitsuUpload() {
              : tr("No clips matched a shot name."));
     return;
   }
-  KitsuClient::mirrorUploadedWfa(uploads);
   m_kitsuSyncLabel->setStyleSheet(QString());
   m_kitsuSyncLabel->setText(tr("Uploading %1 previews…%2")
                                 .arg(uploads.size())

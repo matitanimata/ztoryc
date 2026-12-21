@@ -1326,8 +1326,6 @@ static void runKitsuUploadTest(ZtoryModel *m) {
     fprintf(stderr, "[ZTORY] kitsuupload: %d uploads, %d unmatched, %d without id\n",
             (int)uploads.size(), unmatched, noId);
     dump("before");
-    KitsuClient::mirrorUploadedWfa(uploads);
-    dump("mirrored");
     fflush(stderr);
     k->uploadPreviews(m->kitsuProjectId(), uploads);
   });

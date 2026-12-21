@@ -10556,9 +10556,7 @@ void StoryboardPanel::onExportAnimatic() {
                     "(push shots first).")
                : tr("No clips matched a shot name."));
     } else {
-      // Optimistic local WFA mirror (the upload sets WFA on Kitsu too; a later
-      // pull reconciles if an upload fails).
-      KitsuClient::mirrorUploadedWfa(uploads);
+      // The local status follows each clip as Kitsu takes it (KitsuClient).
       // Un riquadro che segue il caricamento invece di un avviso che si chiude
       // subito (Franco, 2026-11-23: «come faccio a capire come sta
       // procedendo?»). Collegato PRIMA di partire, per non perdere la prima
