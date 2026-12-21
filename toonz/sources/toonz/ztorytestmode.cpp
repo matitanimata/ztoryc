@@ -329,6 +329,17 @@ static void runDissolveOpsTest(ZtoryModel *m) {
   setDissolve(1, 8);
   printDissolveState("two dissolves", plain);
   const QStringList film = filmFrames();
+  // ZTORYC_TEST_NEARCUT: cuts closer to a dissolve than half its length — the
+  // new shot is shorter than the half the dissolve takes from it.
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_NEARCUT")) {
+    int start = 0, length = 0;
+    span(1, start, length);
+    razor(1, 1, film);           // 1 frame after the incoming 12 (half = 6)
+    razor(1, 3, film);           // 3 frames
+    razor(1, length - 1, film);  // 1 frame before the outgoing 8 (half = 4)
+    razor(1, length - 2, film);  // 2 frames: exactly half
+    return;
+  }
   razor(1, 73, film);   // on a panel change
   razor(1, 90, film);   // inside a panel
   razor(1, 3, film);    // right after the incoming dissolve

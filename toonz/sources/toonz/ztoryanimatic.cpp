@@ -8881,6 +8881,32 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
       TUndoManager::manager()->add(
           new UndoAudioEdit(e.newIdx, e.before, aft, tr("Razor Audio")));
     }
+    // A piece shorter than the half of a dissolve it keeps: the dissolve
+    // shortens to fit, to twice the piece (Franco, 2026-12-21). Left as it
+    // was, a 1-frame shot carried a 12-frame dissolve — the picture was right,
+    // but the editing XML and the per-shot clips got a transition longer than
+    // their clip. Inside the same undo block: one ⌘Z takes back the cut.
+    const ZtoryModel *model = ZtoryModel::instance();
+    const int si1 = model->shotIndexForCol(col);
+    auto pieceLength = [mainXsh](int c) {
+      int start = 0, length = 0;
+      ZtoryShotOps::shotTrueSpan(mainXsh, c, start, length);
+      return length;
+    };
+    if (si1 > 0) {
+      TXsheet *sub1    = ZtoryShotOps::columnSubXsheet(mainXsh, col);
+      const int half   = sub1 ? ZtoryShotOps::xdInHeadOffset(sub1) : 0;
+      const int length = pieceLength(col);
+      if (half > length && length > 0)
+        onTransitionChanged(model->shot(si1 - 1).xsheetColumn, col, 2 * length);
+    }
+    if (si1 >= 0 && si1 + 2 < model->shotCount()) {
+      TXsheet *sub2    = ZtoryShotOps::columnSubXsheet(mainXsh, newCol);
+      const int half   = sub2 ? ZtoryShotOps::xdOutTailCount(sub2) : 0;
+      const int length = pieceLength(newCol);
+      if (half > length && length > 0)
+        onTransitionChanged(newCol, model->shot(si1 + 2).xsheetColumn, 2 * length);
+    }
   }
 
   // Pin the scroll now (synchronous refreshes above) and again after the whole
