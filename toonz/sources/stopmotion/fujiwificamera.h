@@ -40,15 +40,28 @@ public:
   void disconnectCamera();
 
   bool isReady() const { return m_ready; }
-  bool isShooting() const { return m_shootRequested; }
+  // taking a shot or fetching the photos left on the card
+  bool isBusy() const { return m_shootRequested || m_downloadCount > 0; }
   void shoot();
+
+  // A shot brings only the camera's small preview: live view comes back much
+  // sooner, and the photos are fetched together with downloadLast().
+  void setPreviewOnly(bool on) { m_previewOnly = on; }
+
+  // Fetches the photos taken since the card held baseCount of them, if they are
+  // exactly count: otherwise which is which cannot be told.
+  void downloadLast(int count, int baseCount);
 
   // JPEG of the latest live view frame; empty if there is no new one.
   QByteArray takeFrame();
 
 signals:
   void statusChanged(QString status);
-  void photoReady(QByteArray jpeg);
+  // cardCount is the number of photos on the card before the shot
+  void photoReady(QByteArray jpeg, bool preview, int cardCount);
+  // the originals arrive from the oldest to the newest
+  void originalReady(QByteArray jpeg);
+  void downloadFinished(QString error);
   void failed(QString message);
 
 protected:
@@ -60,6 +73,9 @@ private:
   std::atomic<bool> m_quit{false};
   std::atomic<bool> m_ready{false};
   std::atomic<bool> m_shootRequested{false};
+  std::atomic<bool> m_previewOnly{false};
+  std::atomic<int> m_downloadCount{0};
+  std::atomic<int> m_downloadBase{0};
 
   QMutex m_frameMutex;
   QByteArray m_frame;

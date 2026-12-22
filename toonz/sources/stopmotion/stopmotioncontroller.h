@@ -203,6 +203,8 @@ protected:
       *m_resolutionLabel, *m_cameraStatusLabel, *m_apertureLabel,
       *m_kelvinValueLabel, *m_isoLabel, *m_shutterSpeedLabel, *m_webcamLabel,
       *m_liveViewCompensationLabel;
+  QCheckBox *m_fujiPreviewCB;
+  QPushButton *m_fujiDownloadButton;
   QToolButton *m_previousLevelButton, *m_previousFrameButton,
       *m_previousXSheetFrameButton;
   QSlider *m_apertureSlider, *m_shutterSpeedSlider, *m_isoSlider,

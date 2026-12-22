@@ -863,6 +863,14 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
   QPushButton *refreshCamListButton = new QPushButton(tr("Refresh"), this);
   refreshCamListButton->setFixedHeight(28);
   refreshCamListButton->setStyleSheet("padding: 0 2;");
+  m_fujiPreviewCB      = new QCheckBox(tr("Previews while shooting"), this);
+  m_fujiDownloadButton = new QPushButton(this);
+  m_fujiPreviewCB->setToolTip(
+      tr("Each shot brings in a small preview, so live view comes back "
+         "sooner. Download the originals before closing the scene."));
+  m_fujiPreviewCB->setChecked(m_stopMotion->getFujiPreviews());
+  m_fujiPreviewCB->hide();
+  m_fujiDownloadButton->hide();
   QGroupBox *fileFrame = new QGroupBox(tr("File"), this);
   m_levelNameEdit      = new LevelNameLineEdit(this);
 
@@ -1033,6 +1041,8 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
         camLay->addWidget(m_resolutionCombo, 1, 1, 1, 2, Qt::AlignLeft);
         camLay->setColumnStretch(2, 30);
         camLay->addWidget(m_cameraStatusLabel, 2, 1, 1, 2, Qt::AlignLeft);
+        camLay->addWidget(m_fujiPreviewCB, 3, 1, 1, 2, Qt::AlignLeft);
+        camLay->addWidget(m_fujiDownloadButton, 4, 1, 1, 2, Qt::AlignLeft);
       }
       controlLayout->addLayout(camLay, 0);
 
@@ -1972,6 +1982,12 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
                        SLOT(onCaptureComplete()));
   ret = ret && connect(m_stopMotion, &StopMotion::fujiStatusChanged, this,
                        [this](const QString &) { refreshMode(); });
+  ret = ret && connect(m_stopMotion, &StopMotion::fujiPendingChanged, this,
+                       [this]() { refreshMode(); });
+  ret = ret && connect(m_fujiPreviewCB, &QCheckBox::toggled, this,
+                       [this](bool on) { m_stopMotion->setFujiPreviews(on); });
+  ret = ret && connect(m_fujiDownloadButton, &QPushButton::clicked, this,
+                       [this]() { m_stopMotion->downloadFujiOriginals(); });
 
   // EOS Connections
   ret = ret &&
@@ -2788,6 +2804,12 @@ void StopMotionController::refreshOptionsLists() {
 void StopMotionController::refreshMode() {
   QString mode    = "-";
   QString battery = "-";
+
+  bool fuji   = m_stopMotion->m_currentCameraType == CameraType::FujiWifi;
+  int pending = m_stopMotion->getFujiPendingCount();
+  m_fujiPreviewCB->setVisible(fuji);
+  m_fujiDownloadButton->setVisible(fuji && pending > 0);
+  m_fujiDownloadButton->setText(tr("Download originals (%1)").arg(pending));
 
   if (m_stopMotion->m_currentCameraType == CameraType::None ||
       m_stopMotion->m_currentCameraType == CameraType::Web) {

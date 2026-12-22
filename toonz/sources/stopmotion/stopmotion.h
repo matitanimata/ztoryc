@@ -107,6 +107,19 @@ public:
   QString m_fujiStatus;
   // width / height of the photos: the live view frame has black bands
   double m_fujiAspect = 1.5;
+  // shots imported as previews, whose original is still on the camera card:
+  // one entry per shot, oldest first. An empty level means nothing to replace.
+  struct FujiPending {
+    TXshSimpleLevelP level;
+    TFrameId fid;
+    TFilePath fullResFile;
+  };
+  std::vector<FujiPending> m_fujiPending;
+  int m_fujiBaseCount = 0;  // photos on the card before the first of them
+  int getFujiPendingCount() { return (int)m_fujiPending.size(); }
+  bool getFujiPreviews();
+  void setFujiPreviews(bool on);
+  void downloadFujiOriginals();
   StopMotionSerial* m_serial;
   StopMotionLight* m_light;
 
@@ -272,13 +285,16 @@ public slots:
   void onPlaybackChanged();
   void onCameraChanged(QString);
   void onFujiStatus(QString status);
-  void onFujiPhoto(QByteArray jpeg);
+  void onFujiPhoto(QByteArray jpeg, bool preview, int cardCount);
+  void onFujiOriginal(QByteArray jpeg);
+  void onFujiDownloadFinished(QString error);
   void onFujiFailed(QString message);
 
 signals:
   // camera stuff
   void cameraChanged(QString);
   void fujiStatusChanged(QString);
+  void fujiPendingChanged();
   void newCameraSelected(int);
   void webcamResolutionsChanged();
   void newWebcamResolutionSelected(int);

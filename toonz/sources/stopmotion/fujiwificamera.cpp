@@ -130,13 +130,15 @@ public:
   void close();
   void readFrame();
   void pollEvents() { events(); }
-  QByteArray shoot();
+  QByteArray shoot(bool previewOnly, int *cardCount);
+  QString downloadLast(int count, int baseCount);
 
 private:
   FujiWifiCamera *m_owner;
   QTcpSocket m_command, m_event, m_video;
   quint32 m_transaction = 0;
   quint32 m_openCapture = 0;  // transaction of the running live view
+  int m_cardCount       = 0;  // photos on the card, as last reported
   bool m_closing        = false;
 
   void pause(int ms) { QThread::msleep(ms); }
@@ -163,6 +165,7 @@ private:
   quint32 openGallery();
   quint32 newestPhoto(quint32 count);
   QByteArray download(quint32 handle);
+  void leaveGallery();
 };
 
 //-----------------------------------------------------------------------------
@@ -253,6 +256,8 @@ QMap<quint16, quint32> FujiWifiCamera::Session::events() {
   int count = le16(data, 0);
   for (int i = 0; i < count && data.size() >= 8 + i * 6; i++)
     found.insert(le16(data, 2 + i * 6), le32(data, 4 + i * 6));
+  if (found.contains(ObjectCount))
+    m_cardCount = static_cast<int>(found.value(ObjectCount));
   return found;
 }
 
@@ -398,7 +403,8 @@ quint32 FujiWifiCamera::Session::openGallery() {
   events();
   get(ViewVersion, nullptr);
   set(ViewVersion, OurViewVersion, 4);
-  return events().value(ObjectCount, 0);
+  events();
+  return m_cardCount;
 }
 
 // The number of a photo does not say whether it is the last one (on the X-E2
@@ -453,9 +459,11 @@ QByteArray FujiWifiCamera::Session::download(quint32 handle) {
   return photo;
 }
 
-QByteArray FujiWifiCamera::Session::shoot() {
+QByteArray FujiWifiCamera::Session::shoot(bool previewOnly, int *cardCount) {
   emit m_owner->statusChanged(tr("Shooting..."));
   drainEvents(0);
+  events();
+  *cardCount = m_cardCount;
   if (command(Capture, {0, 0}, QByteArray(), nullptr, 20000) != Ok)
     throw Failure{tr("The camera refused to shoot.")};
 
@@ -472,14 +480,23 @@ QByteArray FujiWifiCamera::Session::shoot() {
   // the camera waits until the preview of the shot has been fetched
   QByteArray preview;
   command(GetPreview, {}, QByteArray(), &preview, 20000);
+  if (previewOnly) {
+    drainEvents(200);
+    events();
+    return preview;
+  }
   drainEvents(1000);
 
   emit m_owner->statusChanged(tr("Downloading the photo..."));
   quint32 count  = openGallery();
   quint32 handle = count ? newestPhoto(count) : 0;
   QByteArray photo = handle ? download(handle) : QByteArray();
+  leaveGallery();
+  return photo;
+}
 
-  // back to live view
+// Back from the photos on the card to live view.
+void FujiWifiCamera::Session::leaveGallery() {
   set(CameraState, RemoteState, 2);
   events();
   set(ClientState, RemoteMode, 2, 60000);
@@ -487,7 +504,33 @@ QByteArray FujiWifiCamera::Session::shoot() {
   set(RemoteVersion, OurRemoteVersion, 4);
   events();
   startLiveView();
-  return photo;
+}
+
+QString FujiWifiCamera::Session::downloadLast(int count, int baseCount) {
+  emit m_owner->statusChanged(tr("Opening the photos on the card..."));
+  int total = static_cast<int>(openGallery());
+  QString error;
+  quint32 newest = 0;
+  if (total - baseCount != count)
+    error = tr("The camera card does not hold exactly the photos taken here: "
+               "nothing was replaced. The originals are on the card.");
+  else
+    newest = newestPhoto(total);
+  if (error.isEmpty() && newest != 1 && newest != static_cast<quint32>(total))
+    error = tr("Unable to tell the order of the photos on the card.");
+
+  // the oldest first, so that what is left pending is always the newest ones
+  for (int age = count - 1; error.isEmpty() && age >= 0; age--) {
+    emit m_owner->statusChanged(
+        tr("Downloading photo %1 of %2...").arg(count - age).arg(count));
+    QByteArray photo = download(newest == 1 ? 1 + age : total - age);
+    if (photo.isEmpty())
+      error = tr("A photo could not be downloaded.");
+    else
+      emit m_owner->originalReady(photo);
+  }
+  leaveGallery();
+  return error;
 }
 
 //=============================================================================
@@ -516,12 +559,19 @@ void FujiWifiCamera::disconnectCamera() {
   wait();
   m_ready          = false;
   m_shootRequested = false;
+  m_downloadCount  = 0;
   QMutexLocker lock(&m_frameMutex);
   m_frame.clear();
 }
 
 void FujiWifiCamera::shoot() {
   if (m_ready) m_shootRequested = true;
+}
+
+void FujiWifiCamera::downloadLast(int count, int baseCount) {
+  if (!m_ready || isBusy() || count <= 0) return;
+  m_downloadBase  = baseCount;
+  m_downloadCount = count;
 }
 
 QByteArray FujiWifiCamera::takeFrame() {
@@ -542,10 +592,21 @@ void FujiWifiCamera::run() {
     sinceEvents.start();
     while (!m_quit) {
       if (m_shootRequested) {
-        QByteArray photo = session.shoot();
+        bool preview  = m_previewOnly;
+        int cardCount = 0;
+        QByteArray photo = session.shoot(preview, &cardCount);
         m_shootRequested = false;
         emit statusChanged(tr("Camera connected."));
-        emit photoReady(photo);  // empty if the download failed
+        // empty if the photo could not be fetched
+        emit photoReady(photo, preview, cardCount);
+        sinceEvents.restart();
+        continue;
+      }
+      if (m_downloadCount > 0) {
+        QString error = session.downloadLast(m_downloadCount, m_downloadBase);
+        m_downloadCount = 0;
+        emit statusChanged(tr("Camera connected."));
+        emit downloadFinished(error);
         sinceEvents.restart();
         continue;
       }
@@ -561,5 +622,6 @@ void FujiWifiCamera::run() {
   }
   m_ready          = false;
   m_shootRequested = false;
+  m_downloadCount  = 0;
   session.close();
 }
