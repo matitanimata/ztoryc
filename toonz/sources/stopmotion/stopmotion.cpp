@@ -1515,7 +1515,7 @@ void StopMotion::onTimeout() {
 
       if ((!getAlwaysLiveView() &&
            !(currentFrame >= m_xSheetFrameNumber - 2)) ||
-          isPickLiveViewZoom()) {
+          isPickingZoomArea()) {
         m_showLineUpImage = false;
       } else {
         m_showLineUpImage = true;

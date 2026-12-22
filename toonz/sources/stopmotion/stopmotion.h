@@ -276,6 +276,11 @@ public:
   void saveTestXml(TFilePath testsXml, int number);
 
   bool isPickLiveViewZoom();
+  // picking a zoom area shows the live view alone; moving the Fuji focus point
+  // does not zoom, so the previous frame stays visible under it
+  bool isPickingZoomArea() {
+    return m_currentCameraType != CameraType::FujiWifi && isPickLiveViewZoom();
+  }
   bool isZooming();
   bool isLiveViewZoomReadyToPick();
   void makeZoomPoint(TPointD pickPos);

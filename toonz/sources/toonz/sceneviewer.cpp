@@ -2518,7 +2518,7 @@ void SceneViewer::drawScene() {
         smPlayer.m_dpiAff = TScale(Stage::inch / dpiX, Stage::inch / dpiY);
         bool hide_opacity = false;
         hide_opacity = m_stopMotion->isZooming() ||
-                       m_stopMotion->isPickLiveViewZoom() ||
+                       m_stopMotion->isPickingZoomArea() ||
                        !m_hasStopMotionLineUpImage;
         smPlayer.m_opacity = hide_opacity ? 255.0 : m_stopMotion->getOpacity();
         smPlayer.m_sl      = m_stopMotion->m_sl;
@@ -2655,7 +2655,7 @@ void SceneViewer::drawScene() {
           smPlayer.m_dpiAff = TScale(Stage::inch / dpiX, Stage::inch / dpiY);
           bool hide_opacity = false;
           hide_opacity = m_stopMotion->isZooming()||
-                         m_stopMotion->isPickLiveViewZoom() ||
+                         m_stopMotion->isPickingZoomArea() ||
                          !m_hasStopMotionLineUpImage;
           smPlayer.m_opacity =
               hide_opacity ? 255.0 : m_stopMotion->getOpacity();
