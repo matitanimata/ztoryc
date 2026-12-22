@@ -30,6 +30,7 @@ struct Change {
   Entity     entity;
   QString    uuid, taskType;
   TaskStatus from, to;
+  bool       byHand = false;  // Origin::User; an undo keeps the difference
 };
 
 // Sets `taskType` of the project shot / asset `uuid` to `to`, if `origin`
@@ -103,7 +104,7 @@ bool changedSinceSync(Entity entity, const QString &uuid,
                       const QString &taskType);
 
 // The status Kitsu is expected to have: the base, or Todo without one. A
-// push writes only if Kitsu still has it.
+// push writes over anything else only if Ztoryc's change is the most recent.
 TaskStatus expectedOnServer(Entity entity, const QString &uuid,
                             const QString &taskType);
 

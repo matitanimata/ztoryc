@@ -2755,6 +2755,7 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
 
 void KitsuClient::uploadPreviews(const QString &projectId,
                                  const QVector<KitsuPreviewUpload> &uploads) {
+  m_uplNotSent.clear();
   if (!isLoggedIn()) { emit previewsUploaded(false, 0, tr("Not logged in.")); return; }
   if (projectId.isEmpty() || uploads.isEmpty()) {
     emit previewsUploaded(true, 0, tr("No previews to upload."));
@@ -2768,7 +2769,6 @@ void KitsuClient::uploadPreviews(const QString &projectId,
   m_uplStatusDirty = false;
   m_uplTtCreate.clear();
   m_uplTtIdx = m_uplIndex = m_uplDone = 0;
-  m_uplNotSent.clear();
 
   // Reverse status map (Ztoryc TaskStatus -> Kitsu status id), same six pipeline
   // short names used by the task push, so Wfa/Done/etc. resolve correctly.
@@ -3018,7 +3018,8 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
       s->deleteLater();
       const QJsonObject o = QJsonDocument::fromJson(s->readAll()).object();
       if (o.value("status").toString() == QLatin1String("broken")) {
-        m_uplNotSent << m_uplQueue[m_uplIndex].shot;
+        if (m_uplIndex < m_uplQueue.size())
+          m_uplNotSent << m_uplQueue[m_uplIndex].shot;
         ++m_uplIndex;
         uplProcessNext();
         return;

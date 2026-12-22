@@ -1554,7 +1554,8 @@ static void runSceneSwitchTest(ZtoryModel *m) {
 }
 
 // «kitsupush»: single status changes sent as they are made, on the test project.
-// ZTORYC_TEST_CHANGES: «sh010=WIP:hand;sh020=WIP:app», on the Storyboard task.
+// ZTORYC_TEST_CHANGES: «sh010=WIP:hand;sh020=WIP:app;sh040=DONE:undo», on the
+// Storyboard task.
 static void runKitsuPushTest(ZtoryModel *m) {
   if (!kitsuTestProjectOk(m)) return;
   KitsuClient *k = KitsuClient::instance();
@@ -1572,6 +1573,21 @@ static void runKitsuPushTest(ZtoryModel *m) {
   for (const QString &change : changes)
     for (const ProjectShot &ps : m->projectShots())
       if (ps.label == change.section('=', 0, 0)) {
+        if (change.endsWith(":undo")) {
+          // Done by hand readies the next task; taking both back must leave a
+          // time only on the one that was set by hand.
+          QVector<ZtoryTaskFlow::Change> made;
+          ZtoryTaskFlow::setStatus(ZtoryTaskFlow::Entity::Shot, ps.uuid,
+                                   ZtoryModel::kStoryboardTask, TaskStatus::Done,
+                                   ZtoryTaskFlow::Origin::User, true, &made);
+          ZtoryTaskFlow::revert(made);
+          for (const ZtoryTaskFlow::Change &ch : made)
+            fprintf(stderr, "[ZTORY] kitsupush: undo %s %s back=%d time=%d\n",
+                    qPrintable(ps.label), qPrintable(ch.taskType),
+                    m->taskStatusOf(0, ps.uuid, ch.taskType) == ch.from,
+                    m->taskByHandAt(0, ps.uuid, ch.taskType).isValid());
+          break;
+        }
         const bool byHand = change.endsWith(":hand");
         const bool ok     = ZtoryTaskFlow::setStatus(
             ZtoryTaskFlow::Entity::Shot, ps.uuid, ZtoryModel::kStoryboardTask,

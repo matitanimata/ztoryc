@@ -205,7 +205,8 @@ struct KitsuAssetTaskPush {
 };
 
 // Ztoryc: ONE status change to send to Kitsu, safely (2026-09-26): it is
-// written only if Kitsu still has `from`. kitsuEntityId is the shot's or the
+// written only if Kitsu still has `from`, or changed it earlier than Ztoryc
+// did by hand. kitsuEntityId is the shot's or the
 // asset's Kitsu id.
 struct KitsuTransition {
   int        entity = 0;  // 0 shot, 1 asset (as ZtoryTaskFlow::Entity)
@@ -268,7 +269,7 @@ public:
   // Queued and sent one at a time, with a state of their own: they cannot
   // disturb a full push, pull or upload running at the same moment. A change
   // is written only if the task on Kitsu still has the status it started
-  // from; if Kitsu has moved on, Kitsu wins (see transitionPushed).
+  // from; if Kitsu has moved on, the most recent wins (see transitionPushed).
   enum TransitionResult { TrPushed, TrAlreadyThere, TrConflict, TrNoTask,
                           TrFailed };
   void pushTransition(const KitsuTransition &t);

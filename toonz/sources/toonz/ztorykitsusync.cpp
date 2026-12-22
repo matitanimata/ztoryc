@@ -136,7 +136,7 @@ const BreakdownEntry *resolveLink(const BreakdownEntry *l,
   const bool serverChanged = !sameCast(s, b);
   if (!serverChanged) return l;
   if (!localChanged || sameCast(l, s)) return s;
-  ++conflicts;  // changed on both sides, differently: Kitsu wins
+  ++conflicts;  // changed on both sides, and Kitsu's is what stays
   return s;
 }
 
