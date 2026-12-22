@@ -1,3 +1,8 @@
+## [2026-12-22] — Kitsu: clip rifiutata, il task torna com'era
+### Fixed
+- Una clip che Kitsu rifiuta non lascia piu' il task in WFA e non ferma gli altri shot (`0b9c52701`). Il riquadro dice il motivo per
+  ogni shot. Provato dall'app su ZTORYC-AI, anche col server in errore.
+
 ## [2026-12-22] — Punti della review prima della 0.23, regole nuove per gli stati di Kitsu
 
 Commit `3623efe7a`, `1dfb302cf`, `b45c6aaa1`, `8ab61c774`, `0d7c9b0ba`, `594455603`, `ca4e33464`. Escono con la 0.23.

@@ -2430,12 +2430,11 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 
 ### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
 
-- [ ] Non provati: messaggio di D: senza pannello Animatic; ora di Kitsu con l'orologio del Mac sfasato; Kitsu che
-  rifiuta di cancellare il commento di una clip rotta; i nuovi testi dei riquadri di upload, mai visti a schermo.
+- [ ] Non provati: messaggio di D: senza pannello Animatic; ora di Kitsu con l'orologio del Mac sfasato;
+  i nuovi testi dei riquadri di upload, mai visti a schermo.
 - [ ] **Dalla review del 22/12, da correggere prima del rilascio** (`reviews/2026-12-22_reviewer.md`): secondo upload durante il
   primo (P2); Cancel nel roll che lascia la dissolvenza accorciata (P3); clip rotta su un server che converte in coda (P5);
   minori: `#include <map>`, indice del panel, millisecondi di `byHandAt`.
-- [ ] **Da decidere, Franco (P4):** un file rifiutato da Kitsu con un errore vero deve riportare il task allo stato di prima?
 - Debito (piccolo): costante per `1 << 24`, helper unico per le durate dei panel, `recountShotOnAllBoards`; grosso:
   `ztoryanimatic.cpp` oltre 10.000 righe -> modulo `ztorypanelops.cpp`; `ztorytestmode.cpp` dietro un'opzione CMake.
 
