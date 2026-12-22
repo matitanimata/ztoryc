@@ -18,6 +18,11 @@ Confronto con [hkr/fuji-cam-wifi-tool](https://github.com/hkr/fuji-cam-wifi-tool
 - Lo scatto e' `0x100E`; dopo si puo' chiedere solo l'**anteprima** (`0x9022`).
   Il file a piena risoluzione passa da un'altra modalita' della fotocamera:
   lo sviluppo 2 qui sotto (`ObjectAdded` + `GetObject`) non e' dato per buono.
+- Il live view della X-E2 esiste **via Wi-Fi** (l'ha usato Franco con Fuji Camera
+  Remote): quello che manca e' su USB e HDMI.
+- Il vincolo 4 qui sotto e' **sbagliato**: con Camera Remote Franco cambiava i
+  parametri di scatto. Il ponte manda tempo, diaframma e ISO; cosa la X-E2
+  accetti, e come convivono con le ghiere, e' da provare.
 - Lo script originale (nella storia di git) non poteva connettersi.
 - Nel testo ricevuto `http://127.0.0` era troncato: l'indirizzo e'
   `http://127.0.0.1:8080/video.mjpg`.
@@ -31,7 +36,7 @@ Voglio collegare una **Fujifilm X-E2** (firmware 4.11, architettura X-Trans II) 
 1. **Nessun USB Tethering / Webcam:** La X-E2 non supporta `gPhoto2` ne' Fujifilm X Webcam via cavo USB.
 2. **Nessun Live View HDMI:** L'uscita Micro-HDMI della X-E2 trasmette segnale video *solo* in modalita' Riproduzione (Playback), mai durante lo scatto dal vivo (gia' testato).
 3. **Unica via per il Live View:** Il protocollo Wi-Fi proprietario di Fujifilm (porta TCP `55740` per i comandi, porta `55742` per i JPEG del Live View a ~640x480).
-4. **Esposizione Manuale Fisica:** La X-E2 non espone via Wi-Fi il cambio completo di tempi, diaframmi e ISO; questi vanno impostati e bloccati fisicamente sulle ghiere in modalita' Manuale (M) prima di iniziare lo scatto.
+4. **Esposizione:** modalita' Manuale (M), valori fissi per tutta la sequenza; si possono cambiare anche dal ponte (vedi Verifiche).
 
 ## Architettura del Ponte Software (`fuji_obs_bridge.py`)
 - Il Mac si connette alla rete Wi-Fi generata dalla fotocamera (`FUJIFILM-X-E2-XXXX`), mantenendo eventualmente internet via Ethernet.

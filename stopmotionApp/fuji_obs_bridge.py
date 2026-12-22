@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fujifilm X-E2 Wi-Fi bridge: live view as MJPEG on localhost, remote shutter.
+"""Fujifilm X-E2 Wi-Fi bridge: live view on localhost, exposure and shutter.
 
 Protocol facts taken from https://github.com/hkr/fuji-cam-wifi-tool (public
 domain, tested by its author on an X-T10). NOT yet verified on an X-E2: every
@@ -162,6 +162,21 @@ class Camera:
         except OSError as e:
             log(f"anteprima non ricevuta: {e}")
 
+    def settings(self):
+        """Current camera state as {property code: raw value}."""
+        data = self.command(0x1015, b"\x12\xd2\0\0")
+        if len(data) < 2:
+            raise IOError("stato della fotocamera non ricevuto")
+        count = min(struct.unpack_from("<H", data)[0], (len(data) - 2) // 6)
+        return dict(struct.unpack_from("<HI", data, 2 + i * 6) for i in range(count))
+
+    def step(self, code, up):
+        """One click: 0x902c shutter (up = faster), 0x902d aperture (up = closer)."""
+        self.command(code, bytes([1 if up else 0, 0, 0, 0]))
+
+    def set_iso(self, iso):
+        self.command(0x1016, struct.pack("<I", 0xD02A), struct.pack("<I", iso))
+
     def close(self):
         try:
             self.command(0x1003)
@@ -181,6 +196,48 @@ def take_picture(camera):
         camera.shoot(shot_number + 1)
         shot_number += 1
         return shot_number
+
+
+def describe(values):
+    """Exposure in readable form, from the raw status values."""
+    parts = []
+    if 0xD240 in values:
+        raw = values[0xD240]
+        seconds = (raw & 0x0FFFFFFF) / 1000
+        parts.append(f"tempo 1/{seconds:g}" if raw >> 31 else f"tempo {seconds:g}s")
+    if 0x5007 in values:
+        parts.append(f"f/{values[0x5007] / 100:g}")
+    if 0xD02A in values:
+        raw = values[0xD02A]
+        auto = " (auto)" if raw >> 31 else ""
+        parts.append(f"ISO {raw & 0x00FFFFFF}{auto}")
+    return "  ".join(parts) or "nessun dato di esposizione"
+
+
+STEPS = {"t+": (0x902C, True), "t-": (0x902C, False),
+         "d+": (0x902D, True), "d-": (0x902D, False)}
+
+HELP = """INVIO = scatta (su SD)      i = leggi l'esposizione
+t+ / t- = tempo piu' veloce / piu' lento
+d+ / d- = diaframma piu' chiuso / piu' aperto
+iso 400 = imposta gli ISO   q = esci
+"""
+
+
+def run_command(camera, line):
+    words = line.split()
+    if not words:
+        print(f"Scatto #{take_picture(camera)} inviato")
+        return
+    if words[0] in STEPS:
+        camera.step(*STEPS[words[0]])
+    elif words[0] == "iso" and len(words) == 2 and words[1].isdigit():
+        camera.set_iso(int(words[1]))
+    elif words[0] != "i":
+        print(HELP)
+        return
+    # Always read back: the camera has the last word on what it accepted.
+    print(describe(camera.settings()))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -252,14 +309,14 @@ def main():
         threading.Thread(target=target, daemon=True).start()
 
     print(f"Live view: http://127.0.0.1:{args.http_port}/video.mjpg")
-    print("INVIO = scatta (su SD) | q + INVIO = esci\n")
+    print(HELP)
     try:
-        while input("> ").strip().lower() != "q":
+        while (line := input("> ").strip().lower()) != "q":
             try:
-                print(f"Scatto #{take_picture(camera)} inviato")
+                run_command(camera, line)
             except OSError as e:
-                log(f"scatto fallito: {e}")
-                print(f"Scatto NON riuscito: {e}")
+                log(f"comando '{line}' fallito: {e}")
+                print(f"NON riuscito: {e}")
     except (KeyboardInterrupt, EOFError):
         print()
     running = False
