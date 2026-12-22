@@ -2768,6 +2768,7 @@ void KitsuClient::uploadPreviews(const QString &projectId,
   m_uplStatusDirty = false;
   m_uplTtCreate.clear();
   m_uplTtIdx = m_uplIndex = m_uplDone = 0;
+  m_uplNotSent.clear();
 
   // Reverse status map (Ztoryc TaskStatus -> Kitsu status id), same six pipeline
   // short names used by the task push, so Wfa/Done/etc. resolve correctly.
@@ -2885,6 +2886,7 @@ void KitsuClient::uplProcessNext() {
     if (u.kitsuShotId.isEmpty() || ttId.isEmpty() || taskId.isEmpty() ||
         statusId.isEmpty() || u.filePath.isEmpty() ||
         !QFileInfo::exists(u.filePath)) {
+      m_uplNotSent << u.shot;
       ++m_uplIndex;
       continue;
     }
@@ -2898,8 +2900,13 @@ void KitsuClient::uplProcessNext() {
   }
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
-  emit previewsUploaded(true, m_uplDone,
-                        tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone));
+  QString text = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
+  if (!m_uplNotSent.isEmpty())
+    text = tr("%1 previews uploaded to Kitsu.\nNot uploaded (no task on Kitsu, "
+              "or a movie that cannot be read): %2")
+               .arg(m_uplDone)
+               .arg(m_uplNotSent.join(", "));
+  emit previewsUploaded(true, m_uplDone, text);
 }
 
 void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
@@ -2947,6 +2954,7 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
 }
 
 static bool answerLostNotUpload(QNetworkReply *r);  // below
+static void armTimeout(QNetworkReply *r);           // below
 
 QNetworkReply *KitsuClient::postPreviewFile(const QString &previewFileId,
                                             const QString &filePath,
@@ -3000,10 +3008,26 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
       });
       return;
     }
-    ++m_uplDone;
-    // Promote this preview to the shot's cover thumbnail so the grid shows the
-    // latest uploaded phase at a glance.
-    uplSetMainPreview(previewFileId);
+    // Accepted is not readable: Kitsu answers yes to a truncated movie too,
+    // then marks the preview «broken» (found on 2026-12-22). One look, not a
+    // wait: a server that processes later is taken at its word.
+    QNetworkReply *s = m_nam->get(
+        authGet("/api/data/preview-files/" + previewFileId, uploadBase()));
+    armTimeout(s);
+    connect(s, &QNetworkReply::finished, this, [this, s, previewFileId]() {
+      s->deleteLater();
+      const QJsonObject o = QJsonDocument::fromJson(s->readAll()).object();
+      if (o.value("status").toString() == QLatin1String("broken")) {
+        m_uplNotSent << m_uplQueue[m_uplIndex].shot;
+        ++m_uplIndex;
+        uplProcessNext();
+        return;
+      }
+      ++m_uplDone;
+      // Promote this preview to the shot's cover thumbnail so the grid shows
+      // the latest uploaded phase at a glance.
+      uplSetMainPreview(previewFileId);
+    });
   });
 }
 

@@ -1275,16 +1275,15 @@ static void ztoryShowKitsuUploadProgress(int total, int notOnKitsu) {
                                             const QString &msg) {
         bar->setValue(bar->maximum());
         if (ok) {
-          title->setText(QObject::tr("Kitsu upload done"));
-          title->setStyleSheet("font-weight:bold;color:#22D160;");
           const int skipped = total - uploaded;
-          line->setText(
-              skipped > 0
-                  ? QObject::tr("%1 clip(s) uploaded, %2 skipped (no matching "
-                                "task or file).")
-                        .arg(uploaded)
-                        .arg(skipped)
-                  : QObject::tr("%1 clip(s) uploaded.").arg(uploaded));
+          title->setText(skipped > 0 ? QObject::tr("Kitsu upload incomplete")
+                                     : QObject::tr("Kitsu upload done"));
+          title->setStyleSheet(skipped > 0 ? "font-weight:bold;color:#FF3860;"
+                                           : "font-weight:bold;color:#22D160;");
+          // With something skipped, the client's text names the shots.
+          line->setText(skipped > 0
+                            ? msg
+                            : QObject::tr("%1 clip(s) uploaded.").arg(uploaded));
           // Tutto a posto: sparisce da solo. Se qualcosa e' stato saltato
           // resta, perche' va letto.
           if (skipped == 0) QTimer::singleShot(5000, box, &QWidget::close);

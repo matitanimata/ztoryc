@@ -493,9 +493,10 @@ ZtoryProductionPanel::ZtoryProductionPanel(QWidget *parent) : TPanel(parent) {
                                                 : "color:#FF3860;");
             m_kitsuSyncLabel->setText(msg);
           });
-  connect(kc, &KitsuClient::previewsUploaded, this, [this](bool ok, int, const QString &msg) {
+  connect(kc, &KitsuClient::previewsUploaded, this, [this, kc](bool ok, int, const QString &msg) {
     if (m_kitsuSyncLabel) {
-      m_kitsuSyncLabel->setStyleSheet(ok ? "color:#22D160;" : "color:#FF3860;");
+      const bool allSent = ok && kc->uploadsNotSent() == 0;
+      m_kitsuSyncLabel->setStyleSheet(allSent ? "color:#22D160;" : "color:#FF3860;");
       m_kitsuSyncLabel->setText(msg);
     }
   });

@@ -276,6 +276,8 @@ public:
   // (Franco, 2026-09-26); remembered in the settings.
   bool autoPushStatus() const { return m_autoPushStatus; }
   void setAutoPushForTest(bool on) { m_autoPushStatus = on; }  // not saved
+  // Clips of the last upload that Kitsu did not take; the others are there.
+  int uploadsNotSent() const { return m_uplNotSent.size(); }
   // Statuses changed on both sides where Ztoryc's was the most recent.
   int takeLocalWins() { return std::exchange(m_localWins, 0); }
   void setAutoPushStatus(bool on);
@@ -913,6 +915,7 @@ private:
   int m_uplTtIdx = 0;
   int m_uplIndex = 0;
   int m_uplDone  = 0;
+  QStringList m_uplNotSent;  // shots whose clip did not arrive, or is broken
 
   QNetworkAccessManager *m_nam = nullptr;
 
