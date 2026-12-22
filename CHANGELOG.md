@@ -1,3 +1,26 @@
+## [2026-12-22] — Punti della review prima della 0.23, regole nuove per gli stati di Kitsu
+
+Commit `3623efe7a`, `1dfb302cf`, `b45c6aaa1`, `8ab61c774`, `0d7c9b0ba`, `594455603`, `ca4e33464`. Escono con la 0.23.
+
+### Modified
+- **Kitsu, clip caricata = sempre WFA** (`3623efe7a`, Franco): anche un task Done. Sostituisce «Done resta Done» del 21/12.
+- **Kitsu, stato cambiato da tutte e due le parti: vince il piu' recente** (`b45c6aaa1`, Franco); prima vinceva sempre
+  Kitsu. Vale per shot e asset, nel Sync e nell'invio immediato. Solo i cambi fatti a mano in Ztoryc hanno un'ora: contro
+  quelli automatici, o precedenti a questa versione, vince Kitsu. Il riepilogo del Sync conta i due casi.
+
+### Fixed
+- **Upload**: una clip che Kitsu non riesce a leggere risultava caricata; ora il messaggio nomina gli shot rimasti
+  fuori (`8ab61c774`) e il loro task torna allo stato di prima, senza far partire automazioni (`594455603`, Franco).
+- **«One clip per shot»**: un clip vecchio non passa piu' per nuovo; un file in sola lettura non blocca l'export (`1dfb302cf`).
+- **Shot accorciato sotto mezza dissolvenza** da D:, bordo o roll: la dissolvenza si accorcia, come col Razor (`1dfb302cf`).
+- **Board**: i panel di uno shot cortissimo non si ricontano a ogni modifica; D: senza Animatic avvisa (`1dfb302cf`).
+
+### Notes
+- Provato su ZTORYC-AI: Sync 7 casi, invio immediato 3, cambio salvato con Kitsu che rifiuta e mandato dal Sync dopo, clip
+  troncata. Non provati: il messaggio di D: senza Animatic, la correzione con l'orologio del Mac davvero sfasato.
+- Review: nessun bloccante. Corretto subito P1 (`ca4e33464`: un errore del server non decide piu' un conflitto); gli altri punti in
+  ANIMATIC_TASKS. Licenze: OK, ma SCANOSS non eseguito (servizio sospeso), da rifare.
+
 ## [2026-12-21] — 0.23 chiusa nel codice: durata dei panel, timeline, Kitsu, dissolvenze
 
 Commit da `bf36f2117` a `fbb92169f` (13), dal 19/12 sera. Non ancora rilasciati: escono con la 0.23.

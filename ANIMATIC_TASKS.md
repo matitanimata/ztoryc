@@ -2428,46 +2428,16 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 
 ## 🗂️ Kitsu / produzione
 
-### 🆕 2026-12-21 — dalla review di chiusura, da fare PRIMA del rilascio 0.23 (`reviews/2026-12-21_reviewer.md`)
+### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
 
-Nessun bloccante. Questi sono «da correggere presto»; dettagli e righe nel report.
-- [ ] Kitsu: se la lettura delle automazioni fallisce, l'upload si ferma per tutti (`kitsuclient.cpp:2804`) — proseguire.
-- [x] Kitsu: shot saltati (Done + automazione) e upload caduti a meta' restano WFA in locale (`kitsuclient.cpp:2884`,
-  `mirrorUploadedWfa`). **Regola di Franco (21/12): lo stato in Ztoryc e su Kitsu devono SEMPRE coincidere.**
-  ✅ CORRETTO 21/12 sera (`fb3a4c368`): lo stato locale si scrive per ogni clip quando Kitsu accetta il commento
-  (`mirrorUploadStatus`), gli shot saltati prendono Done, un upload caduto lascia gli altri com'erano. PROVATO su ZTORYC-AI:
-  senza automazioni (Done resta Done, Retake/WIP/Todo -> WFA) e con «Storyboard Done -> Layout Ready» (sh010 e sh050 saltati,
-  sh010 locale messo apposta a WIP torna Done); Kitsu e production.ztrack coincidono. Non provato: upload caduto a meta'.
-- [ ] «One clip per shot»: un clip vecchio rimasto nella cartella conta come esportato se il render fallisce
-  (`storyboardpanel.cpp:10399`).
-- [ ] Timeline: `panelSpans` di tutti gli shot a ogni ridisegno (`ztoryanimatic.cpp:2937`) — saltare i blocchi fuori schermo.
-- [ ] Prove Kitsu: imporre il progetto ZTORYC-AI (`ztorytestmode.cpp:1300`, `:1345`).
-- [ ] Collaudo: scena A, scena B, altro progetto, chiudere l'app (colonne tenute vive da `ShotIdentity::column`).
-- [ ] Collaudo: dissolvenze e panel da 1 frame, il ricalcolo dei panel non deve girare a vuoto (`storyboardpanel.cpp:5876`).
-- [ ] D: senza pannello Animatic nel layout torna indietro senza dire niente (`storyboardpanel.cpp:7089`).
+- [ ] Non provati: messaggio di D: senza pannello Animatic; ora di Kitsu con l'orologio del Mac sfasato; Kitsu che
+  rifiuta di cancellare il commento di una clip rotta; i nuovi testi dei riquadri di upload, mai visti a schermo.
+- [ ] **Dalla review del 22/12, da correggere prima del rilascio** (`reviews/2026-12-22_reviewer.md`): secondo upload durante il
+  primo (P2); Cancel nel roll che lascia la dissolvenza accorciata (P3); clip rotta su un server che converte in coda (P5);
+  minori: `#include <map>`, indice del panel, millisecondi di `byHandAt`.
+- [ ] **Da decidere, Franco (P4):** un file rifiutato da Kitsu con un errore vero deve riportare il task allo stato di prima?
 - Debito (piccolo): costante per `1 << 24`, helper unico per le durate dei panel, `recountShotOnAllBoards`; grosso:
   `ztoryanimatic.cpp` oltre 10.000 righe -> modulo `ztorypanelops.cpp`; `ztorytestmode.cpp` dietro un'opzione CMake.
-
-### 🆕 Aperti il 19/12 — per la 0.23 (Franco, dal caso filorosso)
-
-- [x] **✅ FATTO 21/12, `7d2aa0d81`, PROVATO su ZTORYC-AI** (`ZTORYC_SCENETEST=kitsusync`). **Decisioni di
-  Franco (21/12): si prende il primo panel CHE HA un'Action; di base la descrizione e' quella di Ztoryc e
-  la segue, ma se viene modificata su Kitsu resta quella di Kitsu, e non torna mai nell'Action del panel**
-  (base `descriptionSynced` = l'ultima mandata; Kitsu diverso da vuoto e dalla base = cambiato li'). Un testo
-  gia' su Kitsu prima del primo Sync, diverso dall'Action, resta anche lui. Un'Action vuota non manda niente. La descrizione sta nel tracker (`description` del
-  `<shot>`, scritta a ogni pubblicazione dello storyboard) e dal Board aperto quando lo shot e' li'.
-  **Il Sync manda l'Action come descrizione dello shot su Kitsu.** Oggi il push degli shot non
-  tocca `description` (`kitsuclient.cpp`, `buildShotPushFromProject`): su filorosso erano rimaste le
-  frasi del dossier di agosto. Regola: l'Action del **primo panel**.
-  - Da decidere con Franco: se il primo panel e' vuoto si prende il primo con un'Action? (fatto cosi'
-    a mano per sh020); e se la descrizione e' stata scritta o cambiata su Kitsu, chi vince? Un'Action
-    vuota non deve cancellare un testo scritto su Kitsu.
-- [x] **✅ FATTO 21/12, `3ab17190b`, PROVATO su ZTORYC-AI** (`kitsuclient.cpp` `uplProcessNext`, `mirrorUploadedWfa`; prova `ZTORYC_SCENETEST=kitsuupload`, copia `reference/test_projects/kitsu_keepdone_2112`): Done resta Done, Retake/WIP/Todo -> WFA, con automazione da Done lo shot non si carica) — **Caricare un'anteprima non riporta a WFA un task gia' Done.** Lo stato e' fisso:
-  `buildUploadsFromFiles` mette `TaskStatus::Wfa` (`kitsuclient.cpp:2619`) e `mirrorUploadedWfa`
-  (`kitsuclient.cpp:3128`) lo scrive anche in Ztoryc. Vale per «Upload shot previews →» e per
-  «Upload clips to Kitsu after export». Se il task e' Done si tiene lo stato del server, come fa gia'
-  `keepServerStatus` nelle anteprime di review; attenzione alle automazioni, che scattano sui commenti.
-  Aggiornare i due tooltip, che dicono «setting it to WFA».
 
 ### 🆕 2026-10-06 — Cut + Paste di uno shot e i dati del production.ztrack (P2, review 0.16.2 D1)
 

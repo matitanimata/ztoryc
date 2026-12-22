@@ -3825,3 +3825,95 @@ Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco
 - [x] **Merge di due shot con una dissolvenza fra loro**: diventa uno stacco. Da dire nelle note di rilascio.
   Entrambe scritte nelle note pubblicate della 0.22.0 («Changed — read before use»).
 - [x] **Dissolvenza provata a mano da Franco** il 19/12: funziona (`77077fb2c`).
+
+
+---
+
+## Chiuse il 2026-12-21 (durata dei panel collaudata; dissolvenze nella sottoscena decise)
+
+> ✅ **FATTO e collaudato da Franco il 20/12** — tutti e tre i passi: panel nei blocchi della timeline
+> (`0d1d6f243`), campo D: modificabile con T: in sola lettura (`3faef8e09`), trascinamento dei confini
+> fra panel nella timeline, ripple con lo strumento normale e roll col Trim (`83dc56dd3`). Prova automatica:
+> `ZTORYC_SCENETEST=panelduration`. Da spostare nell'archivio a «sessione chiusa».
+
+- **Timeline (19/12):** Franco vuole i panel come sottosezioni del blocco dello shot e il timing modificabile da li'.
+  Passi proposti: (1) linee e miniature dei panel nel blocco (`isPanelStart` c'e' gia', lo usa il Razor); (2) il motore
+  «cambia la durata del panel N» e il campo D: nel Board; (3) trascinare il confine nella timeline: **le stesse due
+  modalita' degli shot** (Franco, 19/12), nessun tasto nuovo: strumento normale = **ripple** (il panel cambia durata, i
+  successivi scivolano, lo shot segue); strumento Trim = **roll** (si sposta solo il confine fra i due panel, lo shot
+  resta uguale).
+
+- **D: modificabile, T: in sola lettura** (Board, e poi anche la timeline). Oggi D: e' calcolata
+  dalla sotto-scena e T: allunga/accorcia in CODA (con «Fit last panel» si allunga l'ultimo panel).
+  Decisioni di Franco (05/12):
+  - cambiare D del panel N inserisce/toglie frame ALLA FINE di quel panel, su tutte le colonne della
+    sotto-scena; i panel dopo scivolano con le loro chiavi; lo shot e T: seguono;
+  - accorciare un panel che contiene animazione ne toglie gli ultimi frame: accettato, con ⌘Z;
+  - shot condivisi (Copy): chiedere conferma (clona / cambia tutte le copie / annulla);
+  - con la traccia VIDEO bloccata D: e T: disabilitati; con il solo audio bloccato le durate si cambiano
+    e l'audio bloccato resta fermo (avviso «Locked Audio Did Not Follow»).
+  Rinviata da Franco per non avere build instabili prima della consegna. Base gia' pronta: `fitLastPanel`
+  (ztoryanimatic.cpp) fa la stessa cosa per l'ultimo panel, undo compreso; generalizzarla a un panel N
+  passando la riga di fine panel. Il Board deve passare dall'Animatic (`onShotDurationChanged` con
+  `m_suppressPanelFit`) perche' e' li' che l'audio segue gli shot. Digitare nel campo: usare
+  `setKeyboardTracking(false)`, o «12» passa da 1 e distrugge il panel.
+
+- [x] **🛑 NON SI FA — decisione di Franco del 21/12: le dissolvenze RESTANO nella sottoscena.** «Nella
+  sottoscena degli shot e' giusto avere la segnalazione dei frame extra che servono per le dissolvenze; se
+  riusciamo a gestirle possono restare cosi' come sono.» Il formato non cambia per la 1.0; si continua a
+  correggere le operazioni una per una (roll Out e Razor vicino alla dissolvenza, 21/12). Non riproporre.
+  Testo originale, per memoria:
+- **MOD — le dissolvenze vanno rese indipendenti dalla sottoscena** (deciso da Franco il 03/12).
+  Oggi una dissolvenza vive DENTRO la sottoscena dello shot: colonne di testo XD-in/XD-out, fotogrammi
+  di attesa in testa (insertCells a riga 0), fotogrammi extra in coda, e gli id delle celle del main
+  spostati di +head. Conseguenze: una **Copy** (sottoscena condivisa) non puo' avere una dissolvenza
+  diversa dall'originale, e ogni operazione sullo shot deve ricordarsi di contarla (trim, roll, fit,
+  clone, export). Direzione da progettare: la dissolvenza come proprieta' della **giunta** fra due shot,
+  nel `.ztoryc`, con il materiale extra calcolato al momento (come gia' il blend a render-time in
+  `scenefx.cpp`). Tocca il formato: va deciso prima del congelamento 1.0 o dichiarato 1.x.
+  Intanto (03/12, da committare): Copy di uno shot con dissolvenza = Clone con avviso; il Clone nasce
+  senza la dissolvenza della sorgente (`ztoryshotops.cpp`, `stripCloneDissolves`).
+
+## Chiuse il 21 e 22/12/2026 (Kitsu e punti della review, 0.23)
+
+### 2026-12-21 — dalla review di chiusura: i punti prima della 0.23 (`reviews/2026-12-21_reviewer.md`)
+
+✅ **Tutti chiusi il 22/12** (`3623efe7a`, `1dfb302cf`, `b45c6aaa1`, `8ab61c774`, `0d7c9b0ba`, `594455603`).
+- [x] Kitsu: le automazioni non si leggono piu' prima dell'upload, quindi non lo fermano.
+- [x] **Regola di Franco (22/12): una clip caricata porta SEMPRE il task in WFA, anche da Done.** Sostituisce «Done resta
+  Done» del 21/12. I casi particolari li sistema lui a mano. Stato in Ztoryc e su Kitsu sempre uguali.
+- [x] **Regola di Franco (22/12): stato cambiato da tutte e due le parti, vince il piu' recente** (prima: sempre Kitsu).
+  Conta solo il cambio fatto A MANO in Ztoryc (attributo `byHand` nel tracker, stato + ora); contro un cambio
+  automatico, o fatto prima di questa versione, vince Kitsu. L'ora di Kitsu viene dai commenti del task
+  (`KitsuClient::isLocalNewer`), corretta con l'orologio del server. Conseguenza accettata: un Retake del supervisore
+  seguito da un suo WFA dato senza averlo visto resta solo nella storia di Kitsu.
+- [x] Clip vecchio nella cartella non conta piu' come esportato; un render rifiutato non blocca l'export 30 minuti.
+- [x] Clip che Kitsu non riesce a leggere (`broken`): prima contata come caricata, ora nominata nel messaggio;
+  il suo task torna allo stato di prima (Franco, 22/12): si cancella il commento appena creato (`uplTakeBack`).
+- [x] Timeline: blocchi fuori schermo saltati (guadagno non misurato).
+- [x] Prove Kitsu solo sul progetto indicato in `ZTORYC_KITSU_TEST_PROJECT`.
+- [x] Cambi di scena e di progetto: nessuna colonna rimasta viva (`sceneswitch`), niente da correggere.
+- [x] Shot piu' corto di mezza dissolvenza da D:, bordo e roll: la dissolvenza si accorcia (`drift`).
+- [x] D: senza pannello Animatic: ora un messaggio. **Non provato**, solo scritto.
+- Script di prova in `reference/test_projects/_script/` (`run_t.sh`, `run_ku.sh`, `newest_setup.py`, `newest_check.py`).
+
+### Aperti il 19/12 — per la 0.23 (Franco, dal caso filorosso)
+
+- [x] **✅ FATTO 21/12, `7d2aa0d81`, PROVATO su ZTORYC-AI** (`ZTORYC_SCENETEST=kitsusync`). **Decisioni di
+  Franco (21/12): si prende il primo panel CHE HA un'Action; di base la descrizione e' quella di Ztoryc e
+  la segue, ma se viene modificata su Kitsu resta quella di Kitsu, e non torna mai nell'Action del panel**
+  (base `descriptionSynced` = l'ultima mandata; Kitsu diverso da vuoto e dalla base = cambiato li'). Un testo
+  gia' su Kitsu prima del primo Sync, diverso dall'Action, resta anche lui. Un'Action vuota non manda niente. La descrizione sta nel tracker (`description` del
+  `<shot>`, scritta a ogni pubblicazione dello storyboard) e dal Board aperto quando lo shot e' li'.
+  **Il Sync manda l'Action come descrizione dello shot su Kitsu.** Oggi il push degli shot non
+  tocca `description` (`kitsuclient.cpp`, `buildShotPushFromProject`): su filorosso erano rimaste le
+  frasi del dossier di agosto. Regola: l'Action del **primo panel**.
+  - Da decidere con Franco: se il primo panel e' vuoto si prende il primo con un'Action? (fatto cosi'
+    a mano per sh020); e se la descrizione e' stata scritta o cambiata su Kitsu, chi vince? Un'Action
+    vuota non deve cancellare un testo scritto su Kitsu.
+- [x] **⚠️ SUPERATO il 22/12: ora una clip caricata va sempre in WFA (`3623efe7a`).** Era: **FATTO 21/12, `3ab17190b`** (`kitsuclient.cpp` `uplProcessNext`, `mirrorUploadedWfa`; prova `ZTORYC_SCENETEST=kitsuupload`, copia `reference/test_projects/kitsu_keepdone_2112`): Done resta Done, Retake/WIP/Todo -> WFA, con automazione da Done lo shot non si carica) — **Caricare un'anteprima non riporta a WFA un task gia' Done.** Lo stato e' fisso:
+  `buildUploadsFromFiles` mette `TaskStatus::Wfa` (`kitsuclient.cpp:2619`) e `mirrorUploadedWfa`
+  (`kitsuclient.cpp:3128`) lo scrive anche in Ztoryc. Vale per «Upload shot previews →» e per
+  «Upload clips to Kitsu after export». Se il task e' Done si tiene lo stato del server, come fa gia'
+  `keepServerStatus` nelle anteprime di review; attenzione alle automazioni, che scattano sui commenti.
+  Aggiornare i due tooltip, che dicono «setting it to WFA».
