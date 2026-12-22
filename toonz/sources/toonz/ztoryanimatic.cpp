@@ -6815,7 +6815,7 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
     return b;
   };
   QToolButton *exportShotsBtn =
-      makeExportBtn("ztoryc_export_shots", tr("Export Shots / Scene"));
+      makeExportBtn("ztoryc_export_shots", tr("Export Shots as TNZ"));
   QToolButton *exportAnimBtn =
       makeExportBtn("ztoryc_export_animatic", tr("Export Animatic"));
   connect(exportShotsBtn, &QToolButton::clicked, this, [this]() {

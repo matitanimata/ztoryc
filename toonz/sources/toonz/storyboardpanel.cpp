@@ -2116,7 +2116,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   m_exportShotsButton->setIcon(createQIcon("ztoryc_export_shots"));
   m_exportShotsButton->setIconSize(QSize(20, 20));
   m_exportShotsButton->setFixedSize(28, 28);
-  m_exportShotsButton->setToolTip(tr("Export Shots"));
+  m_exportShotsButton->setToolTip(tr("Export Shots as TNZ"));
   m_exportShotsButton->setStyleSheet("QToolButton{background:transparent;border:none;border-radius:4px;}""QToolButton:hover{background:#555;}");
 
     m_exportAnimaticButton = new QToolButton();
@@ -2753,7 +2753,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
     {m_exportLayoutButton,       "Export Layout: per shot, the panels and every drawing of every visible column as images, an FCPXML to rebuild the compositing, a PSD, a CSV and a manifest, the breakdown's files, the audio and the animatic clip"},
     {m_exportSpreadsheetButton, "Export a storyboard spreadsheet (.xlsx): one row per shot in THIS storyboard with thumbnail, timing, technique and per-task Kitsu status. For the whole project (all storyboards + all tabs) use Export Project Spreadsheet in the Production Tracker"},
     {m_techniqueButton,      "Assign a production technique (Tradigital, Cut-out, 3D…) to the selected shot(s); it drives which tasks apply in the spreadsheet"},
-    {m_exportShotsButton,    "Export each shot as a standalone scene"},
+    {m_exportShotsButton,    "Export each shot as its own TNZ file"},
     {m_exportAnimaticButton, "Export the full animatic as a video with audio"},
     {m_lightEditButton,      "Light direction: drag to place the conic arrow (tail = source); wheel tilts it toward camera/background, Shift+wheel sets the beam spread (hard/soft light). Right-click removes it"},
     {m_lightShowButton,      "Show or hide the light-direction arrows on thumbnails and PDF (shortcut L)"},
@@ -8253,7 +8253,7 @@ void StoryboardPanel::onExportShots() {
 
   // ── Dialog ───────────────────────────────────────────────────────────────
   QDialog dlg(this);
-  dlg.setWindowTitle(tr("Export Shots as Scenes"));
+  dlg.setWindowTitle(tr("Export Shots as TNZ"));
   dlg.setMinimumWidth(520);
   auto *lay = new QVBoxLayout(&dlg);
   lay->setSpacing(8);

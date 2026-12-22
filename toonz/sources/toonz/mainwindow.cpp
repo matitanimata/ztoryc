@@ -2805,7 +2805,7 @@ void MainWindow::defineActions() {
   createMenuFileAction(MI_ZtoryExportSpreadsheetCsv,
                        QT_TR_NOOP("Production Spreadsheet (CSV)..."), "");
   createMenuFileAction(MI_ZtoryExportShots,
-                       QT_TR_NOOP("Shots / Scenes..."), "");
+                       QT_TR_NOOP("Shots as TNZ..."), "");
   createMenuFileAction(MI_ZtoryExportShotsToProject,
                        QT_TR_NOOP("Shots to New Project..."), "");
   createMenuFileAction(MI_ZtoryExportAnimatic,

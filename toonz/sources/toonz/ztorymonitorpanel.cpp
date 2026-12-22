@@ -277,7 +277,7 @@ ZtoryMonitorPanel::ZtoryMonitorPanel(QWidget *parent)
   // Export (far right), as in the Animatic. The Monitor usually floats on a
   // second screen, so the Board is not in this window: look it up anywhere.
   QToolButton *exportShotsBtn =
-      makeTbBtn("ztoryc_export_shots", tr("Export Shots / Scene"));
+      makeTbBtn("ztoryc_export_shots", tr("Export Shots as TNZ"));
   QToolButton *exportAnimBtn =
       makeTbBtn("ztoryc_export_animatic", tr("Export Animatic"));
   connect(exportShotsBtn, &QToolButton::clicked, this, []() {
