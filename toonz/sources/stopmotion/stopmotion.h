@@ -105,6 +105,8 @@ public:
   GPhotoCam* m_gphotocam;
   FujiWifiCamera* m_fuji;
   QString m_fujiStatus;
+  // why the camera was lost: stays in the panel until another one connects
+  QString m_fujiError;
   // width / height of the photos: the live view frame has black bands
   double m_fujiAspect = 1.5;
   // shots imported as previews, whose original is still on the camera card:

@@ -2820,6 +2820,23 @@ void StopMotionController::refreshMode() {
   m_fujiDownloadButton->setVisible(fuji && pending > 0);
   m_fujiDownloadButton->setText(tr("Download originals (%1)").arg(pending));
 
+  bool lost = m_stopMotion->m_currentCameraType == CameraType::None &&
+              !m_stopMotion->m_fujiError.isEmpty();
+  m_cameraStatusLabel->setStyleSheet(lost ? "color: #ff5050;" : "");
+  m_cameraStatusLabel->setWordWrap(lost);
+  m_cameraStatusLabel->setMinimumSize(0, 0);
+  m_cameraStatusLabel->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+  if (lost) {
+    m_cameraModeLabel->setText("");
+    m_cameraStatusLabel->setText(m_stopMotion->m_fujiError);
+    // the grid does not make room for wrapped text by itself: size it here
+    const int width = 300;
+    m_cameraStatusLabel->setFixedSize(
+        width, m_cameraStatusLabel->heightForWidth(width));
+    m_cameraStatusLabel->show();
+    return;
+  }
+
   if (m_stopMotion->m_currentCameraType == CameraType::None ||
       m_stopMotion->m_currentCameraType == CameraType::Web) {
     m_cameraModeLabel->setText("");

@@ -2060,6 +2060,7 @@ void StopMotion::captureDslrImage() {
 //-----------------------------------------------------------------------------
 
 void StopMotion::onFujiStatus(QString status) {
+  m_fujiError.clear();
   m_fujiStatus = status;
   emit fujiStatusChanged(status);
 }
@@ -2295,7 +2296,10 @@ void StopMotion::onFujiFailed(QString message) {
   emit captureComplete();
   emit liveViewChanged(false);
   onCameraChanged("");
-  DVGui::warning(message);
+  // in the panel, not in a window: that one could open out of sight and leave
+  // the whole application waiting for it
+  m_fujiError = message;
+  emit fujiStatusChanged(message);
 }
 
 //-----------------------------------------------------------------------------
