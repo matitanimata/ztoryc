@@ -247,6 +247,21 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🎥 Stop motion Fuji X-E2 — aperti al 22/12 (report `reviews/2026-12-22_reviewer_fuji.md`)
+
+> Fatto e collaudato il 22/12 (`5652298bd` … `02edcd545`): live view, scatto, anteprime e originali, tempo/diaframma/ISO,
+> fuoco col quadratino, bordo arancione, elenco salvato, avviso di camera persa.
+
+- [ ] **BLOCCA LA 0.23 — B1**: rifare a piena risoluzione un frame con anteprima, poi «Download originals», rimette la
+  foto vecchia (`stopmotion.cpp:2231`).
+- [ ] **BLOCCA LA 0.23 — B2**: cambiando scena durante il download la foto puo' finire nella scena nuova (`stopmotion.cpp:2090`).
+- [ ] Consigliati 3-12 della review (foto identificate solo dal numero, elenco che puo' perdersi, scatto fallito che
+  scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
+- [ ] Compilare e provare su **Windows e Linux** (mai fatto).
+- [ ] Prova lunga con la **finta batteria** (ordinata il 22/12).
+- [ ] Mano vicinissima: a volte verde ma sfocata — confrontare con l'app Fuji.
+- [ ] SCANOSS sui file della giornata (servizio sospeso); commento sull'identificativo del saluto (e' quello di libfuji).
+
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
 > ⏸️ **QUANDO: ULTIMO PASSO prima del rilascio della 1.0**, a 1.0 pronta (Franco, 20/12). Non proporlo prima:

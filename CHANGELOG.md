@@ -1,3 +1,23 @@
+## [2026-12-22] — Stop motion con la Fuji X-E2 via Wi-Fi
+
+Commit `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`.
+
+### Added
+- Cattura con la Fuji X (Wi-Fi): live view, scatto, anteprime durante la ripresa e originali scaricati dopo.
+- Impostazioni dal pannello: tempo, diaframma, compensazione, ISO, simulazione pellicola, bilanciamento del bianco.
+- Fuoco: pulsante Focus, punto spostato cliccando sul live view, blocco, quadratino verde/rosso.
+- Bordo arancione sui fotogrammi che hanno ancora l'anteprima; elenco degli originali salvato accanto alla scena.
+
+### Fixed
+- Fotocamera persa: scritta nel pannello invece di una finestra che poteva aprirsi fuori vista e bloccare l'app.
+- Rifare un fotogramma DSLR non aggiornava il livello.
+
+### Notes
+- Collaudato da Franco sulla X-E2. Il significato dello stato di fuoco (1 riuscito, 2 fallito) e' venuto ascoltando
+  l'app Fuji sulla rete della fotocamera.
+- **Aperti due bloccanti della review** (foto vecchia dopo una ripresa rifatta; download a cavallo di un cambio scena).
+- Mai compilato su Windows e Linux. Licenze OK, SCANOSS non eseguito (servizio sospeso).
+
 ## [2026-12-22] — Kitsu: clip rifiutata, il task torna com'era
 ### Fixed
 - Una clip che Kitsu rifiuta non lascia piu' il task in WFA e non ferma gli altri shot (`0b9c52701`). Il riquadro dice il motivo per
