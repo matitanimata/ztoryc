@@ -904,6 +904,11 @@ private:
   void uplAddPreview(const QString &taskId, const QString &commentId,
                      const QString &filePath, const QString &shot);
   void uplUploadFile(const QString &previewFileId, const QString &filePath);
+  // `failure`: why the upload is thought lost; the batch stops there, unless
+  // the clip turns out to be broken.
+  void uplCheckClip(const QString &previewFileId, const QString &failure);
+  void uplTakeBack();
+  void uplMirrorStatus();
   void uplSetMainPreview(const QString &previewFileId);  // -> shot thumbnail
   void uplFail(const QString &message);
 
@@ -916,6 +921,11 @@ private:
   int m_uplTtIdx = 0;
   int m_uplIndex = 0;
   int m_uplDone  = 0;
+  // The clip going up: its comment on Kitsu until Ztoryc has the same status,
+  // and the status the task had here when the comment was made.
+  QString    m_uplTaskId, m_uplCommentId;
+  TaskStatus m_uplLocalStatus = TaskStatus::Todo;
+  QDateTime  m_uplLocalByHandAt;
   QStringList m_uplNotSent;  // shots whose clip did not arrive, or is broken
 
   QNetworkAccessManager *m_nam = nullptr;
