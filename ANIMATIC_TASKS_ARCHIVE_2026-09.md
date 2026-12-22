@@ -3921,3 +3921,5 @@ Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco
   prima e l'upload continua; con un errore del server il task torna com'era e l'upload si ferma. Provato su ZTORYC-AI: rifiuto
   400, clip rotta, errore 500, cancellazione del commento che fallisce (`_script/run_ku.sh` con `REFUSE`/`BROKEN`, `proxy500.py`).
   Se la connessione cade e non si sa se la clip e' arrivata, il task resta in WFA come prima.
+
+- [x] 22/12 `4b684e8d7` — Stop motion Fuji, B1: «Download originals» non sovrascrive piu' un frame rifatto a piena risoluzione (collaudato da Franco: 26 rifatto, 27 scaricato).

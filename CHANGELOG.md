@@ -15,7 +15,7 @@ Commit `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`.
 ### Notes
 - Collaudato da Franco sulla X-E2. Il significato dello stato di fuoco (1 riuscito, 2 fallito) e' venuto ascoltando
   l'app Fuji sulla rete della fotocamera.
-- **Aperti due bloccanti della review** (foto vecchia dopo una ripresa rifatta; download a cavallo di un cambio scena).
+- I due bloccanti della review sono corretti (`4b684e8d7`): foto vecchia dopo una ripresa rifatta (collaudato) e download a cavallo di un cambio scena (non collaudato). Vista una volta un'anteprima uguale alla precedente.
 - Mai compilato su Windows e Linux. Licenze OK, SCANOSS non eseguito (servizio sospeso).
 
 ## [2026-12-22] — Kitsu: clip rifiutata, il task torna com'era
