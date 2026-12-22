@@ -2447,10 +2447,10 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 ### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
 
 - [ ] Non provati: messaggio di D: senza pannello Animatic; ora di Kitsu con l'orologio del Mac sfasato;
-  i nuovi testi dei riquadri di upload, mai visti a schermo.
-- [ ] **Dalla review del 22/12, da correggere prima del rilascio** (`reviews/2026-12-22_reviewer.md`): secondo upload durante il
-  primo (P2); Cancel nel roll che lascia la dissolvenza accorciata (P3); clip rotta su un server che converte in coda (P5);
-  minori: `#include <map>`, indice del panel, millisecondi di `byHandAt`.
+  i nuovi testi dei riquadri di upload e i due avvisi di «upload gia' in corso», mai visti a schermo; il tempo massimo
+  di attesa con un Kitsu che smette di rispondere.
+- [ ] Dalla review del 22/12 restano due casi rari: export per shot col render «multimedia» (aspetta fino al timeout,
+  `rendercommand.cpp:1024`); due cambi di stato in coda sullo stesso task quando il secondo invio fallisce.
 - Debito (piccolo): costante per `1 << 24`, helper unico per le durate dei panel, `recountShotOnAllBoards`; grosso:
   `ztoryanimatic.cpp` oltre 10.000 righe -> modulo `ztorypanelops.cpp`; `ztorytestmode.cpp` dietro un'opzione CMake.
 

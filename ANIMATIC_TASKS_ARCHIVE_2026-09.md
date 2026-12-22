@@ -3917,6 +3917,9 @@ Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco
   «Upload clips to Kitsu after export». Se il task e' Done si tiene lo stato del server, come fa gia'
   `keepServerStatus` nelle anteprime di review; attenzione alle automazioni, che scattano sui commenti.
   Aggiornare i due tooltip, che dicono «setting it to WFA».
+- [x] **FATTO 22/12, `956414726` (P2, P3, P5 e minori della review del 22/12).** Un secondo upload durante il primo non parte; una clip
+  che il server sta ancora convertendo si ricontrolla fino a due minuti; Cancel nel roll su una copia condivisa non cambia
+  niente; `byHandAt` in secondi interi, `#include <map>`, indice del panel ricontrollato. Provato dall'app su copie e su ZTORYC-AI.
 - [x] **FATTO 22/12, `0b9c52701` (P4 della review, deciso da Franco: sì).** Una clip rifiutata da Kitsu riporta il task allo stato di
   prima e l'upload continua; con un errore del server il task torna com'era e l'upload si ferma. Provato su ZTORYC-AI: rifiuto
   400, clip rotta, errore 500, cancellazione del commento che fallisce (`_script/run_ku.sh` con `REFUSE`/`BROKEN`, `proxy500.py`).

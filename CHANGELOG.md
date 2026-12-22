@@ -18,6 +18,18 @@ Commit `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`.
 - I due bloccanti della review sono corretti (`4b684e8d7`): foto vecchia dopo una ripresa rifatta (collaudato) e download a cavallo di un cambio scena (non collaudato). Vista una volta un'anteprima uguale alla precedente.
 - Mai compilato su Windows e Linux. Licenze OK, SCANOSS non eseguito (servizio sospeso).
 
+## [2026-12-22] — Ultimi punti della review prima della 0.23
+
+Commit `956414726`. Esce con la 0.23.
+
+### Fixed
+- **Kitsu, upload**: un secondo upload durante il primo non parte piu' (poteva mettere lo stato su un altro shot); un avviso lo dice.
+- **Kitsu che converte in coda**: Ztoryc aspetta l'esito fino a due minuti, cosi' una clip rotta non resta in WFA.
+- **Roll su una copia condivisa**: Cancel non lascia piu' la dissolvenza accorciata; con «Clone and Fit» ⌘Z rimette la copia condivisa.
+
+### Notes
+- Provato dall'app su copie e su ZTORYC-AI. Non provati: i due avvisi a schermo, il tempo massimo con un Kitsu che non risponde.
+
 ## [2026-12-22] — Kitsu: clip rifiutata, il task torna com'era
 ### Fixed
 - Una clip che Kitsu rifiuta non lascia piu' il task in WFA e non ferma gli altri shot (`0b9c52701`). Il riquadro dice il motivo per
