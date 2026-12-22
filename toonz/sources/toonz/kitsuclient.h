@@ -907,7 +907,7 @@ private:
   // `failure`: why the upload is thought lost; the batch stops there, unless
   // the clip turns out to be broken.
   void uplCheckClip(const QString &previewFileId, const QString &failure);
-  void uplTakeBack();
+  void uplTakeBack(const QString &why, bool stop);
   void uplMirrorStatus();
   void uplSetMainPreview(const QString &previewFileId);  // -> shot thumbnail
   void uplFail(const QString &message);

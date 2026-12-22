@@ -2888,7 +2888,7 @@ void KitsuClient::uplProcessNext() {
     if (u.kitsuShotId.isEmpty() || ttId.isEmpty() || taskId.isEmpty() ||
         statusId.isEmpty() || u.filePath.isEmpty() ||
         !QFileInfo::exists(u.filePath)) {
-      m_uplNotSent << u.shot;
+      m_uplNotSent << u.shot + tr(" (no task on Kitsu, or no movie)");
       ++m_uplIndex;
       continue;
     }
@@ -2904,10 +2904,9 @@ void KitsuClient::uplProcessNext() {
   m_uplStatusDirty = false;
   QString text = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
   if (!m_uplNotSent.isEmpty())
-    text = tr("%1 previews uploaded to Kitsu.\nNot uploaded (no task on Kitsu, "
-              "or a movie that cannot be read): %2")
+    text = tr("%1 previews uploaded to Kitsu.\nNot uploaded:\n%2")
                .arg(m_uplDone)
-               .arg(m_uplNotSent.join(", "));
+               .arg(m_uplNotSent.join("\n"));
   emit previewsUploaded(true, m_uplDone, text);
 }
 
@@ -2949,7 +2948,10 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
   connect(r, &QNetworkReply::finished, this, [this, r, filePath]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
-    if (r->error() != QNetworkReply::NoError) { uplFail(errorMessage(r, b)); return; }
+    if (r->error() != QNetworkReply::NoError) {
+      uplTakeBack(errorMessage(r, b), !refusedByKitsu(r));
+      return;
+    }
     const QJsonObject o = QJsonDocument::fromJson(b).object();
     // add-preview returns the created preview-file dict; id under "id", with
     // "preview_file_id" as a fallback for older Zou builds.
@@ -2997,7 +2999,7 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
                                 const QString &filePath) {
   QNetworkReply *r = postPreviewFile(previewFileId, filePath, uploadBase());
   if (!r) {
-    uplFail(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()));
+    uplTakeBack(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()), false);
     return;
   }
   connect(r, &QNetworkReply::finished, this,
@@ -3005,7 +3007,10 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
     r->deleteLater();
     const QByteArray b = r->readAll();
     if (r->error() != QNetworkReply::NoError) {
-      if (!answerLostNotUpload(r)) { uplFail(errorMessage(r, b)); return; }
+      if (!answerLostNotUpload(r)) {
+        uplTakeBack(errorMessage(r, b), !refusedByKitsu(r));
+        return;
+      }
       const QString lost = errorMessage(r, b);
       waitPreviewReady(previewFileId, uploadBase(),
                        [this, previewFileId, lost](bool ok, const QString &why) {
@@ -3029,7 +3034,7 @@ void KitsuClient::uplCheckClip(const QString &previewFileId,
     r->deleteLater();
     const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
     if (o.value("status").toString() == QLatin1String("broken")) {
-      uplTakeBack();
+      uplTakeBack(tr("the movie cannot be read"), false);
       return;
     }
     if (!failure.isEmpty()) { uplFail(failure); return; }
@@ -3041,26 +3046,31 @@ void KitsuClient::uplCheckClip(const QString &previewFileId,
   });
 }
 
-// A broken clip leaves nothing to review: the task goes back to the status it
-// had (Franco, 2026-12-22). Our comment is deleted, not followed by another
-// one: Kitsu takes the status of the comment before, the broken preview goes
-// with it, and no automation starts (they start on comments).
-void KitsuClient::uplTakeBack() {
+// A clip that is broken, or that Kitsu did not take, leaves nothing to review:
+// the task goes back to the status it had (Franco, 2026-12-22). Our comment is
+// deleted, not followed by another one: Kitsu takes the status of the comment
+// before, the broken preview goes with it, and no automation starts (they
+// start on comments).
+// `stop`: the trouble is not this clip (login, server), the others wait too.
+void KitsuClient::uplTakeBack(const QString &why, bool stop) {
   QNetworkReply *r = m_nam->deleteResource(authGet(
       "/api/data/tasks/" + m_uplTaskId + "/comments/" + m_uplCommentId,
       uploadBase()));
   armTimeout(r);
-  connect(r, &QNetworkReply::finished, this, [this, r]() {
+  connect(r, &QNetworkReply::finished, this, [this, r, why, stop]() {
     r->deleteLater();
     QString shot =
         m_uplIndex < m_uplQueue.size() ? m_uplQueue[m_uplIndex].shot : QString();
     if (r->error() == QNetworkReply::NoError)
       m_uplCommentId.clear();  // as if never sent: Ztoryc's status stays too
-    else {
-      shot += tr(" (its task stays in review)");
+    if (stop) { uplFail(why); return; }  // mirrors, if the comment is still there
+    // One line per shot, for who draws: without errorMessage's request path.
+    shot += " (" + why.section("  --  ", 0, 0);
+    if (!m_uplCommentId.isEmpty()) {
+      shot += tr("; its task stays in review");
       uplMirrorStatus();
     }
-    m_uplNotSent << shot;
+    m_uplNotSent << shot + ")";
     ++m_uplIndex;
     uplProcessNext();
   });

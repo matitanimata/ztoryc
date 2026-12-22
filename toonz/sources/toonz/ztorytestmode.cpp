@@ -1331,6 +1331,12 @@ static void runKitsuUploadTest(ZtoryModel *m) {
   };
   KitsuClient *k = KitsuClient::instance();
   k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  // A proxy that answers with errors, to try a server in trouble.
+  const QString url = qEnvironmentVariable("ZTORYC_KITSU_TEST_URL");
+  if (!url.isEmpty()) {
+    k->setBaseUrl(url);
+    k->setLocalUrl(QString());
+  }
   QObject::connect(k, &KitsuClient::previewsUploaded, qApp,
                    [dump](bool ok, int n, const QString &msg) {
                      fprintf(stderr, "[ZTORY] kitsuupload: finished ok=%d n=%d\n%s\n",
