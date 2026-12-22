@@ -40,6 +40,8 @@
 #include "iocommand.h"
 #include "tapp.h"
 #include "toonz/toonzscene.h"
+#include "toonz/sceneproperties.h"
+#include "toutputproperties.h"
 #include "toonz/txsheet.h"
 #include "toonz/txshcolumn.h"
 #include "toonz/txshcell.h"
@@ -59,6 +61,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -655,6 +658,13 @@ static void runExportSelectedTest(ZtoryModel *m, const QString &folder,
     }
     fprintf(stderr, "[ZTORY] exportselected: dialog not found\n");
   });
+  // ZTORYC_TEST_EXT: the output format, e.g. mp4 (the dialog reads it there).
+  const QString ext = qEnvironmentVariable("ZTORYC_TEST_EXT");
+  if (!ext.isEmpty()) {
+    TOutputProperties *prop = TApp::instance()->getCurrentScene()->getScene()
+                                  ->getProperties()->getOutputProperties();
+    prop->setPath(prop->getPath().withType(ext.toStdString()));
+  }
   board->exportAnimaticCmd();
   fprintf(stderr, "[ZTORY] exportselected: done, frames %d and %d\n",
           m->shot(0).totalDuration(), m->shot(2).totalDuration());
@@ -1297,7 +1307,20 @@ static void runPanelSectionsTest(ZtoryModel *m, const QString &folder) {
 // project: ZTORYC-AI). ZTORYC_KITSU_TOKEN is a session token,
 // ZTORYC_UPLOAD_FILES the clips, separated by ';'. Prints the local task
 // statuses before and after; the script reads Kitsu's.
+// Both Kitsu tests write on the server: they run only on the project named in
+// ZTORYC_KITSU_TEST_PROJECT (its Kitsu id), never on whatever scene is open.
+static bool kitsuTestProjectOk(ZtoryModel *m) {
+  const QString want = qEnvironmentVariable("ZTORYC_KITSU_TEST_PROJECT");
+  if (!want.isEmpty() && m->kitsuProjectId() == want) return true;
+  fprintf(stderr, "[ZTORY] kitsu test: REFUSED, this scene is on project '%s'\n",
+          qPrintable(m->kitsuProjectId()));
+  fflush(stderr);
+  _exit(5);
+  return false;
+}
+
 static void runKitsuUploadTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
   auto dump = [m](const char *when) {
     for (const ProjectShot &ps : m->projectShots())
       fprintf(stderr, "[ZTORY] kitsuupload: %s %s Storyboard=%s\n", when,
@@ -1341,6 +1364,7 @@ static void runKitsuUploadTest(ZtoryModel *m) {
 // session token from ZTORYC_KITSU_TOKEN. Prints each project shot's
 // description as the Sync will send it; the script reads Kitsu's.
 static void runKitsuSyncTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
   KitsuClient *k = KitsuClient::instance();
   k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
   QObject::connect(ZtoryKitsuSync::instance(), &ZtoryKitsuSync::finished, qApp,
@@ -1372,6 +1396,160 @@ static void runKitsuSyncTest(ZtoryModel *m) {
     _exit(3);
   });
   k->fetchTaskStatuses();
+}
+
+// «drift»: after an edit the panels of a shot must cover its column again. A
+// shot that never does would have them counted again at every change of the
+// scene (StoryboardPanel::recountDriftedPanels): dissolves, 1-frame panels.
+static void runDriftTest(ZtoryModel *m) {
+  ZtoryAnimaticPanel *animatic = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (!animatic) animatic = qobject_cast<ZtoryAnimaticPanel *>(w);
+  if (!animatic || m->shotCount() < 3) {
+    fprintf(stderr, "[ZTORY] drift: WRONG no Animatic, or fewer than 3 shots\n");
+    return;
+  }
+  auto check = [m](const char *when) {
+    QStringList rounds, who;
+    for (int round = 0; round < 4; round++) {
+      TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+      QElapsedTimer t;
+      t.start();
+      while (t.elapsed() < 150) qApp->processEvents(QEventLoop::AllEvents, 50);
+      TXsheet *top = TApp::instance()->getCurrentScene()->getScene()
+                         ->getChildStack()->getTopXsheet();
+      int off = 0;
+      who.clear();
+      for (int i = 0; i < m->shotCount(); i++) {
+        int start = 0, length = 0;
+        if (!ZtoryShotOps::shotTrueSpan(top, m->shot(i).xsheetColumn, start, length))
+          continue;
+        if (m->shot(i).totalDuration() == length) continue;
+        off++;
+        who << QString("%1 panels=%2 column=%3").arg(m->shot(i).label())
+                   .arg(m->shot(i).totalDuration()).arg(length);
+      }
+      rounds << QString::number(off);
+    }
+    fprintf(stderr, "[ZTORY] drift: %s %s: off per round %s %s\n",
+            who.isEmpty() ? "ok" : "WRONG", when, qPrintable(rounds.join(' ')),
+            qPrintable(who.join("; ")));
+  };
+  auto dissolve = [&](int shot, int frames) {
+    m->shotDocumentState().animaticVideoLocked = false;
+    QMetaObject::invokeMethod(animatic, "onTransitionChanged",
+                              Q_ARG(int, m->shot(shot).xsheetColumn),
+                              Q_ARG(int, m->shot(shot + 1).xsheetColumn),
+                              Q_ARG(int, frames));
+  };
+  check("opened");
+  dissolve(0, 12);
+  check("dissolve 0-1");
+  dissolve(1, 9);
+  check("dissolve 1-2, odd");
+  printDissolveState("two dissolves", filmFrames());
+  for (int p = 0; p < (int)m->shot(1).panels.size(); p++) {
+    animatic->changePanelDuration(m->shot(1).xsheetColumn, p, 1);
+    printDissolveState(qPrintable(QString("panel %1 to 1").arg(p)), filmFrames());
+    // Whole texts: panels that are counted as one must keep all of them.
+    for (const PanelData &pd : m->shot(1).panels)
+      fprintf(stderr, "[ZTORY] drift:    text at %d: %s\n", pd.startFrame,
+              qPrintable(pd.dialog.simplified()));
+    // The shot's first frames as the film shows them: is the drawing there?
+    int start = 0, length = 0;
+    ZtoryShotOps::shotTrueSpan(TApp::instance()->getCurrentXsheet()->getXsheet(),
+                               m->shot(1).xsheetColumn, start, length);
+    const QStringList film = filmFrames();
+    for (int r = 0; r < std::min(length, 4); r++)
+      fprintf(stderr, "[ZTORY] drift:    frame %d: %s\n", r,
+              qPrintable(film.value(start + r)));
+  }
+  check("shot 1 with 1-frame panels, between two dissolves");
+  dissolve(0, 0);
+  dissolve(1, 0);
+  check("dissolves removed");
+  printDissolveState("dissolves removed", filmFrames());
+  for (int k = 0; k < 4; k++) TUndoManager::manager()->undo();
+  check("two undo of the dissolves, two of the panels");
+  printDissolveState("four undo", filmFrames());
+  // The shot's edge, dragged: 2 frames, less than both halves.
+  auto edge = [&](const char *when) {
+    QMetaObject::invokeMethod(animatic, "onShotDurationChanged",
+                              Q_ARG(int, m->shot(1).xsheetColumn), Q_ARG(int, 1));
+    check(when);
+    printDissolveState(when, filmFrames());
+  };
+  edge("edge to 2 frames");
+  TUndoManager::manager()->undo();
+  check("edge, undo");
+  printDissolveState("edge, undo", filmFrames());
+  TUndoManager::manager()->redo();
+  check("edge, redo");
+  printDissolveState("edge, redo", filmFrames());
+  TUndoManager::manager()->undo();
+  int s0 = 0, l0 = 0, l1 = 0;
+  TXsheet *top = TApp::instance()->getCurrentXsheet()->getXsheet();
+  ZtoryShotOps::shotTrueSpan(top, m->shot(0).xsheetColumn, s0, l0);
+  ZtoryShotOps::shotTrueSpan(top, m->shot(1).xsheetColumn, s0, l1);
+  QMetaObject::invokeMethod(animatic, "onRollEdit",
+                            Q_ARG(int, m->shot(0).xsheetColumn), Q_ARG(int, 3),
+                            Q_ARG(int, m->shot(1).xsheetColumn),
+                            Q_ARG(int, l0 + l1 - 3));
+  check("roll, first shot to 3 frames");
+  printDissolveState("roll", filmFrames());
+  TUndoManager::manager()->undo();
+  check("roll, undo");
+  printDissolveState("roll, undo", filmFrames());
+  for (int p = 0; p < (int)m->shot(1).panels.size(); p++)
+    animatic->changePanelDuration(m->shot(1).xsheetColumn, p, 1);
+  check("1-frame panels, no dissolve");
+  dissolve(0, 6);
+  check("dissolve asked on the short shot");
+  TUndoManager::manager()->undo();
+  check("undo");
+  fprintf(stderr, "[ZTORY] drift: finished\n");
+}
+
+// «sceneswitch»: opens the scenes of ZTORYC_TEST_SCENES (';' between them, of
+// other projects too), then a new scene, then closes the app as ⌘Q does. The
+// model holds the shot columns: none of the previous scene may stay behind.
+static void runSceneSwitchTest(ZtoryModel *m) {
+  auto check = [m](const QString &when) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 2500) qApp->processEvents(QEventLoop::AllEvents, 50);
+    TXsheet *top = TApp::instance()->getCurrentScene()->getScene()
+                       ->getChildStack()->getTopXsheet();
+    int columns = 0, stale = 0;
+    for (int c = 0; c < top->getColumnCount(); c++)
+      if (ZtoryShotOps::columnSubXsheet(top, c)) columns++;
+    for (int i = 0; i < m->shotCount(); i++)
+      if (!m->shotPtrForColumn(m->shot(i).xsheetColumn)) stale++;
+    fprintf(stderr, "[ZTORY] sceneswitch: %s %s: %d shots, %d shot columns, %d stale\n",
+            stale || m->shotCount() > columns ? "WRONG" : "ok", qPrintable(when),
+            m->shotCount(), columns, stale);
+    fflush(stderr);
+  };
+  check("first");
+  const QStringList scenes =
+      qEnvironmentVariable("ZTORYC_TEST_SCENES").split(';', Qt::SkipEmptyParts);
+  for (const QString &path : scenes) {
+    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+    const bool ok = IoCmd::loadScene(TFilePath(path.toStdWString()), false, false);
+    check(QFileInfo(path).fileName() + (ok ? "" : " NOT LOADED"));
+  }
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  IoCmd::newScene();
+  check("new scene");
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  fprintf(stderr, "[ZTORY] sceneswitch: closing\n");
+  fflush(stderr);
+  QTimer::singleShot(30000, qApp, []() {
+    fprintf(stderr, "[ZTORY] sceneswitch: WRONG still open\n");
+    fflush(stderr);
+    _exit(3);
+  });
+  if (QWidget *w = TApp::instance()->getMainWindow()) w->close();
 }
 
 static void ztoryArmSceneTest() {
@@ -1976,6 +2154,16 @@ static void ztoryArmSceneTest() {
       }
       if (action == "kitsuupload") {
         runKitsuUploadTest(m);  // exits by itself when the upload ends
+        return;
+      }
+      if (action == "sceneswitch") {
+        runSceneSwitchTest(m);  // closes the app by itself
+        return;
+      }
+      if (action == "drift") {
+        runDriftTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;
       }
       if (action == "panelduration") {

@@ -948,7 +948,14 @@ void RenderCommand::onPreview() { doRender(true); }
 
 //---------------------------------------------------------
 
+// Ztoryc: did the last output render start? Refused (a file that cannot be
+// written, no folder, another render) it never signals renderFinished, and an
+// export that renders shot after shot must not wait for it.
+static bool s_outputRenderStarted = false;
+bool ztoryOutputRenderStarted() { return s_outputRenderStarted; }
+
 void RenderCommand::doRender(bool isPreview) {
+  if (!isPreview) s_outputRenderStarted = false;
   if (!isPreview && RenderListener::s_active > 0) {
     // One output render at a time (Franco, 2026-10-02: «il secondo render non
     // deve proprio partire»). The count goes down on completion, on cancel
@@ -1013,6 +1020,8 @@ void RenderCommand::doRender(bool isPreview) {
 
     else
       rasterRender(isPreview);
+    if (!isPreview)
+      s_outputRenderStarted = m_multimediaRender || RenderListener::s_active > 0;
   } catch (TException &e) {
     DVGui::warning(QString::fromStdString(::to_string(e.getMessage())));
   } catch (...) {

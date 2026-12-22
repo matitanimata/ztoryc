@@ -20,6 +20,8 @@
 #include "kitsuclient.h"  // post-export upload to Kitsu
 #include "ztorykitsusync.h"
 
+extern bool ztoryOutputRenderStarted();  // rendercommand.cpp
+
 // QXlsx (vendored, MIT) — production spreadsheet export.
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
@@ -3066,6 +3068,7 @@ void StoryboardPanel::restoreCarriedPreview(int si, int pi) {
 }
 
 void StoryboardPanel::clearShots() {
+  m_recountTried.clear();
   // Clear the path FIRST so that any saveZtoryc() that fires while widgets are
   // being destroyed (e.g. QTextEdit focusOut events during delete) returns early
   // instead of writing stale data to the new scene's file.
@@ -5674,7 +5677,15 @@ void StoryboardPanel::recountDriftedPanels() {
         m_shots[i].panels[pi]->setDuration(data.panels[pi].duration);
       continue;
     }
+    // Counted already with these very numbers, and still apart: another count
+    // would say the same, at every change of the scene.
+    const std::pair<int, int> now(dur, data.totalDuration());
+    const auto tried = m_recountTried.find(&data);
+    if (m_shots[i].panels.size() == data.panels.size() &&
+        tried != m_recountTried.end() && tried->second == now)
+      continue;
     detectAndUpdatePanels(i);
+    m_recountTried[&data] = {dur, data.totalDuration()};
     detected = true;
   }
   if (detected) QTimer::singleShot(0, this, &StoryboardPanel::onRefreshPreviews);
@@ -7078,15 +7089,22 @@ void StoryboardPanel::onDurationChanged(int shotIdx, int panelIdx, int frames) {
   };
   const std::vector<int> shown = lengths();
   detectAndUpdatePanels(shotIdx);
-  bool done = false;
-  if (lengths() == shown)
+  bool done = false, noAnimatic = false;
+  if (lengths() == shown) {
+    noAnimatic = true;
     for (QWidget *w : QApplication::allWidgets())
       if (auto *animatic = qobject_cast<ZtoryAnimaticPanel *>(w)) {
-        done = animatic->changePanelDuration(col, panelIdx, frames);
+        noAnimatic = false;
+        done       = animatic->changePanelDuration(col, panelIdx, frames);
         break;
       }
+  }
   // Refused, cancelled: the field goes back to the real length.
   if (!done) recountShot(col);
+  if (noAnimatic)
+    DVGui::warning(tr("The length of a panel is changed through the Animatic, "
+                      "and no room has an Animatic panel.\nAdd one from the "
+                      "Panels menu and try again."));
 }
 
 void StoryboardPanel::commitTextUndo() {
@@ -9856,8 +9874,7 @@ void StoryboardPanel::onExportAnimatic() {
   kitsuUploadCheck->setVisible(ZtoryModel::instance()->useKitsu());
   kitsuUploadCheck->setToolTip(
       tr("After exporting one clip per shot, upload each clip to its shot's task\n"
-         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA;\n"
-         "a task already Done keeps its status.\n"
+         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA.\n"
          "Requires 'One clip per shot' and a project linked to Kitsu."));
   kitsuUploadCheck->setEnabled(false);
   connect(radioEach, &QRadioButton::toggled, kitsuUploadCheck,
@@ -10175,6 +10192,7 @@ void StoryboardPanel::onExportAnimatic() {
       onlySelected ? selectedShots() : std::vector<int>();
   if (onlySelected && chosenShots.empty()) return;
   QStringList exportedClips;
+  QStringList staleClips;  // the file there is from an earlier export
   QString outDir = folderEdit->text();
   // Read once: while the shots render, the dialog's poll copies each shot's
   // output path into nameEdit, and the .fcpxml took the last shot's name
@@ -10382,10 +10400,18 @@ void StoryboardPanel::onExportAnimatic() {
       // Block until this shot's render completes.  A timeout guards against the
       // pathological case where a render never signals completion (e.g. it
       // failed to start) so the export can never wedge the UI permanently.
+      const QString clipFile = QDir(outDir).filePath(fname);
+      const QFileInfo oldClip(clipFile);
+      const QDateTime oldTime =
+          oldClip.exists() ? oldClip.lastModified() : QDateTime();
+      bool rendered = false;  // false = timed out
       QEventLoop renderLoop;
       QMetaObject::Connection conn =
           connect(ZtoryModel::instance(), &ZtoryModel::renderFinished,
-                  &renderLoop, &QEventLoop::quit);
+                  &renderLoop, [&renderLoop, &rendered]() {
+                    rendered = true;
+                    renderLoop.quit();
+                  });
       QTimer renderTimeout;
       renderTimeout.setSingleShot(true);
       connect(&renderTimeout, &QTimer::timeout, &renderLoop, &QEventLoop::quit);
@@ -10393,12 +10419,22 @@ void StoryboardPanel::onExportAnimatic() {
       // The frames' fx trees are built inside MI_Render: visibility can go back.
       for (TXshColumn *column : hiddenCols) column->setPreviewVisible(true);
       renderTimeout.start(30 * 60 * 1000);  // 30-min safety cap per shot
-      renderLoop.exec();
+      if (!rendered && ztoryOutputRenderStarted()) renderLoop.exec();
       disconnect(conn);
-      const QString clipFile = QDir(outDir).filePath(fname);
-      if (QFileInfo::exists(clipFile)) exportedClips << clipFile;
+      // Only a clip written by THIS render: after a failed one, the file of an
+      // earlier export was still there and went to Kitsu as new.
+      const QFileInfo newClip(clipFile);
+      if (rendered && newClip.exists() && newClip.lastModified() != oldTime)
+        exportedClips << clipFile;
+      else if (oldTime.isValid())  // never set for an image sequence
+        staleClips << shotNum;
     }
   }
+
+  if (!staleClips.isEmpty())
+    DVGui::warning(tr("Not rendered: %1.\nThe clip in the folder is from an "
+                      "earlier export.")
+                       .arg(staleClips.join(", ")));
 
   // DaVinci/NLE handoff: write an FCPXML referencing the per-shot clips (the
   // same naming as the per-shot render), in shot order with cumulative offsets.

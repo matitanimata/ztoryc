@@ -375,6 +375,8 @@ struct Shot {
   int  currentShotIndex() const;
   void detectAndUpdatePanels(int shotIdx);
   void recountDriftedPanels();
+  // By shot: column length and panels' sum after the last recount.
+  std::map<const ShotData *, std::pair<int, int>> m_recountTried;
   // After a shot operation: bring m_shots in line with the scene's shot
   // columns by IDENTITY (the sub-scene each one exposes) — keep, move, add,
   // drop — instead of rebuilding the whole Board. false = not attempted

@@ -1024,6 +1024,8 @@ public slots:
   bool resolveSharedShotsForDissolve(TXsheet *xsh, int colA, int colB,
                                      int frames,
                                      std::unique_ptr<TUndoScopedBlock> &cloneUndo);
+  void fitDissolvesToLength(int col, int newLength,
+                            std::unique_ptr<TUndoScopedBlock> *block = nullptr);
   bool askAboutCopies(TXsheet *mainXsh, int col, std::vector<int> *copies);
   // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
   void fitLastPanelToOut(const std::vector<int> &cols);
