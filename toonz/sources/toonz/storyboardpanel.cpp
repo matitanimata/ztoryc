@@ -2455,6 +2455,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
     }
     updateNumberingLock();
   });
+  m_numberingBtn->setObjectName("numberingConfigBtn");
   connect(m_numberingBtn, &QToolButton::clicked,
           this, &StoryboardPanel::onNumberingConfig);
   updateNumberingLock();  // freeze numbering if the storyboard is locked
@@ -7377,8 +7378,9 @@ void StoryboardPanel::onNumberingConfig() {
 
   // Style
   auto *styleCB = new QComboBox(&dlg);
-  styleCB->addItem(tr("Simple   (sh010, sh020…)"));
-  styleCB->addItem(tr("Sequence  (sq01_sh010…)"));
+  const QString px = cfg.shotPrefix;
+  styleCB->addItem(tr("Simple   (%1, %2…)").arg(px + "010", px + "020"));
+  styleCB->addItem(tr("Sequence  (sq01_%1…)").arg(px + "010"));
   styleCB->setCurrentIndex((int)cfg.style);
   lay->addWidget(new QLabel(tr("Style:"), &dlg),    0, 0);
   lay->addWidget(styleCB,                            0, 1, 1, 3);
@@ -7386,6 +7388,11 @@ void StoryboardPanel::onNumberingConfig() {
   // Shot prefix
   auto *shotPxFld = new QLineEdit(cfg.shotPrefix, &dlg);
   shotPxFld->setMaximumWidth(60);
+  // Chosen when the storyboard is created and then fixed (Franco, 2026-12-22):
+  // changing it here renamed every shot at once, and on Kitsu at the next push.
+  shotPxFld->setEnabled(false);
+  shotPxFld->setToolTip(
+      tr("Chosen when the storyboard is created: it cannot be changed later."));
   lay->addWidget(new QLabel(tr("Shot prefix:"), &dlg), 1, 0);
   lay->addWidget(shotPxFld, 1, 1);
 
@@ -7451,7 +7458,6 @@ void StoryboardPanel::onNumberingConfig() {
 
   // Apply changes
   cfg.style       = (NumberingConfig::Style)styleCB->currentIndex();
-  cfg.shotPrefix  = shotPxFld->text().trimmed().isEmpty() ? "sh" : shotPxFld->text().trimmed();
   cfg.seqPrefix   = seqPxFld->text().trimmed().isEmpty()  ? "sq" : seqPxFld->text().trimmed();
   cfg.step             = stepSB->value();
   cfg.padding          = padSB->value();

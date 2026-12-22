@@ -6,6 +6,7 @@
 // headers only for them (review 0.17, M10).  Registered with
 // Q_COREAPP_STARTUP_FUNCTION, so nothing calls into this file.
 
+#include "startuppopup.h"
 #include "kitsuclient.h"
 #include "ztorykitsusync.h"
 #include "ztorymodel.h"
@@ -85,6 +86,7 @@
 #include <QTextStream>
 #include <QCryptographicHash>
 #include <QTimer>
+#include <QToolTip>
 #include <QWidget>
 
 #include <cstdio>  // fprintf
@@ -1572,6 +1574,82 @@ static void runDriftTest(ZtoryModel *m) {
   fprintf(stderr, "[ZTORY] drift: finished\n");
 }
 
+// «shotprefix»: a storyboard created from the popup with ZTORYC_TEST_PREFIX,
+// one shot added, saved; then the numbering dialog, where it must be locked.
+static void runShotPrefixTest() {
+  qApp->setProperty("ztoryKeepDialogs", true);
+  ZtoryModel *m  = ZtoryModel::instance();
+  auto *popup    = new StartupPopup(StartupPopup::CreateMode);
+  popup->show();
+  qApp->processEvents();
+  auto *prefix = popup->findChild<QComboBox *>("shotPrefixCB");
+  auto *name   = qobject_cast<QLineEdit *>(popup->focusWidget());
+  QPushButton *create = nullptr;
+  for (QPushButton *b : popup->findChildren<QPushButton *>())
+    if (b->isVisible() && b->text().contains("Create")) create = b;
+  if (!prefix || !name || !create) {
+    fprintf(stderr, "[ZTORY] shotprefix: popup not as expected %d %d %d\n",
+            !!prefix, !!name, !!create);
+    _exit(1);
+  }
+  fprintf(stderr, "[ZTORY] shotprefix: proposed '%s'\n",
+          qPrintable(prefix->currentText()));
+  const QString wanted = qEnvironmentVariable("ZTORYC_TEST_PREFIX");
+  if (!wanted.isEmpty()) prefix->setCurrentText(wanted);
+  for (QComboBox *c : popup->findChildren<QComboBox *>())
+    if (c->itemText(0).startsWith("Simple"))
+      fprintf(stderr, "[ZTORY] shotprefix: examples '%s' '%s'\n",
+              qPrintable(c->itemText(0)), qPrintable(c->itemText(1)));
+  popup->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_create.png");
+  if (auto *help = popup->findChild<QAbstractButton *>("shotPrefixHelp")) {
+    help->click();
+    qApp->processEvents();
+    fprintf(stderr, "[ZTORY] shotprefix: help %d '%s'\n", QToolTip::isVisible(),
+            qPrintable(QToolTip::text().left(40).simplified()));
+    for (QWidget *w : QApplication::topLevelWidgets())
+      if (w->isVisible() && w->inherits("QTipLabel"))
+        w->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_help.png");
+    QToolTip::hideText();
+  }
+  name->setText("prefix_test");
+  // It saves too: the «Connect to the Production Tracker?» box is closed.
+  qApp->setProperty("ztoryKeepDialogs", false);
+  create->click();
+  QTimer::singleShot(4000, qApp, [m]() {
+    StoryboardPanel *board = nullptr;
+    for (QWidget *w : QApplication::allWidgets())
+      if (auto *b = qobject_cast<StoryboardPanel *>(w))
+        if (!board || b->isVisible()) board = b;
+    if (!board) { fprintf(stderr, "[ZTORY] shotprefix: no Board\n"); _exit(1); }
+    QMetaObject::invokeMethod(board, "onAddShot");
+    qApp->processEvents();
+    const bool saved = IoCmd::saveAll();
+    qApp->setProperty("ztoryKeepDialogs", true);
+    for (int i = 0; i < m->shotCount(); i++)
+      fprintf(stderr, "[ZTORY] shotprefix: shot %d '%s'\n", i,
+              qPrintable(m->shot(i).shotLabel));
+    fprintf(stderr, "[ZTORY] shotprefix: saved %d\n", saved);
+    QTimer::singleShot(500, qApp, []() {
+      QWidget *dlg = QApplication::activeModalWidget();
+      if (!dlg) { fprintf(stderr, "[ZTORY] shotprefix: no dialog\n"); _exit(1); }
+      for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+        fprintf(stderr, "[ZTORY] shotprefix: field '%s' enabled %d\n",
+                qPrintable(e->text()), e->isEnabled());
+      dlg->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_config.png");
+      static_cast<QDialog *>(dlg)->accept();
+    });
+    if (auto *b = board->findChild<QAbstractButton *>("numberingConfigBtn"))
+      b->click();
+    else
+      fprintf(stderr, "[ZTORY] shotprefix: no numbering button\n");
+    fprintf(stderr, "[ZTORY] shotprefix: after OK prefix '%s' first '%s'\n",
+            qPrintable(m->numberingConfig().shotPrefix),
+            m->shotCount() ? qPrintable(m->shot(0).shotLabel) : "-");
+    fflush(stderr);
+    _exit(0);
+  });
+}
+
 // «sceneswitch»: opens the scenes of ZTORYC_TEST_SCENES (';' between them, of
 // other projects too), then a new scene, then closes the app as ⌘Q does. The
 // model holds the shot columns: none of the previous scene may stay behind.
@@ -2339,6 +2417,10 @@ static void ztoryArmSceneTest() {
           }
         printDissolveState("by hand", filmFrames());
         fflush(stderr);
+        return;
+      }
+      if (action == "shotprefix") {
+        runShotPrefixTest();
         return;
       }
       if (action == "probe") {  // look only: nothing is written

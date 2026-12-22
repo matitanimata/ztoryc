@@ -100,7 +100,9 @@ public:
   QComboBox *m_numberingStyleCB;
   QSpinBox *m_numberingStepSB;
   QLineEdit *m_seqPrefixFld;
-  QLineEdit *m_shotPrefixFld;
+  QComboBox *m_shotPrefixCB;  // sh / sc, or a typed one: fixed after creation
+  void updateNumberingExamples();
+  void proposeShotPrefix();
   QSpinBox *m_numPaddingSB;
   QSpinBox *m_startNumberSB;
   QSpinBox *m_initialShotCountSB;

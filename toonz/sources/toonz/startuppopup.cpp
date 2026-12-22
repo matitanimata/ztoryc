@@ -64,6 +64,9 @@
 #include <QDateTime>
 #include <QScrollBar>
 #include <QMouseEvent>
+#include <QXmlStreamReader>
+#include <QToolButton>
+#include <QToolTip>
 #include <QDesktopServices>
 #include <QCloseEvent>
 #include <QCheckBox>
@@ -444,9 +447,49 @@ StartupPopup::StartupPopup(Mode mode)
 
       numLay->addWidget(new QLabel(tr("Shot prefix:")), 1, 0,
                         Qt::AlignRight | Qt::AlignVCenter);
-      m_shotPrefixFld = new QLineEdit("sh", m_numberingBox);
-      m_shotPrefixFld->setMaximumWidth(40);
-      numLay->addWidget(m_shotPrefixFld, 1, 1);
+      m_shotPrefixCB = new QComboBox(m_numberingBox);
+      m_shotPrefixCB->setObjectName("shotPrefixCB");
+      m_shotPrefixCB->setEditable(true);
+      m_shotPrefixCB->setInsertPolicy(QComboBox::NoInsert);
+      m_shotPrefixCB->setCompleter(nullptr);  // it would turn «SH» into «sh»
+      m_shotPrefixCB->addItems({"sh", "sc"});
+      m_shotPrefixCB->setFixedWidth(70);
+      const QString shotOrScene =
+          tr("Shot or scene?\n\n"
+             "Strictly speaking, one camera setup is a shot, and a scene is "
+             "made of several shots:\nthis is why Ztoryc says \"shot\" "
+             "everywhere. In animation, though, a shot is commonly\ncalled a "
+             "scene: if that is what you are used to, choose sc and your shots "
+             "will be\nnamed sc010, sc020... You can also type a prefix of your "
+             "own.\n\n"
+             "It only changes the names, and it cannot be changed once the "
+             "storyboard is created.");
+      m_shotPrefixCB->setToolTip(shotOrScene);
+      auto *prefixHelp = new QToolButton(m_numberingBox);
+      prefixHelp->setObjectName("shotPrefixHelp");
+      prefixHelp->setText("?");
+      prefixHelp->setFixedSize(20, 20);
+      prefixHelp->setStyleSheet(
+          "QToolButton{border:1px solid #888;border-radius:10px;}"
+          "QToolButton:hover{background:#555;}");
+      prefixHelp->setFocusPolicy(Qt::NoFocus);
+      prefixHelp->setToolTip(shotOrScene);
+      // A click shows it at once: not everybody waits for a tooltip.
+      connect(prefixHelp, &QToolButton::clicked, this,
+              [prefixHelp, shotOrScene]() {
+                QToolTip::showText(
+                    prefixHelp->mapToGlobal(QPoint(0, prefixHelp->height())),
+                    shotOrScene, prefixHelp, QRect(), 30000);
+              });
+      auto *prefixLay = new QHBoxLayout();
+      prefixLay->setContentsMargins(0, 0, 0, 0);
+      prefixLay->setSpacing(4);
+      prefixLay->addWidget(m_shotPrefixCB);
+      prefixLay->addWidget(prefixHelp);
+      prefixLay->addStretch(1);
+      numLay->addLayout(prefixLay, 1, 1);
+      connect(m_shotPrefixCB, &QComboBox::currentTextChanged, this,
+              [this]() { updateNumberingExamples(); });
 
       numLay->addWidget(new QLabel(tr("Step:")), 1, 2, Qt::AlignRight);
       m_numberingStepSB = new QSpinBox(m_numberingBox);
@@ -722,6 +765,7 @@ StartupPopup::StartupPopup(Mode mode)
 void StartupPopup::showEvent(QShowEvent *) {
   loadPresetList();
   updateProjectCB();
+  proposeShotPrefix();
 
   // Show/hide tab bar and side panels based on mode.
   switch (m_mode) {
@@ -1553,7 +1597,8 @@ void StartupPopup::onCreateButton() {
     int step       = m_numberingStepSB->value();
     int padding    = m_numPaddingSB->value();
     int startNum   = m_startNumberSB->value();
-    QString shotPx = m_shotPrefixFld->text();
+    QString shotPx = m_shotPrefixCB->currentText().trimmed();
+    if (shotPx.isEmpty()) shotPx = "sh";
     bool isSeq     = (m_numberingStyleCB->currentIndex() == 1);
     QString seqPx  = m_seqPrefixFld->text();
 
@@ -1695,6 +1740,45 @@ void StartupPopup::setupProjectChange() {
   if (m_shotCB && m_workflowCB && m_workflowCB->currentIndex() >= 1 &&
       m_workflowCB->currentIndex() <= 3)
     refreshShotChoices();
+  proposeShotPrefix();
+}
+
+//-----------------------------------------------------------------------------
+
+// The examples of the numbering styles, with the prefix chosen below them.
+void StartupPopup::updateNumberingExamples() {
+  QString px = m_shotPrefixCB->currentText().trimmed();
+  if (px.isEmpty()) px = "sh";
+  // The number goes in with the prefix: «%1010» would be placeholder 10.
+  m_numberingStyleCB->setItemText(
+      0, tr("Simple  (%1, %2, %3...)").arg(px + "010", px + "020", px + "030"));
+  m_numberingStyleCB->setItemText(
+      1, tr("Sequence  (sq01_%1, sq01_%2...)").arg(px + "010", px + "020"));
+}
+
+//-----------------------------------------------------------------------------
+
+// A new storyboard starts with the prefix its project already uses, so that the
+// Production Tracker does not mix sh and sc. Read from the file and not through
+// the model: loadProjectDb() here would replace the data of the open scene.
+void StartupPopup::proposeShotPrefix() {
+  QString px = "sh";
+  QFile f(ZtoryModel::instance()->projectDbPath());
+  if (f.open(QIODevice::ReadOnly)) {
+    static const QRegularExpression head("^(\\D+)\\d");
+    QXmlStreamReader xml(&f);
+    while (!xml.atEnd()) {
+      if (xml.readNext() != QXmlStreamReader::StartElement ||
+          xml.name() != QLatin1String("shot"))
+        continue;
+      const auto m =
+          head.match(xml.attributes().value("label").toString().trimmed());
+      if (!m.hasMatch()) continue;
+      px = m.captured(1);
+      break;
+    }
+  }
+  m_shotPrefixCB->setCurrentText(px);
 }
 
 //-----------------------------------------------------------------------------
