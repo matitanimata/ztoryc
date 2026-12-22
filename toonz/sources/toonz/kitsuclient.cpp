@@ -3484,18 +3484,16 @@ void KitsuClient::isLocalNewer(const QString &taskId, const QDateTime &localAt,
     t.setTimeSpec(Qt::UTC);
     return t;
   };
-  // Refused (permissions, task gone): not newer. No answer at all: fail.
-  auto refused = [](QNetworkReply *r) {
-    return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 400;
-  };
+  // Refused (permissions, task gone): not newer. No answer, or a server in
+  // trouble: fail, or a status set by hand would be lost to it.
   QNetworkReply *r = m_nam->get(authGet("/api/data/tasks/" + taskId));
   armTimeout(r);
   connect(r, &QNetworkReply::finished, this,
-          [this, r, taskId, localAt, done, fail, utc, refused]() {
+          [this, r, taskId, localAt, done, fail, utc]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
     if (r->error() != QNetworkReply::NoError) {
-      if (refused(r)) done(false); else fail(errorMessage(r, b));
+      if (refusedByKitsu(r)) done(false); else fail(errorMessage(r, b));
       return;
     }
     const QJsonObject task = QJsonDocument::fromJson(b).object();
@@ -3511,11 +3509,11 @@ void KitsuClient::isLocalNewer(const QString &taskId, const QDateTime &localAt,
         m_nam->get(authGet("/api/data/tasks/" + taskId + "/comments"));
     armTimeout(c);
     connect(c, &QNetworkReply::finished, this,
-            [this, c, task, local, done, fail, utc, refused]() {
+            [this, c, task, local, done, fail, utc]() {
       c->deleteLater();
       const QByteArray cb = c->readAll();
       if (c->error() != QNetworkReply::NoError) {
-        if (refused(c)) done(false); else fail(errorMessage(c, cb));
+        if (refusedByKitsu(c)) done(false); else fail(errorMessage(c, cb));
         return;
       }
       // Newest first. A comment may repeat the status (a new preview, a note):
