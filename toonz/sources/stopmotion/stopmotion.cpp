@@ -398,6 +398,7 @@ StopMotion::~StopMotion() {
 //-----------------------------------------------------------------------------
 
 void StopMotion::onSceneSwitched() {
+  ++m_fujiSceneCount;
   m_fujiPreviewFiles.clear();
   loadFujiPending();
   emit fujiPendingChanged();
@@ -1767,6 +1768,11 @@ bool StopMotion::importImage() {
   if (m_currentCameraType != CameraType::Web) {
     TSystem::copyFile(fullResFile, tempFile);
     TSystem::deleteFile(tempFile);
+    // a frame shot again: the original of the earlier shot must not come back
+    // over it. Its entry keeps its place, to count the photos on the card.
+    for (FujiPending &pending : m_fujiPending)
+      if (pending.fullResFile == fullResFile) pending.fullResFile = TFilePath();
+    m_fujiPreviewFiles.clear();
 
     if (TSystem::doesExistFileOrLevel(TFilePath(tempRaw))) {
       TSystem::copyFile(fullResRawFile, tempRaw);
@@ -2082,13 +2088,15 @@ void StopMotion::downloadFujiOriginals() {
   if (m_currentCameraType != CameraType::FujiWifi || !m_fuji->isReady() ||
       m_fuji->isBusy() || m_fujiPending.empty())
     return;
+  m_fujiDownloadScene = m_fujiSceneCount;
   m_fuji->downloadLast((int)m_fujiPending.size(), m_fujiBaseCount);
 }
 
 //-----------------------------------------------------------------------------
 
 void StopMotion::onFujiOriginal(QByteArray jpeg) {
-  if (m_fujiPending.empty()) return;
+  // a photo still on its way when the scene changed: it stays in that list
+  if (m_fujiDownloadScene != m_fujiSceneCount || m_fujiPending.empty()) return;
   FujiPending pending = m_fujiPending.front();
   m_fujiPending.erase(m_fujiPending.begin());
   m_fujiBaseCount++;

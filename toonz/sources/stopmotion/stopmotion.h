@@ -128,6 +128,8 @@ public:
   void loadFujiPending();
   // the scene the list belongs to, and what is known about the originals
   ToonzScene *m_fujiPendingScene = nullptr;
+  // counts the scenes opened: originals asked for in one must not land in another
+  int m_fujiSceneCount = 0, m_fujiDownloadScene = 0;
   QHash<QString, bool> m_fujiPreviewFiles;
   bool getFujiPreviews();
   FujiWifiCamera *getFujiCamera() { return m_fuji; }
