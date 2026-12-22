@@ -1,146 +1,272 @@
+#!/usr/bin/env python3
+"""Fujifilm X-E2 Wi-Fi bridge: live view as MJPEG on localhost, remote shutter.
+
+Protocol facts taken from https://github.com/hkr/fuji-cam-wifi-tool (public
+domain, tested by its author on an X-T10). NOT yet verified on an X-E2: every
+message is logged in hex under logs/ so the first real test can be diagnosed.
+Python 3 standard library only.
+"""
+import argparse
+import os
 import socket
 import struct
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-FUJI_IP = "192.168.0.1"
-CMD_PORT = 55740
-STREAM_PORT = 55742
-LOCAL_HTTP_PORT = 8080
+CMD_PORT, EVENT_PORT, STREAM_PORT = 55740, 55741, 55742
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-latest_frame = None
-frame_lock = threading.Lock()
+# Registration: message 01 00 00 00, a fixed version word and a client GUID.
+HELLO = bytes.fromhex("01000000f2e4538fada5485d87b27f0bd3d5ded00278a8c0")
+
 running = True
+latest = (0, None)  # (frame number, jpeg)
+frame_ready = threading.Condition()
+log_file = None
 
-def build_packet(pkt_type, payload=b""):
-    return struct.pack("<II", 8 + len(payload), pkt_type) + payload
 
-def send_ptp_cmd(sock, op_code, tx_id, params=()):
-    payload = struct.pack("<IHII", 1, op_code, tx_id, *params[:1])
-    if len(params) > 1:
-        payload += struct.pack("<" + "I" * (len(params) - 1), *params[1:])
-    sock.sendall(build_packet(6, payload))
-    time.sleep(0.08)
-    try:
-        return sock.recv(4096)
-    except socket.timeout:
-        return b""
+def log(text, data=None):
+    if data is not None:
+        text += f" [{len(data)}] {data[:64].hex(' ')}"
+    log_file.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+    log_file.flush()
 
-def connect_xe2():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(5.0)
-    sock.connect((FUJI_IP, CMD_PORT))
 
-    # 1. Handshake PTP/IP
-    guid = b"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
-    name = "MacMiniM4".encode("utf-16le") + b"\x00\x00"
-    init_payload = guid + name + struct.pack("<I", 0x00010000)
-    sock.sendall(build_packet(1, init_payload))
-    if len(sock.recv(1024)) < 12:
-        raise ConnectionError("Handshake rifiutato dalla X-E2.")
+def recv_exact(sock, size):
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise ConnectionError("connessione chiusa dalla fotocamera")
+        data += chunk
+    return data
 
-    # 2. OpenSession (0x1002)
-    send_ptp_cmd(sock, 0x1002, 1, (1,))
 
-    # 3. Abilita Live View su porta UDP 55742 (SetDevicePropValue 0x1016 -> 0xD16B)
-    prop_header = struct.pack("<IHII", 1, 0x1016, 2, 0xD16B)
-    sock.sendall(build_packet(6, prop_header))
-    time.sleep(0.05)
-    prop_data = struct.pack("<IHII", 2, 0x1016, 2, STREAM_PORT)
-    sock.sendall(build_packet(9, prop_data))
-    time.sleep(0.05)
-    sock.sendall(build_packet(12, struct.pack("<II", 2, 0)))
-    time.sleep(0.1)
-    try:
-        sock.recv(4096)
-    except socket.timeout:
-        pass
+def recv_msg(sock):
+    """One message: u32 length (itself included) followed by the body."""
+    size = struct.unpack("<I", recv_exact(sock, 4))[0]
+    if not 4 <= size <= 8 * 1024 * 1024:
+        raise ConnectionError(f"lunghezza non valida: {size}")
+    return recv_exact(sock, size - 4)
 
-    return sock
 
-def udp_stream_listener():
-    global latest_frame
-    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    udp.bind(("0.0.0.0", STREAM_PORT))
-    udp.settimeout(1.0)
+def send_msg(sock, body):
+    log("->", body)
+    sock.sendall(struct.pack("<I", len(body) + 4) + body)
 
-    while running:
+
+class Camera:
+    def __init__(self, ip):
+        self.ip = ip
+        self.lock = threading.Lock()  # one command in flight at a time
+        self.next_id = 0
+        self.event_count = 0
+
+    def open(self, port, timeout):
+        sock = socket.create_connection((self.ip, port), timeout=5)
+        sock.settimeout(timeout)
+        return sock
+
+    def command(self, code, *parts, quiet=False):
+        """Send a command (one message per part), return the data it sends back."""
+        with self.lock:
+            self.next_id += 1
+            for index, part in enumerate(parts or (b"",), start=1):
+                send_msg(self.cmd, struct.pack("<HHI", index, code, self.next_id) + part)
+            data = b""
+            while True:
+                reply = recv_msg(self.cmd)
+                if not quiet:
+                    log("<-", reply)
+                if len(reply) >= 8:
+                    kind, result, reply_id = struct.unpack_from("<HHI", reply)
+                    if kind == 3 and reply_id == self.next_id:
+                        if result != 0x2001:
+                            raise IOError(f"comando {code:#06x} rifiutato: {result:#06x}")
+                        return data
+                data += reply[8:]
+
+    def connect(self):
+        self.cmd = self.open(CMD_PORT, 30)  # the camera may ask for confirmation
+        name = "Ztoryc".encode("utf-16le").ljust(54, b"\0")
+        send_msg(self.cmd, HELLO + name)
+        reply = recv_msg(self.cmd)
+        log("<-", reply)
+        if reply == bytes.fromhex("0500000019200000"):
+            raise ConnectionError("la fotocamera ha rifiutato la registrazione")
+        self.command(0x1002, b"\x01\0\0\0")
+        self.command(0x1016, b"\x01\xdf\0\0", b"\x05\0")
+        self.command(0x1015, b"\x24\xdf\0\0")
+        self.command(0x1016, b"\x24\xdf\0\0", b"\xff\0\x02\0")
+        self.command(0x902B)
+        self.command(0x101C, bytes(8))  # enter camera remote mode
+        self.events = self.open(EVENT_PORT, None)
+
+    def listen_events(self):
         try:
-            data, _ = udp.recvfrom(65535)
-            start = data.find(b"\xff\xd8")
-            end = data.find(b"\xff\xd9")
-            if start != -1 and end != -1 and end > start:
-                jpg = data[start : end + 2]
-                with frame_lock:
-                    latest_frame = jpg
-        except socket.timeout:
-            continue
-        except Exception:
-            break
-    udp.close()
+            while running:
+                log("<= evento", recv_msg(self.events))
+                self.event_count += 1
+        except OSError as e:
+            log(f"canale eventi chiuso: {e}")
 
-class MJPEGHandler(BaseHTTPRequestHandler):
+    def listen_stream(self):
+        global latest
+        try:
+            stream = self.open(STREAM_PORT, 10)
+            count = 0
+            while running:
+                body = recv_msg(stream)
+                start, end = body.find(b"\xff\xd8"), body.rfind(b"\xff\xd9")
+                if start < 0 or end < start:
+                    log("stream senza JPEG", body)
+                    continue
+                count += 1
+                if count == 1:
+                    log("primo fotogramma del live view", body)
+                with frame_ready:
+                    latest = (count, body[start:end + 2])
+                    frame_ready.notify_all()
+        except OSError as e:
+            log(f"live view interrotto: {e}")
+            print(f"\nLive view interrotto: {e}")
+
+    def keep_alive(self):
+        # Fuji's own app polls the camera status all the time.
+        while running:
+            time.sleep(1)
+            try:
+                self.command(0x1015, b"\x12\xd2\0\0", quiet=True)
+            except OSError as e:
+                if running:
+                    log(f"stato non disponibile: {e}")
+                return
+
+    def shoot(self, number):
+        before = self.event_count
+        self.command(0x100E, bytes(8))
+        limit = time.time() + 8
+        while self.event_count < before + 2 and time.time() < limit:
+            time.sleep(0.05)
+        # Only a small preview comes back; the full picture stays on the SD card.
+        try:
+            preview = self.command(0x9022)
+            start = preview.find(b"\xff\xd8")
+            if start >= 0:
+                folder = os.path.join(HERE, "captures")
+                os.makedirs(folder, exist_ok=True)
+                name = f"preview_{time.strftime('%Y%m%d_%H%M%S')}_{number:04d}.jpg"
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(preview[start:])
+        except OSError as e:
+            log(f"anteprima non ricevuta: {e}")
+
+    def close(self):
+        try:
+            self.command(0x1003)
+            self.cmd.sendall(struct.pack("<II", 8, 0xFFFFFFFF))
+        except OSError as e:
+            log(f"chiusura: {e}")
+        self.cmd.close()
+
+
+shot_lock = threading.Lock()
+shot_number = 0
+
+
+def take_picture(camera):
+    global shot_number
+    with shot_lock:
+        camera.shoot(shot_number + 1)
+        shot_number += 1
+        return shot_number
+
+
+class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/video.mjpg":
-            self.send_response(404)
-            self.end_headers()
-            return
-
+            return self.send_error(404)
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.end_headers()
-
+        seen = 0
         try:
             while running:
-                with frame_lock:
-                    frame = latest_frame
-                if frame:
-                    self.wfile.write(b"--frame\r\n")
-                    self.wfile.write(b"Content-Type: image/jpeg\r\n\r\n")
-                    self.wfile.write(frame + b"\r\n")
-                time.sleep(0.04)
+                with frame_ready:
+                    frame_ready.wait_for(lambda: latest[0] != seen, timeout=1)
+                    number, jpg = latest
+                if number == seen:
+                    continue
+                seen = number
+                self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n"
+                                 b"Content-Length: %d\r\n\r\n" % len(jpg))
+                self.wfile.write(jpg + b"\r\n")
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+    def do_POST(self):
+        # A web page always sends Origin: refuse it, or any site could shoot.
+        if self.path != "/capture" or self.headers.get("Origin"):
+            return self.send_error(403)
+        try:
+            number = take_picture(self.server.camera)
+        except OSError as e:
+            log(f"scatto fallito: {e}")
+            return self.send_error(502)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        print(f"\nScatto #{number} (da HTTP)")
 
     def log_message(self, format, *args):
         pass
 
+
 def main():
-    global running
-    print("1. Connessione Wi-Fi alla Fujifilm X-E2...")
+    global running, log_file
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--ip", default="192.168.0.1")
+    parser.add_argument("--http-port", type=int, default=8080)
+    args = parser.parse_args()
+
+    os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
+    log_path = os.path.join(HERE, "logs", time.strftime("%Y%m%d_%H%M%S.log"))
+    log_file = open(log_path, "w")
+    print(f"Log: {log_path}")
+
+    camera = Camera(args.ip)
+    print("Connessione alla fotocamera (se chiede conferma, premi OK)...")
     try:
-        sock = connect_xe2()
-    except Exception as e:
-        print(f"Errore: {e}")
-        print("Assicurati che il Mac sia connesso al Wi-Fi 'FUJIFILM-X-E2-...'")
-        return
+        camera.connect()
+    except OSError as e:
+        log(f"connessione fallita: {e}")
+        print(f"Errore: {e}\nIl Mac e' sul Wi-Fi 'FUJIFILM-X-E2-...'?")
+        return 1
 
-    threading.Thread(target=udp_stream_listener, daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", LOCAL_HTTP_PORT), MJPEGHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = ThreadingHTTPServer(("127.0.0.1", args.http_port), Handler)
+    server.daemon_threads = True
+    server.camera = camera
+    for target in (camera.listen_events, camera.listen_stream,
+                   camera.keep_alive, server.serve_forever):
+        threading.Thread(target=target, daemon=True).start()
 
-    print(f"2. Stream Live View attivo su: http://127.0.0.1:{LOCAL_HTTP_PORT}/video.mjpg")
-    print("3. Aggiungi questo URL in OBS come 'Sorgente multimediale' (o 'Browser').")
-    print("\n--- COMANDI ---")
-    print("Premi INVIO per scattare una foto su SD | Scrivi 'q' + INVIO per uscire\n")
-
-    tx_id = 3
-    shot = 1
-    while True:
-        cmd = input(f"[Fotogramma #{shot}] > ")
-        if cmd.strip().lower() == "q":
-            break
-        send_ptp_cmd(sock, 0x100E, tx_id, (0, 0))
-        print(f"Scatto #{shot} salvato su SD!")
-        tx_id += 1
-        shot += 1
-
+    print(f"Live view: http://127.0.0.1:{args.http_port}/video.mjpg")
+    print("INVIO = scatta (su SD) | q + INVIO = esci\n")
+    try:
+        while input("> ").strip().lower() != "q":
+            try:
+                print(f"Scatto #{take_picture(camera)} inviato")
+            except OSError as e:
+                log(f"scatto fallito: {e}")
+                print(f"Scatto NON riuscito: {e}")
+    except (KeyboardInterrupt, EOFError):
+        print()
     running = False
     server.shutdown()
-    sock.close()
-    print("Chiuso.")
+    camera.close()
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
