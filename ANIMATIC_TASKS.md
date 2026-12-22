@@ -87,6 +87,9 @@ degli status).
 
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
+- **La parola «Scene» al posto di «Shot» nell'interfaccia** — NON si fa (Franco, 23/12): «scene» da noi ha gia' le categorie
+  storyboard, shot, character e plain. Resta solo il **prefisso** `sh`/`sc` (o uno scritto a mano), scelto alla creazione dello
+  storyboard e poi fisso, con un «?» che spiega i due termini. Il file si chiama «TNZ» (`1b4887fdc`).
 - **Dissolvenze indipendenti dalla sottoscena (giunta nel `.ztoryc`)** — NON si fanno (Franco, 21/12):
   «nella sottoscena e' giusto avere la segnalazione dei frame extra; se riusciamo a gestirle restano cosi'».
   Il formato delle dissolvenze non cambia per la 1.0; i difetti si correggono operazione per operazione.
@@ -247,6 +250,15 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### 🚧 PRIMA DELLA 0.23 — dalla review del 23/12 (`reviews/2026-12-23_reviewer.md`), nessun bloccante
+- [ ] **Prefisso proposto sbagliato con le sequenze**: da `sq01_sh010` propone `sq`, e poi non si cambia piu' (`proposeShotPrefix`).
+- [ ] **Scene rese storyboard da «Scene Type…»** o vecchie senza prefisso: prendono quello della scena aperta prima, o `SH`, col
+  campo ora bloccato. Proposta: azzerare al cambio scena e usare il prefisso del progetto.
+- [ ] **Kitsu: errore di rete al primo controllo della clip** = contata come buona. Deve aspettare, e dire «non verificata».
+- [ ] Minori: validatore del prefisso scritto a mano; scelta riscritta se la finestra ricompare; roll con «Clone and Fit», la
+  dissolvenza dello shot clonato non si accorcia (da collaudare); limite di 10 minuti sulle POST piccole.
+- [ ] Debito: `ZtoryStartupDialog` forse mai creato; tre formattazioni diverse del nome shot.
+
 ### 🎥 Stop motion Fuji X-E2 — aperti al 22/12 (report `reviews/2026-12-22_reviewer_fuji.md`)
 
 > Fatto e collaudato il 22/12 (`5652298bd` … `02edcd545`): live view, scatto, anteprime e originali, tempo/diaframma/ISO,
@@ -256,6 +268,9 @@ degli status).
 - [ ] **Anteprima stantia** (vista il 22/12): le anteprime di due scatti consecutivi (B.0023, B.0024) erano lo stesso
   file, gli originali diversi. La camera puo' rimandare la foto precedente: da riprodurre muovendo il soggetto.
 - [ ] Il primo clic su «Download originals» dopo una ripresa rifatta non ha scaricato; il secondo si' (causa ignota).
+- [ ] **Calibrazione lente per la Fuji** (22/12 notte): scritta e compilata, **non provata e non committata**
+  (`stopmotion.cpp/.h`, `stopmotioncontroller.cpp`). Poi CHANGELOG, anche per `9ae18ab17` (trasparenza con Move point).
+- [ ] **Profili di calibrazione per obiettivo** (e focale), da scegliere in un menu — dopo il collaudo (Franco, 22/12).
 - [ ] Consigliati 3-12 della review (foto identificate solo dal numero, elenco che puo' perdersi, scatto fallito che
   scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
 - [ ] Compilare e provare su **Windows e Linux** (mai fatto).
@@ -2443,6 +2458,20 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 ---
 
 ## 🗂️ Kitsu / produzione
+
+### 🆕 2026-12-23 — ShotReviewer: le note su Kitsu passano da Ztoryc (deciso da Franco, dopo la 0.23)
+
+ShotReviewer (repo privato `matitanimata/ShotReviewer`, locale `tahoma2d-workspace/OpenReviewer`) resta chiuso alla rete.
+- [ ] In Ztoryc «Import review…»: legge il `.review` o l'mp4 con le note, mostra l'elenco, manda a Kitsu disegni e **un solo
+  commento per shot** (ogni commento fa partire le automazioni), con il nome dell'autore e i fotogrammi.
+- [ ] Lo stato dello shot NON cambia; casella **«Set to Retake»** da spuntare (Franco, 23/12).
+- [ ] La clip si riconosce dal `fingerprint` ricordato all'upload; se non coincide, si sceglie lo shot a mano.
+- [ ] Revisione dell'animatic intero: ogni nota va allo shot giusto secondo le durate.
+- [ ] Reimport senza doppioni: id stabile per ogni segno (Zou salta gli id gia' presenti).
+- Kitsu: tratto `PSStroke`, testo `i-text`; disegni solo da manager, supervisor, clienti. `frame` = nostro + 1, `time` = frame *
+  durata **arrotondata a 4 decimali** (1/24 -> 0,0417), come fa Kitsu: col valore esatto i tempi si scostano lungo la clip.
+- ✅ Prova del 23/12 su ZTORYC-AI sh010, vista in Kitsu: fotogrammi e posizioni giusti, secondo invio senza doppioni. Convertitore
+  da portare in C++: `reference/test_projects/_script/review2kitsu.py`. Nella finestra piccola Kitsu mostra i tratti piu' spessi.
 
 ### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
 

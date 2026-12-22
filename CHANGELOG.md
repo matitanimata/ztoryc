@@ -1,3 +1,15 @@
+## [2026-12-23] — Prefisso degli shot a tendina, export «as TNZ»
+### Added
+- Alla creazione dello storyboard il prefisso degli shot e' una tendina `sh`/`sc` (o scritto a mano); un «?» spiega shot e scene.
+  Propone il prefisso gia' usato nel progetto.
+### Modified
+- Il prefisso si sceglie solo alla creazione: nelle opzioni di numerazione e' bloccato (cambiarlo rinominava tutti gli shot, e
+  anche su Kitsu al push dopo).
+- «Export Shots as TNZ» al posto di «Shots / Scenes» (`1b4887fdc`): finestra, menu e pulsanti di Board, Animatic e Monitor.
+### Notes
+- L'interfaccia dice sempre «Shot» (Franco, 23/12): la scelta della parola «Scene» non si fa.
+- Una scena resa storyboard da «Scene Type…» tiene il prefisso predefinito `SH`.
+
 ## [2026-12-22] — Stop motion con la Fuji X-E2 via Wi-Fi
 
 Commit `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`.
