@@ -252,9 +252,10 @@ degli status).
 > Fatto e collaudato il 22/12 (`5652298bd` … `02edcd545`): live view, scatto, anteprime e originali, tempo/diaframma/ISO,
 > fuoco col quadratino, bordo arancione, elenco salvato, avviso di camera persa.
 
-- [ ] **BLOCCA LA 0.23 — B1**: rifare a piena risoluzione un frame con anteprima, poi «Download originals», rimette la
-  foto vecchia (`stopmotion.cpp:2231`).
-- [ ] **BLOCCA LA 0.23 — B2**: cambiando scena durante il download la foto puo' finire nella scena nuova (`stopmotion.cpp:2090`).
+- [ ] B2 corretto (`4b684e8d7`) ma **non collaudato**: cambiare scena mentre scarica.
+- [ ] **Anteprima stantia** (vista il 22/12): le anteprime di due scatti consecutivi (B.0023, B.0024) erano lo stesso
+  file, gli originali diversi. La camera puo' rimandare la foto precedente: da riprodurre muovendo il soggetto.
+- [ ] Il primo clic su «Download originals» dopo una ripresa rifatta non ha scaricato; il secondo si' (causa ignota).
 - [ ] Consigliati 3-12 della review (foto identificate solo dal numero, elenco che puo' perdersi, scatto fallito che
   scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
 - [ ] Compilare e provare su **Windows e Linux** (mai fatto).
