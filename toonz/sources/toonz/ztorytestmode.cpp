@@ -23,6 +23,7 @@
 #include "toonz/txshfoldercolumn.h"
 #include "toonz/tcolumnhandle.h"
 #include "toonz/tframehandle.h"
+#include <algorithm>
 #include <QMenu>
 #include "tvectorimage.h"
 #include "tstroke.h"
@@ -329,6 +330,66 @@ static void runDissolveOpsTest(ZtoryModel *m) {
     mergeNext(1, plain);
     return;
   }
+  // The question about the copies, answered as a person would.
+  QString answer;
+  QTimer clicker;
+  QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
+    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+    if (!box) return;
+    fprintf(stderr, "[ZTORY] dissolve:    asked '%s' -> %s\n",
+            qPrintable(box->text()), qPrintable(answer));
+    for (QAbstractButton *b : box->buttons())
+      if (b->text().remove('&') == answer ||
+          (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
+        b->click();
+        return;
+      }
+  });
+  // ZTORYC_TEST_ROLLCOPY: a roll that shortens a dissolve of the first shot,
+  // while the second one is a shared copy. Cancel must change nothing.
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_ROLLCOPY")) {
+    TXsheet *top      = TApp::instance()->getCurrentXsheet()->getXsheet();
+    ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+    setDissolve(0, 40);
+    ZtoryShotOps::pasteSharedClip(
+        ZtoryShotOps::makeShotClip(top, {m->shot(2).xsheetColumn},
+                                   ZtoryShotOps::ClipKind::Copy),
+        m->shot(2).xsheetColumn, top, scene);
+    m->resequenceXsheet();
+    settle();
+    const QStringList film = filmFrames();
+    auto state = [&](const char *when) {
+      printDissolveState(when, film);
+      fprintf(stderr, "[ZTORY] dissolve: == %s: shot 2 shares with %d\n", when,
+              (int)ZtoryShotOps::sharedCopiesOf(
+                  TApp::instance()->getCurrentXsheet()->getXsheet(),
+                  m->shot(2).xsheetColumn).size());
+    };
+    auto roll = [&]() {  // the first shot down to 10 frames, dissolve in 20
+      unlock();
+      int start = 0, a = 0, b = 0;
+      span(1, start, a);
+      span(2, start, b);
+      QMetaObject::invokeMethod(animatic, "onRollEdit",
+                                Q_ARG(int, m->shot(1).xsheetColumn), Q_ARG(int, 10),
+                                Q_ARG(int, m->shot(2).xsheetColumn),
+                                Q_ARG(int, b + a - 10));
+      settle();
+    };
+    state("before the roll");
+    qApp->setProperty("ztoryKeepDialogs", true);
+    clicker.start(100);
+    answer = "Cancel";
+    roll();
+    state("roll cancelled");
+    answer = "Clone and Fit";
+    roll();
+    state("roll, cloned");
+    TUndoManager::manager()->undo();
+    settle();
+    state("roll undone");
+    return;
+  }
   // ZTORYC_TEST_COPYDISSOLVE: a shared copy of shot 0, pasted before shot 2,
   // then a dissolve on the copy only. Does the original change with it?
   if (qEnvironmentVariableIsSet("ZTORYC_TEST_COPYDISSOLVE")) {
@@ -349,22 +410,7 @@ static void runDissolveOpsTest(ZtoryModel *m) {
                          m->shot(0).xsheetColumn).size());
     };
     shared("before");
-    // The question about the copies, answered as a person would.
     qApp->setProperty("ztoryKeepDialogs", true);
-    QString answer;
-    QTimer clicker;
-    QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
-      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-      if (!box) return;
-      fprintf(stderr, "[ZTORY] dissolve:    asked '%s' -> %s\n",
-              qPrintable(box->text()), qPrintable(answer));
-      for (QAbstractButton *b : box->buttons())
-        if (b->text().remove('&') == answer ||
-            (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
-          b->click();
-          return;
-        }
-    });
     clicker.start(100);
     answer = "Cancel";
     setDissolve(1, 12);  // into the copy: cancelled
@@ -1358,6 +1404,15 @@ static void runKitsuUploadTest(ZtoryModel *m) {
     dump("before");
     fflush(stderr);
     k->uploadPreviews(m->kitsuProjectId(), uploads);
+    // ZTORYC_TEST_UPLOAD_TWICE: a second one in the middle, in reverse order.
+    if (qEnvironmentVariableIsSet("ZTORYC_TEST_UPLOAD_TWICE"))
+      QTimer::singleShot(1500, qApp, [m, k, uploads]() {
+        QVector<KitsuPreviewUpload> again = uploads;
+        std::reverse(again.begin(), again.end());
+        fprintf(stderr, "[ZTORY] kitsuupload: again while uploading=%d\n",
+                k->isUploading());
+        k->uploadPreviews(m->kitsuProjectId(), again);
+      });
   });
   QTimer::singleShot(600000, qApp, []() {
     fprintf(stderr, "[ZTORY] kitsuupload: TIMEOUT\n");

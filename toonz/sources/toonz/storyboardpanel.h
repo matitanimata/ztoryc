@@ -11,6 +11,7 @@
 #include "viewerpane.h"
 
 #include <deque>
+#include <map>
 #include <utility>
 
 #include <QWidget>

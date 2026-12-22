@@ -183,8 +183,11 @@ static bool changeStatus(Entity entity, const QString &uuid,
   }
   if (origin == Origin::App && !appMayMove(from, to)) return false;
 
-  m->writeTaskStatus(ent, uuid, taskType, to,
-                     byHand ? QDateTime::currentDateTimeUtc() : QDateTime());
+  // Whole seconds, as the file keeps them: the same time before and after a
+  // reload.
+  const QDateTime now = QDateTime::fromSecsSinceEpoch(
+      QDateTime::currentSecsSinceEpoch(), Qt::UTC);
+  m->writeTaskStatus(ent, uuid, taskType, to, byHand ? now : QDateTime());
   if (changes) changes->push_back({entity, uuid, taskType, from, to, byHand});
   emit m->taskEvents()->transitioned(ent, uuid, taskType,
                                      static_cast<int>(from),

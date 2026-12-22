@@ -9027,13 +9027,6 @@ TUndo *syncShotOutMark(ToonzScene *scene, int col, int newDuration);
 // animatic duration.  resequenceXsheet() re-packs the columns afterwards.
 void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB) {
   if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
-  std::unique_ptr<TUndoScopedBlock> dissolveUndo;  // closed at the end
-  fitDissolvesToLength(colA, newDurA, &dissolveUndo);
-  fitDissolvesToLength(colB, newDurB, &dissolveUndo);
-  StoryboardPanel *board = findBoardPanel();
-  ZtoryBoardSnap before;
-  before = ztoryCaptureShotSnapshot();  // from the model (step 6)
-
   TApp *app = TApp::instance();
   ToonzScene *scene = app->getCurrentScene()->getScene();
   if (!scene) return;
@@ -9042,13 +9035,27 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
 
   // Fit Last Panel: both shots of the roll change length at their END (the
   // cells are added/removed at the tail of each column), so both last panels
-  // follow.  Shared copies are asked about BEFORE anything changes.
+  // follow.  Shared copies are asked about BEFORE anything changes, the
+  // dissolves included: Cancel on the second shot used to leave the first
+  // one's dissolve shortened.
   bool fitA = m_fitLastPanel, fitB = m_fitLastPanel;
-  if ((fitA && !resolveSharedShotForFit(xsh, colA, &fitA)) ||
-      (fitB && !resolveSharedShotForFit(xsh, colB, &fitB))) {
+  bool cloneA = false, cloneB = false;
+  if ((fitA && !askSharedShotForFit(xsh, colA, &fitA, &cloneA)) ||
+      (fitB && !askSharedShotForFit(xsh, colB, &fitB, &cloneB,
+                                    cloneA ? colA : -1))) {
     m_track->refreshFromScene();  // the dragged seam goes back
     return;
   }
+
+  // Before the snapshot: the dissolve has an undo step of its own.
+  std::unique_ptr<TUndoScopedBlock> dissolveUndo;  // closed at the end
+  fitDissolvesToLength(colA, newDurA, &dissolveUndo);
+  fitDissolvesToLength(colB, newDurB, &dissolveUndo);
+  StoryboardPanel *board = findBoardPanel();
+  ZtoryBoardSnap before  = ztoryCaptureShotSnapshot();  // from the model (step 6)
+  // After it: undoing the roll gives the shared sub-scene back.
+  if (cloneA) ZtoryShotOps::makeShotIndependent(xsh, colA);
+  if (cloneB) ZtoryShotOps::makeShotIndependent(xsh, colB);
 
   // Helper lambda: resize column to newDur frames
   auto resizeCol = [&](int col, int newDur) {
@@ -9915,8 +9922,20 @@ public:
 // On return *fit says whether to touch the panel at all.
 bool ZtoryAnimaticPanel::resolveSharedShotForFit(TXsheet *mainXsh, int col,
                                                  bool *fit) {
-  *fit = true;
-  const std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  bool clone = false;
+  if (!askSharedShotForFit(mainXsh, col, fit, &clone)) return false;
+  return !clone || ZtoryShotOps::makeShotIndependent(mainXsh, col);
+}
+
+// Only asks. `leaving`: a copy that is about to be cloned away, not counted.
+bool ZtoryAnimaticPanel::askSharedShotForFit(TXsheet *mainXsh, int col,
+                                             bool *fit, bool *clone,
+                                             int leaving) {
+  *fit   = true;
+  *clone = false;
+  std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  copies.erase(std::remove(copies.begin(), copies.end(), leaving),
+               copies.end());
   if (copies.empty()) return true;
   QMessageBox box(this);
   box.setIcon(QMessageBox::Warning);
@@ -9934,8 +9953,10 @@ bool ZtoryAnimaticPanel::resolveSharedShotForFit(TXsheet *mainXsh, int col,
   QPushButton *cancelBtn = box.addButton(QMessageBox::Cancel);
   box.setDefaultButton(cloneBtn);
   box.exec();
-  if (box.clickedButton() == cloneBtn)
-    return ZtoryShotOps::makeShotIndependent(mainXsh, col);
+  if (box.clickedButton() == cloneBtn) {
+    *clone = true;
+    return true;
+  }
   if (box.clickedButton() == onlyBtn) {
     *fit = false;
     return true;
@@ -10134,6 +10155,7 @@ bool ZtoryAnimaticPanel::changePanelDuration(int col, int panel,
     fitDissolvesToLength(col, std::max(1, shotLength + delta), &dissolveUndo);
 
   const std::vector<PanelData> panels = m->shot(si).panels;
+  if (panel >= (int)panels.size()) return false;  // recounted just above
   ZtoryBoardSnap before   = ztoryCaptureShotSnapshot();
   std::vector<int> copies;
   if (!askAboutCopies(mainXsh, col, &copies)) return false;

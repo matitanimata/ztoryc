@@ -2603,6 +2603,58 @@ void KitsuClient::assignRun() {
   });
 }
 
+// A reply that never comes would leave the queue busy forever, silently.
+static void armTimeout(QNetworkReply *r) {
+  QTimer::singleShot(15000, r, [r]() {
+    if (r->isRunning()) r->abort();
+  });
+}
+
+// Ztoryc: for a file going up, a limit on SILENCE instead of on the whole
+// request. The fixed 15 s was fine for a PNG; a shot's movie to a remote
+// Kitsu takes longer, and was cut off half way (2026-11-24). Aborted only
+// when no byte moves for `ms`: 2 minutes, so a connection that drops for a
+// while and comes back (Wi-Fi, a phone hotspot) is not cut off (Franco,
+// 2026-11-25).
+static void armIdleTimeout(QNetworkReply *r, int ms = 120000) {
+  QTimer *t = new QTimer(r);
+  t->setSingleShot(true);
+  t->setInterval(ms);
+  QObject::connect(t, &QTimer::timeout, r, [r]() {
+    if (r->isRunning()) r->abort();
+  });
+  // Once the whole file is up, Kitsu converts the movie before answering:
+  // minutes of silence that are not a stall. A 30 s limit there cancelled an
+  // upload that had arrived, and skipped setting it as the cover (Franco,
+  // 2026-11-25). The wait for the answer gets 10 minutes.
+  QObject::connect(r, &QNetworkReply::uploadProgress, t,
+                   [t](qint64 sent, qint64 total) {
+                     if (total > 0 && sent >= total) t->setInterval(600000);
+                     t->start();
+                   });
+  QObject::connect(r, &QNetworkReply::downloadProgress, t,
+                   [t](qint64, qint64) { t->start(); });
+  t->start();
+}
+
+// The upload's answer was lost on the way, not necessarily the upload:
+// Kitsu transcodes the movie before answering, and the proxy in front of it
+// gave up first (504 on sh290, 2026-12-08 — the preview was there, ready).
+static bool answerLostNotUpload(QNetworkReply *r) {
+  const int http =
+      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (http == 502 || http == 503 || http == 504 || http == 524) return true;
+  switch (r->error()) {
+  case QNetworkReply::OperationCanceledError:  // our own time limit
+  case QNetworkReply::TimeoutError:
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::ProxyTimeoutError:
+    return true;
+  default:
+    return false;
+  }
+}
+
 //----------------------------------------------------------------------------
 // Preview upload (Phase 4) — Ztoryc -> Kitsu, sequential async.
 // Per entry the Zou contract is three POSTs (verified live):
@@ -2613,6 +2665,7 @@ void KitsuClient::assignRun() {
 
 void KitsuClient::uplFail(const QString &message) {
   uplMirrorStatus();  // the clip that stopped it, if its comment is there
+  m_uplBusy = false;
   // The clips already through keep their mirrored status: save it.
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
@@ -2756,12 +2809,17 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
 
 void KitsuClient::uploadPreviews(const QString &projectId,
                                  const QVector<KitsuPreviewUpload> &uploads) {
+  // One at a time: the queue and its index are shared, and a second upload
+  // would put the first one's status on the wrong shot.  Silent here (the
+  // signal would close the first one's box): who calls asks isUploading().
+  if (m_uplBusy) return;
   m_uplNotSent.clear();
   if (!isLoggedIn()) { emit previewsUploaded(false, 0, tr("Not logged in.")); return; }
   if (projectId.isEmpty() || uploads.isEmpty()) {
     emit previewsUploaded(true, 0, tr("No previews to upload."));
     return;
   }
+  m_uplBusy      = true;
   m_uplProjectId = projectId;
   m_uplQueue     = uploads;
   m_uploadBase.clear();  // resolved by uplProbeLocalThenRun() below
@@ -2814,6 +2872,7 @@ void KitsuClient::uplProbeLocalThenRun() {
 void KitsuClient::uplLoadTaskTypes() {
   emit shotsPushProgress(tr("Loading task types…"));
   QNetworkReply *r = m_nam->get(authGet("/api/data/task-types", uploadBase()));
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
@@ -2827,6 +2886,7 @@ void KitsuClient::uplLoadTasks() {
   emit shotsPushProgress(tr("Reading existing tasks…"));
   QNetworkReply *r = m_nam->get(
       authGet("/api/data/projects/" + m_uplProjectId + "/tasks", uploadBase()));
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
@@ -2861,6 +2921,7 @@ void KitsuClient::uplEnsureTasks() {
     QNetworkReply *r = authPost("/api/data/tasks",
                                 newTaskBody(m_uplProjectId, u.kitsuShotId, ttId),
                                 uploadBase());
+    armIdleTimeout(r);
     connect(r, &QNetworkReply::finished, this, [this, r, key]() {
       r->deleteLater();
       const QByteArray b = r->readAll();
@@ -2900,6 +2961,7 @@ void KitsuClient::uplProcessNext() {
     uplPostComment(taskId, statusId, u.filePath, u.shot);
     return;  // resume in the callback chain
   }
+  m_uplBusy = false;
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
   QString text = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
@@ -2918,6 +2980,7 @@ void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
   QNetworkReply *r =
       authPost("/api/actions/tasks/" + taskId + "/comment",
                QJsonDocument(body).toJson(QJsonDocument::Compact), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this,
           [this, r, taskId, filePath, shot]() {
     r->deleteLater();
@@ -2945,6 +3008,7 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
   QNetworkReply *r = authPost(
       "/api/actions/tasks/" + taskId + "/comments/" + commentId + "/add-preview",
       QByteArray("{}"), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r, filePath]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
@@ -2961,9 +3025,6 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
     uplUploadFile(pid, filePath);
   });
 }
-
-static bool answerLostNotUpload(QNetworkReply *r);  // below
-static void armTimeout(QNetworkReply *r);           // below
 
 QNetworkReply *KitsuClient::postPreviewFile(const QString &previewFileId,
                                             const QString &filePath,
@@ -3002,6 +3063,7 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
     uplTakeBack(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()), false);
     return;
   }
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this,
           [this, r, previewFileId]() {
     r->deleteLater();
@@ -3023,14 +3085,15 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
 }
 
 // Accepted is not readable: Kitsu answers yes to a truncated movie too, then
-// marks the preview «broken» (found on 2026-12-22). One look, not a wait: a
-// server that processes later is taken at its word.
+// marks the preview «broken» (found on 2026-12-22). A server that converts in
+// a queue says «processing» first: waited for two minutes, then taken at its
+// word, or a slow queue would hold up every clip after this one.
 void KitsuClient::uplCheckClip(const QString &previewFileId,
-                               const QString &failure) {
+                               const QString &failure, bool waited) {
   QNetworkReply *r = m_nam->get(
       authGet("/api/data/preview-files/" + previewFileId, uploadBase()));
   armTimeout(r);
-  connect(r, &QNetworkReply::finished, this, [this, r, previewFileId, failure]() {
+  connect(r, &QNetworkReply::finished, this, [this, r, previewFileId, failure, waited]() {
     r->deleteLater();
     const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
     if (o.value("status").toString() == QLatin1String("broken")) {
@@ -3038,6 +3101,13 @@ void KitsuClient::uplCheckClip(const QString &previewFileId,
       return;
     }
     if (!failure.isEmpty()) { uplFail(failure); return; }
+    if (!waited && o.value("status").toString() == QLatin1String("processing")) {
+      waitPreviewReady(previewFileId, uploadBase(),
+                       [this, previewFileId](bool, const QString &) {
+        uplCheckClip(previewFileId, QString(), /*waited=*/true);
+      }, /*attempt=*/48);  // of 60, one every 10 s
+      return;
+    }
     uplMirrorStatus();
     ++m_uplDone;
     // Promote this preview to the shot's cover thumbnail so the grid shows the
@@ -3098,6 +3168,7 @@ void KitsuClient::uplSetMainPreview(const QString &previewFileId) {
   QNetworkReply *r = authPut(
       "/api/actions/preview-files/" + previewFileId + "/set-main-preview",
       QJsonDocument(body).toJson(QJsonDocument::Compact), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     // Best-effort: the clip is already uploaded, so a failed thumbnail set must
@@ -3197,26 +3268,6 @@ void KitsuClient::pushTransition(const KitsuTransition &t) {
   QMetaObject::invokeMethod(this, [this]() { trNext(); }, Qt::QueuedConnection);
 }
 
-static void armTimeout(QNetworkReply *r);  // below
-
-// The upload's answer was lost on the way, not necessarily the upload:
-// Kitsu transcodes the movie before answering, and the proxy in front of it
-// gave up first (504 on sh290, 2026-12-08 — the preview was there, ready).
-static bool answerLostNotUpload(QNetworkReply *r) {
-  const int http =
-      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (http == 502 || http == 503 || http == 504 || http == 524) return true;
-  switch (r->error()) {
-  case QNetworkReply::OperationCanceledError:  // our own time limit
-  case QNetworkReply::TimeoutError:
-  case QNetworkReply::RemoteHostClosedError:
-  case QNetworkReply::ProxyTimeoutError:
-    return true;
-  default:
-    return false;
-  }
-}
-
 void KitsuClient::waitPreviewReady(
     const QString &previewFileId, const QString &base,
     std::function<void(bool, const QString &)> done, int attempt) {
@@ -3247,40 +3298,6 @@ void KitsuClient::waitPreviewReady(
       waitPreviewReady(previewFileId, base, done, attempt + 1);
     });
   });
-}
-
-// A reply that never comes would leave the queue busy forever, silently.
-static void armTimeout(QNetworkReply *r) {
-  QTimer::singleShot(15000, r, [r]() {
-    if (r->isRunning()) r->abort();
-  });
-}
-
-// Ztoryc: for a file going up, a limit on SILENCE instead of on the whole
-// request. The fixed 15 s was fine for a PNG; a shot's movie to a remote
-// Kitsu takes longer, and was cut off half way (2026-11-24). Aborted only
-// when no byte moves for `ms`: 2 minutes, so a connection that drops for a
-// while and comes back (Wi-Fi, a phone hotspot) is not cut off (Franco,
-// 2026-11-25).
-static void armIdleTimeout(QNetworkReply *r, int ms = 120000) {
-  QTimer *t = new QTimer(r);
-  t->setSingleShot(true);
-  t->setInterval(ms);
-  QObject::connect(t, &QTimer::timeout, r, [r]() {
-    if (r->isRunning()) r->abort();
-  });
-  // Once the whole file is up, Kitsu converts the movie before answering:
-  // minutes of silence that are not a stall. A 30 s limit there cancelled an
-  // upload that had arrived, and skipped setting it as the cover (Franco,
-  // 2026-11-25). The wait for the answer gets 10 minutes.
-  QObject::connect(r, &QNetworkReply::uploadProgress, t,
-                   [t](qint64 sent, qint64 total) {
-                     if (total > 0 && sent >= total) t->setInterval(600000);
-                     t->start();
-                   });
-  QObject::connect(r, &QNetworkReply::downloadProgress, t,
-                   [t](qint64, qint64) { t->start(); });
-  t->start();
 }
 
 void KitsuClient::trNext() {

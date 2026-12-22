@@ -1092,6 +1092,8 @@ private:
   bool m_suppressPanelFit = false;  // Match Subscene Duration
   // Shared sub-scene: ask to clone first. false = cancelled.
   bool resolveSharedShotForFit(TXsheet *mainXsh, int col, bool *fit);
+  bool askSharedShotForFit(TXsheet *mainXsh, int col, bool *fit, bool *clone,
+                           int leaving = -1);
   bool m_audioLinked = true;
   double m_ppf = 8.0;
   // ── Panning state (Space+drag or Middle-mouse drag) ───────────────────────

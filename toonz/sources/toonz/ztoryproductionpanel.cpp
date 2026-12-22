@@ -1566,6 +1566,11 @@ void ZtoryProductionPanel::onKitsuSync() {
 void ZtoryProductionPanel::onKitsuUpload() {
   ZtoryModel *m = ZtoryModel::instance();
   if (!m->isKitsuLinked()) return;
+  if (KitsuClient::instance()->isUploading()) {
+    DVGui::warning(tr("An upload to Kitsu is still running. Wait for it to end, "
+                      "then send the other clips."));
+    return;
+  }
   if (!ZtoryKitsuSync::confirmProjectFolder()) return;
   // Files, one or more — a render already made (Franco, 2026-11-25); the
   // shot and the task come from the name, as before. It opens on the

@@ -10590,6 +10590,13 @@ void StoryboardPanel::onExportAnimatic() {
           noId ? tr("No clips uploaded — matched shots aren't on Kitsu yet "
                     "(push shots first).")
                : tr("No clips matched a shot name."));
+    } else if (KitsuClient::instance()->isUploading()) {
+      QMessageBox::warning(
+          this, tr("Upload to Kitsu"),
+          tr("Another upload to Kitsu is still running, so these clips were "
+             "not sent. They are in:\n%1\n\nWhen it ends, send them from the "
+             "tracker with «Upload shot previews».")
+              .arg(outDir));
     } else {
       // The local status follows each clip as Kitsu takes it (KitsuClient).
       // Un riquadro che segue il caricamento invece di un avviso che si chiude

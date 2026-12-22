@@ -446,8 +446,10 @@ public:
   // Upload per-shot preview movies (Phase 4). For each entry: post a comment
   // that sets the task status, attach a preview to it, then upload the movie
   // file (multipart). Requires task statuses already fetched. -> previewsUploaded().
+  // Does nothing while another upload is running: ask isUploading() first.
   void uploadPreviews(const QString &projectId,
                       const QVector<KitsuPreviewUpload> &uploads);
+  bool isUploading() const { return m_uplBusy; }
 
   // Match the movie files in `dir` to the project shots (by shot label) and to a
   // task (by the {TASK} short code in the file name, limited to the shot's
@@ -906,7 +908,8 @@ private:
   void uplUploadFile(const QString &previewFileId, const QString &filePath);
   // `failure`: why the upload is thought lost; the batch stops there, unless
   // the clip turns out to be broken.
-  void uplCheckClip(const QString &previewFileId, const QString &failure);
+  void uplCheckClip(const QString &previewFileId, const QString &failure,
+                    bool waited = false);
   void uplTakeBack(const QString &why, bool stop);
   void uplMirrorStatus();
   void uplSetMainPreview(const QString &previewFileId);  // -> shot thumbnail
@@ -916,6 +919,7 @@ private:
   QString m_uploadBase;  // resolved per run: local URL if reachable, else empty
   QVector<KitsuPreviewUpload> m_uplQueue;
   QHash<QString, QString> m_uplTaskIdByKey;  // "entityId/ttId" -> task id
+  bool m_uplBusy = false;
   bool m_uplStatusDirty = false;  // local statuses mirrored, not saved yet
   QVector<QString>        m_uplTtCreate;     // distinct task-type ids to ensure
   int m_uplTtIdx = 0;
