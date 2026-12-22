@@ -40,7 +40,10 @@ Merge mergeFromServer(Entity entity, const QString &uuid,
   else if (local == base)
     result = Merge::TookServer;  // only Kitsu changed
   else
-    result = Merge::Conflict;  // both changed: Kitsu wins
+    // Both changed. Where Ztoryc's change is the most recent, the push that
+    // comes before the pull has already written it on Kitsu: left here is
+    // Kitsu's newer one, or a change the app made by itself.
+    result = Merge::Conflict;
 
   if (result == Merge::TookServer || result == Merge::Conflict)
     m->writeTaskStatus(ent, uuid, taskType, server);
@@ -87,7 +90,10 @@ void foldTaskNames(QMap<QString, TaskState> &tasks, const QStringList &chain) {
       continue;
     }
     TaskState &dst = tasks[canon];
-    if (rank(src.status) > rank(dst.status)) dst.status = src.status;
+    if (rank(src.status) > rank(dst.status)) {
+      dst.status   = src.status;
+      dst.byHandAt = src.byHandAt;
+    }
     if (!dst.hasSynced && src.hasSynced) {
       dst.hasSynced = true;
       dst.synced    = src.synced;
@@ -174,7 +180,9 @@ bool setStatus(Entity entity, const QString &uuid, const QString &taskType,
   }
   if (origin == Origin::App && !appMayMove(from, to)) return false;
 
-  m->writeTaskStatus(ent, uuid, taskType, to);
+  m->writeTaskStatus(ent, uuid, taskType, to,
+                     origin == Origin::User ? QDateTime::currentDateTimeUtc()
+                                            : QDateTime());
   if (changes) changes->push_back({entity, uuid, taskType, from, to});
   emit m->taskEvents()->transitioned(ent, uuid, taskType,
                                      static_cast<int>(from),

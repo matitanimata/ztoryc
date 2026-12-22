@@ -1003,6 +1003,7 @@ bool ZtoryKitsuSync::start(int handles, QString *why) {
   m->holdDiskReload(true);
   m_handles = handles;
   m_updated = m_conflicts = m_notSent = 0;
+  KitsuClient::instance()->takeLocalWins();  // from 0
   m_droppedAssets = 0;
   m_castTaken = m_castWritten = m_castConflicts = 0;
   m_castBases.clear();
@@ -1095,6 +1096,10 @@ void ZtoryKitsuSync::advance(bool ok, const QString &msg) {
     if (m_conflicts)
       text += tr("; %1 conflict(s) — changed on both sides, Kitsu's kept")
                   .arg(m_conflicts);
+    if (const int wins = KitsuClient::instance()->takeLocalWins())
+      text += tr("; %1 changed on both sides, Ztoryc's sent: it was the most "
+                 "recent")
+                  .arg(wins);
     if (m_notSent)
       text += tr("; %1 changed in Ztoryc could not be sent (not on Kitsu yet?)")
                   .arg(m_notSent);

@@ -1453,7 +1453,9 @@ bool ZtoryModel::setTaskSynced(int entity, const QString &uuid,
   QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
   if (!tasks) return false;
   TaskState &ts = (*tasks)[taskType];
-  if (ts.hasSynced && ts.synced == synced) return false;  // nothing moved
+  const bool settled = ts.status == synced && ts.byHandAt.isValid();
+  if (settled) ts.byHandAt = QDateTime();  // both sides agree
+  if (ts.hasSynced && ts.synced == synced) return settled;  // nothing moved
   ts.hasSynced = true;
   ts.synced    = synced;
   return true;
@@ -1470,11 +1472,19 @@ bool ZtoryModel::taskSyncedOf(int entity, const QString &uuid,
   return true;
 }
 
+QDateTime ZtoryModel::taskByHandAt(int entity, const QString &uuid,
+                                   const QString &taskType) const {
+  const QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
+  return tasks ? tasks->value(taskType).byHandAt : QDateTime();
+}
+
 bool ZtoryModel::writeTaskStatus(int entity, const QString &uuid,
-                                 const QString &taskType, TaskStatus status) {
+                                 const QString &taskType, TaskStatus status,
+                                 const QDateTime &byHandAt) {
   QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
   if (!tasks) return false;
-  (*tasks)[taskType].status = status;
+  (*tasks)[taskType].status   = status;
+  (*tasks)[taskType].byHandAt = byHandAt;
   // A project-shot write is mirrored into the open scene's shot.
   if (entity == 0)
     for (ShotData &sd : m_shots)
@@ -1785,6 +1795,22 @@ void ZtoryModel::saveProjectDb() {
   if (reload && m_dbReloadTimer) m_dbReloadTimer->start(0);
 }
 
+// «byHand="WFA 2026-12-22T10:30:00Z"»: the status goes with its time. Two
+// windows saving the same task are merged attribute by attribute, and the time
+// of one must not end up on the status of the other.
+static void writeByHandAt(QXmlStreamWriter &xml, const TaskState &ts) {
+  if (ts.byHandAt.isValid())
+    xml.writeAttribute("byHand", ZtoryModel::taskStatusLabel(ts.status) + " " +
+                                     ts.byHandAt.toUTC().toString(Qt::ISODate));
+}
+
+static QDateTime readByHandAt(const QXmlStreamAttributes &a, TaskStatus status) {
+  const QString text   = a.value("byHand").toString();
+  const QString prefix = ZtoryModel::taskStatusLabel(status) + " ";
+  if (!text.startsWith(prefix)) return QDateTime();
+  return QDateTime::fromString(text.mid(prefix.size()), Qt::ISODate);
+}
+
 QByteArray ZtoryModel::serializeProjectDb() const {
   QByteArray bytes;
   QXmlStreamWriter xml(&bytes);
@@ -1900,6 +1926,7 @@ QByteArray ZtoryModel::serializeProjectDb() const {
       xml.writeAttribute("status", taskStatusLabel(it.value().status));
       if (it.value().hasSynced)
         xml.writeAttribute("synced", taskStatusLabel(it.value().synced));
+      writeByHandAt(xml, it.value());
       if (!it.value().assignees.isEmpty())
         xml.writeAttribute("assignee", it.value().assignees.join(", "));
       xml.writeEndElement();
@@ -1943,6 +1970,7 @@ QByteArray ZtoryModel::serializeProjectDb() const {
       xml.writeAttribute("status", taskStatusLabel(it.value().status));
       if (it.value().hasSynced)
         xml.writeAttribute("synced", taskStatusLabel(it.value().synced));
+      writeByHandAt(xml, it.value());
       if (!it.value().assignees.isEmpty())
         xml.writeAttribute("assignee", it.value().assignees.join(", "));
       xml.writeEndElement();
@@ -2248,6 +2276,7 @@ void ZtoryModel::loadProjectDbFromDevice(QIODevice &file) {
             ts.hasSynced = true;
             ts.synced    = taskStatusFromLabel(a.value("synced").toString());
           }
+          ts.byHandAt = readByHandAt(a, ts.status);
           for (const QString &p : a.value("assignee").toString().split(',', Qt::SkipEmptyParts)) {
             QString t = p.trimmed();
             if (!t.isEmpty()) ts.assignees << t;
@@ -2292,6 +2321,7 @@ void ZtoryModel::loadProjectDbFromDevice(QIODevice &file) {
             ts.hasSynced = true;
             ts.synced    = taskStatusFromLabel(a.value("synced").toString());
           }
+          ts.byHandAt = readByHandAt(a, ts.status);
           for (const QString &p : a.value("assignee").toString().split(',', Qt::SkipEmptyParts)) {
             QString t = p.trimmed();
             if (!t.isEmpty()) ts.assignees << t;

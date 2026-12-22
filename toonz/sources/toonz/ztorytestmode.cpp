@@ -9,6 +9,7 @@
 #include "kitsuclient.h"
 #include "ztorykitsusync.h"
 #include "ztorymodel.h"
+#include "ztorytaskflow.h"
 #include "toonz/preferences.h"
 #include "ztorycharacter.h"
 #include "ztoryshotops.h"
@@ -1552,6 +1553,45 @@ static void runSceneSwitchTest(ZtoryModel *m) {
   if (QWidget *w = TApp::instance()->getMainWindow()) w->close();
 }
 
+// «kitsupush»: single status changes sent as they are made, on the test project.
+// ZTORYC_TEST_CHANGES: «sh010=WIP:hand;sh020=WIP:app», on the Storyboard task.
+static void runKitsuPushTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
+  KitsuClient *k = KitsuClient::instance();
+  k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  k->setAutoPushForTest(true);
+  m->adoptKitsuLinkFolder();  // the copy sends as the original would
+  const QStringList changes =
+      qEnvironmentVariable("ZTORYC_TEST_CHANGES").split(';', Qt::SkipEmptyParts);
+  QObject::connect(k, &KitsuClient::transitionPushed, qApp,
+                   [](int, const QString &, const QString &task, int result, int,
+                      const QString &msg) {
+                     fprintf(stderr, "[ZTORY] kitsupush: %s result=%d %s\n",
+                             qPrintable(task), result, qPrintable(msg));
+                   });
+  for (const QString &change : changes)
+    for (const ProjectShot &ps : m->projectShots())
+      if (ps.label == change.section('=', 0, 0)) {
+        const bool byHand = change.endsWith(":hand");
+        const bool ok     = ZtoryTaskFlow::setStatus(
+            ZtoryTaskFlow::Entity::Shot, ps.uuid, ZtoryModel::kStoryboardTask,
+            ZtoryModel::taskStatusFromLabel(
+                change.section('=', 1, 1).section(':', 0, 0)),
+            byHand ? ZtoryTaskFlow::Origin::User : ZtoryTaskFlow::Origin::App);
+        fprintf(stderr, "[ZTORY] kitsupush: %s set=%d\n", qPrintable(change), ok);
+        break;
+      }
+  QTimer::singleShot(8000, qApp, [m]() {
+    for (const ProjectShot &ps : m->projectShots())
+      fprintf(stderr, "[ZTORY] kitsupush: after %s Storyboard=%s\n",
+              qPrintable(ps.label),
+              qPrintable(ZtoryModel::taskStatusLabel(m->taskStatusOf(
+                  0, ps.uuid, ZtoryModel::kStoryboardTask))));
+    fflush(stderr);
+    _exit(0);
+  });
+}
+
 static void ztoryArmSceneTest() {
   QString action = qEnvironmentVariable("ZTORYC_SCENETEST");
   if (action.isEmpty()) return;
@@ -2150,6 +2190,10 @@ static void ztoryArmSceneTest() {
       }
       if (action == "kitsusync") {
         runKitsuSyncTest(m);  // exits by itself when the Sync ends
+        return;
+      }
+      if (action == "kitsupush") {
+        runKitsuPushTest(m);  // exits by itself
         return;
       }
       if (action == "kitsuupload") {

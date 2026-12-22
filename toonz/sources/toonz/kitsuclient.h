@@ -22,6 +22,7 @@
 
 #include "ztorymodel.h"  // TaskStatus
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QVector>
@@ -32,6 +33,7 @@
 #include <QPair>
 
 #include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -179,6 +181,9 @@ struct KitsuTaskPush {
   TaskStatus  expected = TaskStatus::Todo;
   QString     uuid;  // the project shot's, to move its base once written
   int         order = 0;  // 1-based position in the shot's workflow
+  QDateTime   byHandAt;   // TaskState::byHandAt; cleared once compared
+  // Newer than a status of Kitsu's that Ztoryc does not know: write over it.
+  bool        overCustom = false;
 };
 
 // One asset-task whose status we push up to Kitsu. The asset is resolved by
@@ -195,6 +200,8 @@ struct KitsuAssetTaskPush {
   bool        createOnly = false;
   TaskStatus  expected   = TaskStatus::Todo;
   QString     uuid;  // the asset's, to move its base once written
+  QDateTime   byHandAt;  // as in KitsuTaskPush
+  bool        overCustom = false;
 };
 
 // Ztoryc: ONE status change to send to Kitsu, safely (2026-09-26): it is
@@ -205,6 +212,7 @@ struct KitsuTransition {
   int        origin = 0;  // ZtoryTaskFlow::Origin: 1 = caused by the app
   QString    uuid, kitsuEntityId, taskType;
   TaskStatus from = TaskStatus::Todo, to = TaskStatus::Todo;
+  QDateTime  byHandAt;  // as in KitsuTaskPush
 };
 
 // One shot-task status pulled DOWN from Kitsu (review sync). taskType is the
@@ -267,6 +275,9 @@ public:
   // Push every status change made in Ztoryc as it happens. Off by default
   // (Franco, 2026-09-26); remembered in the settings.
   bool autoPushStatus() const { return m_autoPushStatus; }
+  void setAutoPushForTest(bool on) { m_autoPushStatus = on; }  // not saved
+  // Statuses changed on both sides where Ztoryc's was the most recent.
+  int takeLocalWins() { return std::exchange(m_localWins, 0); }
   void setAutoPushStatus(bool on);
   // Uploads `filePath` as a preview on the entity's task (0 shot, 1 asset),
   // in a comment that sets `status` — the character's WFA with its preview
@@ -870,6 +881,14 @@ private:
                         std::function<void(bool, const QString &)> done,
                         int attempt = 0);
   void trCheckTask();
+  void trPost(const QString &taskId, TaskStatus cur);
+  // A task changed on both sides: was the change made in Ztoryc at `localAt`
+  // later than the one that gave it its status on Kitsu? If Kitsu refuses to
+  // say, no. `fail` only when Kitsu cannot be reached.
+  void isLocalNewer(const QString &taskId, const QDateTime &localAt,
+                    std::function<void(bool)> done,
+                    std::function<void(const QString &)> fail);
+  int m_localWins = 0;  // since the last takeLocalWins()
   void trFinish(TransitionResult r, TaskStatus server, const QString &msg);
   void onTaskTransition(int entity, const QString &uuid,
                         const QString &taskType, int from, int to, int origin);

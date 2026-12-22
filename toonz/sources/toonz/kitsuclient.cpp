@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSettings>
+#include <QLocale>
+#include <QDateTime>
 #include <QTimer>
 #include <QUrl>
 #include <QFile>
@@ -1282,7 +1284,23 @@ void KitsuClient::taskApplyNext() {
     }
     // Kitsu moved on since the last sync, or has a status Ztoryc does not
     // know: its status is kept (the pull that follows brings it in).
-    if (!isPipelineStatusId(remoteId) || toZtoryStatus(remoteId) != t.expected) {
+    if ((!isPipelineStatusId(remoteId) && !t.overCustom) ||
+        toZtoryStatus(remoteId) != t.expected) {
+      // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+      if (t.byHandAt.isValid()) {
+        const TaskStatus server = toZtoryStatus(remoteId);
+        isLocalNewer(taskId, t.byHandAt, [this, server](bool newer) {
+          // Compared: once is enough.
+          m_taskQueue[m_taskApplyIdx].byHandAt = QDateTime();
+          if (newer) {
+            ++m_localWins;
+            m_taskQueue[m_taskApplyIdx].expected   = server;
+            m_taskQueue[m_taskApplyIdx].overCustom = true;
+          }
+          taskApplyNext();
+        }, [this](const QString &msg) { taskFail(msg); });
+        return;  // resume in the reply callback
+      }
       ++m_taskUnchanged;
       ++m_taskApplyIdx;
       continue;
@@ -1510,6 +1528,7 @@ QVector<KitsuAssetTaskPush> KitsuClient::buildAssetTasksFromModel() {
       p.taskType  = tt;
       p.status    = a.tasks.value(tt).status;
       p.assignees = a.tasks.value(tt).assignees;
+      p.byHandAt  = a.tasks.value(tt).byHandAt;
       // As for shots: only what changed in Ztoryc, only over the base.
       p.createOnly = !ZtoryTaskFlow::changedSinceSync(
           ZtoryTaskFlow::Entity::Asset, a.uuid, tt);
@@ -2058,7 +2077,23 @@ void KitsuClient::atApplyNext() {
     // know: its status is kept.
     const QString remoteId = m_atStatusByKey.value(assetId + "/" + ttId);
     if (remoteId != statusId &&
-        (!isPipelineStatusId(remoteId) || toZtoryStatus(remoteId) != t.expected)) {
+        ((!isPipelineStatusId(remoteId) && !t.overCustom) ||
+         toZtoryStatus(remoteId) != t.expected)) {
+      // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+      if (t.byHandAt.isValid()) {
+        const TaskStatus server = toZtoryStatus(remoteId);
+        isLocalNewer(taskId, t.byHandAt, [this, server](bool newer) {
+          // Compared: once is enough.
+          m_atQueue[m_atApplyIdx].byHandAt = QDateTime();
+          if (newer) {
+            ++m_localWins;
+            m_atQueue[m_atApplyIdx].expected   = server;
+            m_atQueue[m_atApplyIdx].overCustom = true;
+          }
+          atApplyNext();
+        }, [this](const QString &msg) { atFail(msg); });
+        return;  // resume in the reply callback
+      }
       ++m_atUnchanged;
       ++m_atApplyIdx;
       continue;
@@ -2703,6 +2738,7 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
       if (it != ps.tasks.constEnd()) {
         tp.status    = it.value().status;
         tp.assignees = it.value().assignees;
+        tp.byHandAt  = it.value().byHandAt;
         // Only what changed in Ztoryc since the last sync is sent; the rest
         // is Kitsu's to say (the push used to undo a supervisor's Done).
         tp.createOnly = !ZtoryTaskFlow::changedSinceSync(
@@ -3063,6 +3099,7 @@ void KitsuClient::onTaskTransition(int entity, const QString &uuid,
   t.taskType      = taskType;
   t.from          = static_cast<TaskStatus>(from);
   t.to            = static_cast<TaskStatus>(to);
+  t.byHandAt      = m->taskByHandAt(entity, uuid, taskType);
   pushTransition(t);
 }
 
@@ -3312,33 +3349,112 @@ void KitsuClient::trCheckTask() {
       trFinish(TrAlreadyThere, cur, QString());
       return;
     }
-    if (cur != t.from) {
+    const QString taskId = task.value("id").toString();
+    if (cur == t.from) {
+      trPost(taskId, cur);
+      return;
+    }
+    auto kitsuKept = [this, t, cur]() {
       trFinish(TrConflict, cur,
                tr("«%1» was changed on Kitsu meanwhile: Kitsu's status kept.")
                    .arg(t.taskType));
+    };
+    if (!t.byHandAt.isValid()) {
+      kitsuKept();
       return;
     }
-    const QString statusId = m_trStatusIdByZ.value(static_cast<int>(t.to));
-    if (statusId.isEmpty()) {
-      trFinish(TrFailed, cur, tr("Kitsu has no matching status."));
+    // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+    isLocalNewer(taskId, t.byHandAt,
+                 [this, taskId, cur, kitsuKept](bool newer) {
+                   if (newer)
+                     trPost(taskId, cur);
+                   else
+                     kitsuKept();
+                 },
+                 [this, cur](const QString &msg) { trFinish(TrFailed, cur, msg); });
+  });
+}
+
+// Writes the first change of the queue on its task; `cur`: Kitsu's status now.
+void KitsuClient::trPost(const QString &taskId, TaskStatus cur) {
+  const QString statusId =
+      m_trStatusIdByZ.value(static_cast<int>(m_trQueue.first().to));
+  if (statusId.isEmpty()) {
+    trFinish(TrFailed, cur, tr("Kitsu has no matching status."));
+    return;
+  }
+  QJsonObject body;
+  body["task_status_id"] = statusId;
+  body["comment"]        = "Status from Ztoryc";
+  QNetworkReply *p = authPost("/api/actions/tasks/" + taskId + "/comment",
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+  armTimeout(p);
+  connect(p, &QNetworkReply::finished, this, [this, p, cur]() {
+    p->deleteLater();
+    const QByteArray pb = p->readAll();
+    if (p->error() != QNetworkReply::NoError) {
+      trFinish(TrFailed, cur, errorMessage(p, pb));
       return;
     }
-    QJsonObject body;
-    body["task_status_id"] = statusId;
-    body["comment"]        = "Status from Ztoryc";
-    QNetworkReply *p =
-        authPost("/api/actions/tasks/" + task.value("id").toString() +
-                     "/comment",
-                 QJsonDocument(body).toJson(QJsonDocument::Compact));
-    armTimeout(p);
-    connect(p, &QNetworkReply::finished, this, [this, p, cur]() {
-      p->deleteLater();
-      const QByteArray pb = p->readAll();
-      if (p->error() != QNetworkReply::NoError) {
-        trFinish(TrFailed, cur, errorMessage(p, pb));
+    trFinish(TrPushed, cur, QString());
+  });
+}
+
+void KitsuClient::isLocalNewer(const QString &taskId, const QDateTime &localAt,
+                               std::function<void(bool)> done,
+                               std::function<void(const QString &)> fail) {
+  // Kitsu's times are UTC with no zone written.
+  auto utc = [](const QJsonValue &v) {
+    QDateTime t = QDateTime::fromString(v.toString(), Qt::ISODate);
+    t.setTimeSpec(Qt::UTC);
+    return t;
+  };
+  // Refused (permissions, task gone): not newer. No answer at all: fail.
+  auto refused = [](QNetworkReply *r) {
+    return r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() >= 400;
+  };
+  QNetworkReply *r = m_nam->get(authGet("/api/data/tasks/" + taskId));
+  armTimeout(r);
+  connect(r, &QNetworkReply::finished, this,
+          [this, r, taskId, localAt, done, fail, utc, refused]() {
+    r->deleteLater();
+    const QByteArray b = r->readAll();
+    if (r->error() != QNetworkReply::NoError) {
+      if (refused(r)) done(false); else fail(errorMessage(r, b));
+      return;
+    }
+    const QJsonObject task = QJsonDocument::fromJson(b).object();
+    // This computer's clock against the server's, which wrote Kitsu's times.
+    QDateTime serverNow = QLocale::c().toDateTime(
+        QString::fromLatin1(r->rawHeader("Date")), "ddd, dd MMM yyyy hh:mm:ss 'GMT'");
+    serverNow.setTimeSpec(Qt::UTC);
+    const qint64 ahead =
+        serverNow.isValid() ? QDateTime::currentDateTimeUtc().secsTo(serverNow) : 0;
+    // A second or two is the round trip and the header's rounding.
+    const QDateTime local = qAbs(ahead) > 2 ? localAt.addSecs(ahead) : localAt;
+    QNetworkReply *c =
+        m_nam->get(authGet("/api/data/tasks/" + taskId + "/comments"));
+    armTimeout(c);
+    connect(c, &QNetworkReply::finished, this,
+            [this, c, task, local, done, fail, utc, refused]() {
+      c->deleteLater();
+      const QByteArray cb = c->readAll();
+      if (c->error() != QNetworkReply::NoError) {
+        if (refused(c)) done(false); else fail(errorMessage(c, cb));
         return;
       }
-      trFinish(TrPushed, cur, QString());
+      // Newest first. A comment may repeat the status (a new preview, a note):
+      // the change is the oldest of the last run with today's status.
+      const QString now = task.value("task_status_id").toString();
+      QDateTime changed;
+      for (const QJsonValue &v : QJsonDocument::fromJson(cb).array()) {
+        const QJsonObject o = v.toObject();
+        if (o.value("task_status_id").toString() != now) break;
+        changed = utc(o.value("created_at"));
+      }
+      // Changed without a comment (an automation): the task's last update.
+      if (!changed.isValid()) changed = utc(task.value("updated_at"));
+      done(changed.isValid() && local > changed);
     });
   });
 }
@@ -3370,7 +3486,15 @@ void KitsuClient::trFinish(TransitionResult r, TaskStatus server,
   // Kitsu wins: the local status takes the server's, as a pull would.
   if (r == TrConflict) {
     ZtoryTaskFlow::markSynced(ent, t.uuid, t.taskType, server);
-    ZtoryTaskFlow::applyFromServer(ent, t.uuid, t.taskType, server);
+    // Unless a later change made by hand on this task waits behind: it is
+    // compared with Kitsu's on its own turn.
+    bool laterByHand = false;
+    for (const KitsuTransition &q : m_trQueue)
+      laterByHand = laterByHand ||
+                    (q.uuid == t.uuid && q.entity == t.entity &&
+                     q.taskType == t.taskType && q.byHandAt.isValid());
+    if (!laterByHand)
+      ZtoryTaskFlow::applyFromServer(ent, t.uuid, t.taskType, server);
   }
   // What this change CAUSED in Ztoryc (a Done readies the next task) was
   // queued right behind it. If the change did not reach Kitsu, sending those

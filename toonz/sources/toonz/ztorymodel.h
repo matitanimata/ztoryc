@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QPixmap>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QString>
@@ -117,6 +118,10 @@ struct TaskState {
   // see ZtoryTaskFlow::mergeFromServer (2026-09-27).
   bool        hasSynced = false;
   TaskStatus  synced    = TaskStatus::Todo;
+  // When `status` was set BY HAND in Ztoryc and not yet matched by Kitsu (UTC).
+  // Changed on both sides, the most recent wins (Franco, 2026-12-22); a status
+  // set by the app itself has no time, and loses to Kitsu's.
+  QDateTime   byHandAt;
 };
 
 // A named production technique = ordered list of task-type names.
@@ -1073,8 +1078,11 @@ public:
   // A project-shot write is mirrored into the open scene's shot.
   TaskStatus taskStatusOf(int entity, const QString &uuid,
                           const QString &taskType, bool *found = nullptr) const;
+  // byHandAt: see TaskState; none = not a change made by hand.
   bool writeTaskStatus(int entity, const QString &uuid, const QString &taskType,
-                       TaskStatus status);
+                       TaskStatus status, const QDateTime &byHandAt = QDateTime());
+  QDateTime taskByHandAt(int entity, const QString &uuid,
+                         const QString &taskType) const;
   // The base of one task (see TaskState::synced). Raw, like writeTaskStatus.
   bool setTaskSynced(int entity, const QString &uuid, const QString &taskType,
                      TaskStatus synced);

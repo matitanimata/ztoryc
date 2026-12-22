@@ -77,7 +77,12 @@ bool readyNextAfter(Entity entity, const QString &uuid, const QString &doneTask)
 //   same             same               nothing
 //   same             changed            take Kitsu's
 //   changed          same               keep Ztoryc's (a push sends it)
-//   changed          changed, differ    CONFLICT: Kitsu wins, reported
+//   changed          changed, differ    CONFLICT: the most recent wins
+//
+// Most recent (Franco, 2026-12-22): only a change made BY HAND in Ztoryc has a
+// time (TaskState::byHandAt); one the app made by itself loses to Kitsu's. The
+// push, which comes first in a Sync, asks Kitsu when its status changed and
+// writes Ztoryc's over it if newer; the pull then takes what is left.
 //
 // With no base yet (a task never synced) a Kitsu «Todo» means nobody worked
 // on it there, so Ztoryc's is kept; any other Kitsu status wins.
