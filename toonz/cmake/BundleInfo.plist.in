@@ -12,6 +12,8 @@
 	<string>Ztoryc.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.ztoryc.Ztoryc</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Ztoryc connects to a camera on your network for stop motion capture.</string>
     <key>NSCameraUsageDescription</key>
     <string>Ztoryc needs access to the camera in order to use Camera Capture</string>
     <key>NSMicrophoneUsageDescription</key>

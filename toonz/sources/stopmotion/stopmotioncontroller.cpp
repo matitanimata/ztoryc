@@ -1970,6 +1970,8 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
                        SLOT(onCaptureStarted()));
   ret = ret && connect(m_stopMotion, SIGNAL(captureComplete()), this,
                        SLOT(onCaptureComplete()));
+  ret = ret && connect(m_stopMotion, &StopMotion::fujiStatusChanged, this,
+                       [this](const QString &) { refreshMode(); });
 
   // EOS Connections
   ret = ret &&
@@ -2671,6 +2673,9 @@ void StopMotionController::refreshCameraList(QString activeCamera) {
 #ifdef WITH_GPHOTO2
   count += m_stopMotion->m_gphotocam->getCameraCount();
 #endif
+  bool fuji = m_stopMotion->m_currentCameraType == CameraType::FujiWifi ||
+              FujiWifiCamera::mayBeReachable();
+  if (fuji) count++;
 
   if (count < 1) {
     m_cameraListCombo->addItem(tr("No camera detected."));
@@ -2712,6 +2717,12 @@ void StopMotionController::refreshCameraList(QString activeCamera) {
           std::max(maxTextLength, fontMetrics().horizontalAdvance(name));
     }
 #endif
+    if (fuji) {  // always last
+      QString name = FujiWifiCamera::cameraName();
+      m_cameraListCombo->addItem(name, QString("fujiwifi"));
+      maxTextLength =
+          std::max(maxTextLength, fontMetrics().horizontalAdvance(name));
+    }
 
     m_cameraListCombo->setMaximumWidth(maxTextLength + 40);
     m_cameraListCombo->setEnabled(true);
@@ -2746,6 +2757,7 @@ void StopMotionController::refreshOptionsLists() {
   m_exposureCombo->clear();
 
   if (m_stopMotion->m_currentCameraType == CameraType::Web ||
+      m_stopMotion->m_currentCameraType == CameraType::FujiWifi ||
       m_stopMotion->m_currentCameraType == CameraType::None) {
     m_shutterSpeedSlider->setDisabled(true);
     m_isoSlider->setDisabled(true);
@@ -2785,6 +2797,12 @@ void StopMotionController::refreshMode() {
   }
 
   m_cameraStatusLabel->show();
+
+  if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi) {
+    m_cameraModeLabel->setText("");
+    m_cameraStatusLabel->setText(m_stopMotion->m_fujiStatus);
+    return;
+  }
 
 #ifdef WITH_CANON
   if (m_stopMotion->m_currentCameraType == CameraType::CanonDSLR) {
@@ -3299,7 +3317,8 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
   gphotoCount = m_stopMotion->m_gphotocam->getCameraCount();
 #endif
 
-  int cameraCount = webCount + canonCount + gphotoCount;
+  int fujiCount = m_cameraListCombo->findData(QString("fujiwifi")) >= 0 ? 1 : 0;
+  int cameraCount = webCount + canonCount + gphotoCount + fujiCount;
 
   if (cameraCount != m_cameraListCombo->count() - 1) return;
 
@@ -3307,7 +3326,9 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
   CameraType selectedCameraType = CameraType::None;
   if (comboIndex > 0) {
     int adjComboIndex = comboIndex - 1;  // Adjust for "Select camera" option
-    if (adjComboIndex < webCount) {
+    if (fujiCount && comboIndex == cameraCount) {
+      selectedCameraType = CameraType::FujiWifi;
+    } else if (adjComboIndex < webCount) {
       selectedCameraType  = CameraType::Web;
       // Use stable deviceName UUID to find the correct camera index
       // even if Qt re-enumerates cameras in different order after refresh

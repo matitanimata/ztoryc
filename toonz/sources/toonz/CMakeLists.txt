@@ -180,6 +180,7 @@ set(MOC_HEADERS
     ../stopmotion/stopmotionserial.h
     ../stopmotion/stopmotionlight.h
     ../stopmotion/gphotocam.h
+    ../stopmotion/fujiwificamera.h
     cameracapturelevelcontrol.h
     navtageditorpopup.h
     viewereventlogpopup.h
@@ -494,6 +495,7 @@ set(SOURCES
     ../stopmotion/stopmotionserial.cpp
     ../stopmotion/stopmotionlight.cpp
     ../stopmotion/gphotocam.cpp
+    ../stopmotion/fujiwificamera.cpp
 	cameracapturelevelcontrol.cpp
     navtageditorpopup.cpp
     viewereventlogpopup.cpp

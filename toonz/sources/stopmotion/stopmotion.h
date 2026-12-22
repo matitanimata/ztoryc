@@ -24,6 +24,7 @@
 #include "stopmotionserial.h"
 #include "stopmotionlight.h"
 #include "gphotocam.h"
+#include "fujiwificamera.h"
 
 #include "toonz/namebuilder.h"
 #include "toonz/txshsimplelevel.h"
@@ -52,7 +53,7 @@ public:
 
 enum ASPECT_RATIO { FOUR_THREE = 0, THREE_TWO, SIXTEEN_NINE, OTHER_RATIO };
 
-enum CameraType { None = 0, Web, CanonDSLR, GPhoto };
+enum CameraType { None = 0, Web, CanonDSLR, GPhoto, FujiWifi };
 
 class StopMotion : public QObject {  // Singleton
   Q_OBJECT
@@ -102,6 +103,10 @@ public:
   Webcam* m_webcam;
   Canon* m_canon;
   GPhotoCam* m_gphotocam;
+  FujiWifiCamera* m_fuji;
+  QString m_fujiStatus;
+  // width / height of the photos: the live view frame has black bands
+  double m_fujiAspect = 1.5;
   StopMotionSerial* m_serial;
   StopMotionLight* m_light;
 
@@ -266,10 +271,14 @@ public slots:
   void onSceneSwitched();
   void onPlaybackChanged();
   void onCameraChanged(QString);
+  void onFujiStatus(QString status);
+  void onFujiPhoto(QByteArray jpeg);
+  void onFujiFailed(QString message);
 
 signals:
   // camera stuff
   void cameraChanged(QString);
+  void fujiStatusChanged(QString);
   void newCameraSelected(int);
   void webcamResolutionsChanged();
   void newWebcamResolutionSelected(int);

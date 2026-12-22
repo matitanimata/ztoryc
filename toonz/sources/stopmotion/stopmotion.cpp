@@ -243,12 +243,53 @@ bool FlexibleNameCreator::setCurrent(std::wstring name) {
 
 //-----------------------------------------------------------------------------
 
+namespace {
+
+// The Fuji camera hands over JPEG files in memory.
+TRaster32P decodeJpg(QByteArray jpeg) {
+  if (!jpeg.startsWith("\xff\xd8")) return TRaster32P();
+  JpgConverter converter;
+  converter.setDataPtr(reinterpret_cast<unsigned char *>(jpeg.data()),
+                       jpeg.size());
+  converter.convertFromJpg();
+  return converter.getImage();
+}
+
+TRaster32P resized(const TRaster32P &source, int width, int height) {
+  TRaster32P result(width, height);
+  source->lock();
+  result->lock();
+  cv::Mat in(source->getLy(), source->getLx(), CV_8UC4, source->getRawData(),
+             source->getWrap() * 4);
+  cv::Mat out(height, width, CV_8UC4, result->getRawData(),
+              result->getWrap() * 4);
+  cv::resize(in, out, out.size(), 0, 0, cv::INTER_AREA);
+  result->unlock();
+  source->unlock();
+  return result;
+}
+
+// Cuts the black bands that the camera adds above and below the live view.
+TRaster32P cropToAspect(const TRaster32P &frame, double aspect) {
+  int height = tround(frame->getLx() / aspect);
+  if (height >= frame->getLy()) return frame;
+  int top = (frame->getLy() - height) / 2;
+  TRaster32P result(frame->getLx(), height);
+  result->copy(frame->extract(0, top, frame->getLx() - 1, top + height - 1));
+  return result;
+}
+
+}  // namespace
+
+//-----------------------------------------------------------------------------
+
 StopMotion::StopMotion() {
   m_opacity = StopMotionOpacity;
 
   m_webcam    = new Webcam();
   m_canon     = Canon::instance();
   m_gphotocam = GPhotoCam::instance();
+  m_fuji      = new FujiWifiCamera(this);
   m_serial    = new StopMotionSerial();
   m_light     = new StopMotionLight();
 
@@ -306,6 +347,12 @@ StopMotion::StopMotion() {
                        SLOT(onCameraChanged(QString)));
   ret = ret && connect(m_gphotocam, SIGNAL(gphotoCameraChanged(QString)), this,
                        SLOT(onCameraChanged(QString)));
+  ret = ret && connect(m_fuji, &FujiWifiCamera::statusChanged, this,
+                       &StopMotion::onFujiStatus);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::photoReady, this,
+                       &StopMotion::onFujiPhoto);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::failed, this,
+                       &StopMotion::onFujiFailed);
 
   assert(ret);
 
@@ -449,6 +496,8 @@ void StopMotion::disconnectAllCameras() {
   if (m_currentCameraType == CameraType::GPhoto)
     m_gphotocam->resetGphotocam((m_liveViewStatus > LiveViewClosed));
 #endif
+
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->disconnectCamera();
 
   m_currentCameraType      = CameraType::None;
   m_currentCameraTypeIndex = -1;
@@ -1417,6 +1466,13 @@ void StopMotion::onTimeout() {
         success = m_gphotocam->getGPhotocamImage();
       }
 #endif
+      if (m_currentCameraType == CameraType::FujiWifi) {
+        TRaster32P frame = decodeJpg(m_fuji->takeFrame());
+        // nothing new yet: keep showing the previous frame
+        if (!frame) return;
+        m_liveViewImage = cropToAspect(frame, m_fujiAspect);
+        success         = true;
+      }
       if (m_currentCameraType == CameraType::Web) {
         m_webcam->enableCalibration(calibrateImage);
         success = m_webcam->getWebcamImage(m_liveViewImage);
@@ -1483,6 +1539,13 @@ void StopMotion::setLiveViewImage() {
             (double)m_gphotocam->m_proxyImageDimensions.lx / Stage::standardDpi,
             (double)m_gphotocam->m_proxyImageDimensions.ly /
                 Stage::standardDpi);
+      }
+
+      if (m_currentCameraType == CameraType::FujiWifi) {
+        // as wide as the imported photo
+        TDimension res = camera->getRes();
+        size           = TDimensionD((double)res.lx / Stage::standardDpi,
+                           (double)res.lx / m_fujiAspect / Stage::standardDpi);
       }
 
       minimumDpi = std::min(m_liveViewImageDimensions.lx / size.lx,
@@ -1857,6 +1920,11 @@ void StopMotion::captureImage() {
     sessionOpen = m_gphotocam->m_sessionOpen;
 #endif
 
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    if (m_fuji->isShooting()) return;  // the previous photo is still coming
+    sessionOpen = m_fuji->isReady();
+  }
+
   if ((m_currentCameraType != CameraType::Web && !sessionOpen) ||
       m_userCalledPause) {
     DVGui::warning(tr("Please start live view before capturing an image."));
@@ -1965,6 +2033,61 @@ void StopMotion::captureDslrImage() {
 #ifdef WITH_GPHOTO2
   if (m_currentCameraType == CameraType::GPhoto) m_gphotocam->takePicture();
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->shoot();
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiStatus(QString status) {
+  m_fujiStatus = status;
+  emit fujiStatusChanged(status);
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiPhoto(QByteArray jpeg) {
+  if (m_currentCameraType != CameraType::FujiWifi) return;
+
+  TRaster32P photo = decodeJpg(jpeg);
+  QFile file(m_tempFile);
+  if (!photo || !file.open(QIODevice::WriteOnly) ||
+      file.write(jpeg) != jpeg.size()) {
+    m_light->hideOverlays();
+    if (m_liveViewStatus > LiveViewClosed) m_timer->start(40);
+    emit captureComplete();
+    DVGui::warning(
+        tr("The photo is on the camera card, but it could not be imported."));
+    return;
+  }
+  file.close();
+
+  // like the other cameras, the level is as wide as the scene camera
+  m_fujiAspect = (double)photo->getLx() / photo->getLy();
+  int width    = TApp::instance()
+                  ->getCurrentScene()
+                  ->getScene()
+                  ->getCurrentCamera()
+                  ->getRes()
+                  .lx;
+  m_newImage = resized(photo, width, tround(width / m_fujiAspect));
+
+  directDslrImage();
+  // the timer was stopped for the capture; with a review time it is restarted
+  // at the end of the review
+  if (m_liveViewStatus > LiveViewClosed && !m_reviewTimer->isActive())
+    m_timer->start(40);
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiFailed(QString message) {
+  if (m_currentCameraType != CameraType::FujiWifi) return;
+  m_light->hideOverlays();
+  disconnectAllCameras();
+  emit captureComplete();
+  emit liveViewChanged(false);
+  onCameraChanged("");
+  DVGui::warning(message);
 }
 
 //-----------------------------------------------------------------------------
@@ -3283,6 +3406,10 @@ void StopMotion::refreshCameraList() {
     camera    = m_gphotocam->m_cameraName;
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi && m_fuji->isRunning()) {
+    hasCamera = true;
+    camera    = FujiWifiCamera::cameraName();
+  }
   if (!hasCamera) disconnectAllCameras();
   emit(updateCameraList(camera));
 }
@@ -3329,6 +3456,7 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
     m_gphotocam->releaseCamera();
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->disconnectCamera();
 
   m_currentCameraType      = cameraType;
   m_currentCameraTypeIndex = cameraIndex;
@@ -3403,6 +3531,11 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
     emit(changeCameraIndex(comboIndex));
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    m_fuji->connectCamera();
+    setTEnvCameraName(FujiWifiCamera::cameraName().toStdString());
+    emit(changeCameraIndex(comboIndex));
+  }
   if (m_useNumpadShortcuts) toggleNumpadShortcuts(true);
   m_liveViewDpi             = TPointD(0.0, 0.0);
   m_liveViewImageDimensions = TDimension(0, 0);
@@ -3487,7 +3620,8 @@ bool StopMotion::toggleLiveView() {
       return false;
     }
 #endif
-    if (m_currentCameraType == CameraType::Web)
+    if (m_currentCameraType == CameraType::Web ||
+        m_currentCameraType == CameraType::FujiWifi)
       m_liveViewStatus = LiveViewStarting;
 
     loadLineUpImage();
