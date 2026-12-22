@@ -1265,8 +1265,7 @@ QWidget *ZtoryProductionPanel::buildProjectTab() {
   m_kitsuUploadBtn = new QPushButton(QObject::tr("Upload shot previews →"), m_kitsuGroup);
   m_kitsuUploadBtn->setToolTip(QObject::tr(
       "Pick a folder of per-shot clips and upload each to its shot's task\n"
-      "(matched by shot name + {TASK} code), setting it to WFA;\n"
-      "a task already Done keeps its status."));
+      "(matched by shot name + {TASK} code), setting it to WFA."));
   // Ztoryc: ONE Sync button instead of Push/Pull for shots and assets
   // (Franco, 2026-09-27). The old four stay as objects — updateKitsuButtons
   // and the handlers still use them — but are not shown.

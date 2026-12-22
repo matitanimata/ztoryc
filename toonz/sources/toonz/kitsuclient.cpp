@@ -2729,9 +2729,6 @@ void KitsuClient::uploadPreviews(const QString &projectId,
   m_uploadBase.clear();  // resolved by uplProbeLocalThenRun() below
   m_ttIdByName.clear();
   m_uplTaskIdByKey.clear();
-  m_uplStatusByKey.clear();
-  m_uplKeptDone.clear();
-  m_uplSkipped.clear();
   m_uplStatusDirty = false;
   m_uplTtCreate.clear();
   m_uplTtIdx = m_uplIndex = m_uplDone = 0;
@@ -2800,13 +2797,9 @@ void KitsuClient::uplLoadTasks() {
       const QString key = o.value("entity_id").toString() + "/" +
                           o.value("task_type_id").toString();
       m_uplTaskIdByKey.insert(key, o.value("id").toString());
-      m_uplStatusByKey.insert(key, o.value("task_status_id").toString());
     }
     m_uplTtIdx = 0;
-    // The automations decide whether a Done task can take a comment at all
-    // (see uplProcessNext).
-    revLoadAutomations([this]() { uplEnsureTasks(); },
-                       [this](const QString &msg) { uplFail(msg); });
+    uplEnsureTasks();
   });
 }
 
@@ -2849,23 +2842,9 @@ void KitsuClient::uplProcessNext() {
     const QString ttId     = resolveTaskTypeId(u.taskType);
     const QString key      = u.kitsuShotId + "/" + ttId;
     const QString taskId   = m_uplTaskIdByKey.value(key);
-    QString       statusId = statusIdFor(u.status);
-    // A task already Done (or Approved) on Kitsu stays as it is: a new
-    // preview is not a new review (Franco, 2026-12-19). The comment carries
-    // the task's own status. Kitsu runs its automations at every comment,
-    // changed status or not: if one starts from this type and status, the
-    // clip is not uploaded rather than run it again.
-    const QString serverStatus = m_uplStatusByKey.value(key);
-    const bool keepDone =
-        !serverStatus.isEmpty() && toZtoryStatus(serverStatus) == TaskStatus::Done;
-    if (keepDone && m_revAutomations.contains(ttId + "|" + serverStatus)) {
-      m_uplSkipped << u.shot;
-      // Not uploaded: Ztoryc shows what Kitsu has, Done.
-      if (mirrorUploadStatus(u, TaskStatus::Done)) m_uplStatusDirty = true;
-      ++m_uplIndex;
-      continue;
-    }
-    if (keepDone) statusId = serverStatus;
+    const QString statusId = statusIdFor(u.status);
+    // Always WFA, a Done task too: a new clip asks for a new review
+    // (Franco, 2026-12-22). A special case is put back by hand.
     // Skip anything we can't resolve, or whose file is gone.
     if (u.kitsuShotId.isEmpty() || ttId.isEmpty() || taskId.isEmpty() ||
         statusId.isEmpty() || u.filePath.isEmpty() ||
@@ -2873,7 +2852,6 @@ void KitsuClient::uplProcessNext() {
       ++m_uplIndex;
       continue;
     }
-    if (keepDone) m_uplKeptDone.push_back(u);
     emit shotsPushProgress(tr("Uploading preview %1/%2 (%3)…")
                                .arg(m_uplIndex + 1)
                                .arg(m_uplQueue.size())
@@ -2884,15 +2862,8 @@ void KitsuClient::uplProcessNext() {
   }
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
-  QString msg = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
-  if (!m_uplKeptDone.isEmpty())
-    msg += " " + tr("%1 task(s) already Done kept their status.")
-                     .arg(m_uplKeptDone.size());
-  if (!m_uplSkipped.isEmpty())
-    msg += " " + tr("Not uploaded, because the task is Done and a Kitsu "
-                    "automation starts from there: %1.")
-                     .arg(m_uplSkipped.join(", "));
-  emit previewsUploaded(true, m_uplDone, msg);
+  emit previewsUploaded(true, m_uplDone,
+                        tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone));
 }
 
 void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
@@ -2912,7 +2883,7 @@ void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
     if (cid.isEmpty()) { uplFail(tr("Kitsu did not return a comment id.")); return; }
     // The comment set the task's status on Kitsu: Ztoryc takes the same one
     // now, not before the upload, so the two always agree (Franco,
-    // 2026-12-21) — also when a later clip fails or is skipped.
+    // 2026-12-21) — also when a later clip fails.
     if (m_uplIndex < m_uplQueue.size() &&
         mirrorUploadStatus(m_uplQueue[m_uplIndex], toZtoryStatus(statusId)))
       m_uplStatusDirty = true;

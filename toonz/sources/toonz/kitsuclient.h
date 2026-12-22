@@ -441,7 +441,7 @@ public:
   // by the Connect dialog and the post-export auto-upload. outUnmatched/outNoId
   // report files with no matching shot / matched shots not yet pushed to Kitsu.
   // Ztoryc: the local mirror of one clip upload, written once Kitsu has taken
-  // the status (WFA, or Done kept). A raw write, not a transition (it must not
+  // the status. A raw write, not a transition (it must not
   // be pushed back). True = changed; the caller saves.
   static bool mirrorUploadStatus(const KitsuPreviewUpload &u, TaskStatus status);
   static QVector<KitsuPreviewUpload> buildUploadsFromFolder(const QString &dir,
@@ -889,9 +889,6 @@ private:
   QString m_uploadBase;  // resolved per run: local URL if reachable, else empty
   QVector<KitsuPreviewUpload> m_uplQueue;
   QHash<QString, QString> m_uplTaskIdByKey;  // "entityId/ttId" -> task id
-  QHash<QString, QString> m_uplStatusByKey;  // "entityId/ttId" -> its status id on Kitsu
-  QVector<KitsuPreviewUpload> m_uplKeptDone;  // uploaded, task left Done
-  QStringList                 m_uplSkipped;   // not uploaded: Done + automation
   bool m_uplStatusDirty = false;  // local statuses mirrored, not saved yet
   QVector<QString>        m_uplTtCreate;     // distinct task-type ids to ensure
   int m_uplTtIdx = 0;
