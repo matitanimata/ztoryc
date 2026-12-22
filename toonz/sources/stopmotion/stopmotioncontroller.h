@@ -205,6 +205,7 @@ protected:
       *m_liveViewCompensationLabel;
   QCheckBox *m_fujiPreviewCB;
   QPushButton *m_fujiDownloadButton;
+  QWidget *m_fujiSettings;
   QToolButton *m_previousLevelButton, *m_previousFrameButton,
       *m_previousXSheetFrameButton;
   QSlider *m_apertureSlider, *m_shutterSpeedSlider, *m_isoSlider,

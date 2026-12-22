@@ -34,6 +34,12 @@ const quint16 GetPartial     = 0x101B;
 const quint16 OpenCapture    = 0x101C;
 const quint16 GetPreview     = 0x9022;
 const quint16 Ok             = 0x2001;
+const quint16 StepShutterSpeed = 0x902C;
+const quint16 StepFNumber      = 0x902D;
+const quint16 StepExposureBias = 0x902E;
+const quint16 LockFocus        = 0x9026;
+const quint16 UnlockFocus      = 0x9027;
+const quint16 Capabilities     = 0x902B;
 
 // event on the event socket: the preview of a shot is waiting to be fetched
 const quint16 PreviewReady = 0xC001;
@@ -130,6 +136,7 @@ public:
   void close();
   void readFrame();
   void pollEvents() { events(); }
+  void apply(Change what, quint32 value);
   QByteArray shoot(bool previewOnly, int *cardCount);
   QString downloadLast(int count, int baseCount);
 
@@ -166,6 +173,8 @@ private:
   quint32 newestPhoto(quint32 count);
   QByteArray download(quint32 handle);
   void leaveGallery();
+  void readChoices();
+  void lockFocus(quint32 point);
 };
 
 //-----------------------------------------------------------------------------
@@ -258,6 +267,31 @@ QMap<quint16, quint32> FujiWifiCamera::Session::events() {
     found.insert(le16(data, 2 + i * 6), le32(data, 4 + i * 6));
   if (found.contains(ObjectCount))
     m_cardCount = static_cast<int>(found.value(ObjectCount));
+
+  bool changed = false;
+  {
+    QMutexLocker lock(&m_owner->m_settingsMutex);
+    Settings &s = m_owner->m_settings;
+    auto take   = [&](quint16 property, quint32 &field) {
+      if (!found.contains(property) || found.value(property) == field) return;
+      field   = found.value(property);
+      changed = true;
+    };
+    take(0xD240, s.shutter);
+    take(0x5007, s.aperture);
+    take(0xD02A, s.iso);
+    take(0xD001, s.filmSimulation);
+    take(0x5005, s.whiteBalance);
+    take(0xD17C, s.focusPoint);
+    take(0xD209, s.focusState);
+    if (found.contains(0x5010)) {
+      int exposure = static_cast<qint16>(found.value(0x5010));
+      changed      = changed || !s.hasExposure || exposure != s.exposure;
+      s.exposure    = exposure;
+      s.hasExposure = true;
+    }
+  }
+  if (changed) emit m_owner->settingsChanged();
   return found;
 }
 
@@ -328,6 +362,114 @@ void FujiWifiCamera::Session::startRemote() {
   else if (get(ImageVersion, &version))
     set(ImageVersion, version, 4);
   startLiveView();
+  readChoices();
+}
+
+// The values the camera accepts for what can be chosen from a list. Each record
+// is: size, property, type, writable, default, current, form, count, values.
+void FujiWifiCamera::Session::readChoices() {
+  QByteArray data;
+  if (command(Capabilities, {}, QByteArray(), &data, 20000) != Ok) return;
+  QMap<quint16, QList<quint32>> found;
+  for (int at = 4; at + 4 <= data.size();) {
+    int size = static_cast<int>(le32(data, at));
+    if (size < 9 || size > data.size() - at) break;
+    QByteArray item = data.mid(at + 4, size - 4);
+    at += size;
+    int type  = le16(item, 2);
+    int width = type == 1 || type == 2 ? 1 : type <= 4 ? 2 : 4;
+    int form  = 5 + 2 * width;
+    if (type < 1 || type > 6 || form >= item.size() ||
+        static_cast<uchar>(item[form]) != 2)
+      continue;
+    int count = le16(item, form + 1);
+    for (int i = 0; i < count; i++) {
+      int offset = form + 3 + i * width;
+      if (offset + width > item.size()) break;
+      found[le16(item, 0)] << (width == 4   ? le32(item, offset)
+                               : width == 2 ? le16(item, offset)
+                                            : static_cast<uchar>(item[offset]));
+    }
+  }
+  {
+    QMutexLocker lock(&m_owner->m_settingsMutex);
+    m_owner->m_settings.isoValues          = found.value(0xD02A);
+    m_owner->m_settings.filmValues         = found.value(0xD001);
+    m_owner->m_settings.whiteBalanceValues = found.value(0x5005);
+  }
+  emit m_owner->settingsChanged();
+}
+
+void FujiWifiCamera::Session::apply(Change what, quint32 value) {
+  // while a focus is held, as during a half press, the camera takes no new
+  // settings: let it go first
+  if (what != Focus && m_owner->settings().focusState) {
+    command(UnlockFocus);
+    events();
+  }
+  switch (what) {
+  case StepShutter:
+    command(StepShutterSpeed, {value});
+    break;
+  case StepAperture:
+    command(StepFNumber, {value});
+    break;
+  case StepExposure:
+    command(StepExposureBias, {value});
+    break;
+  case Iso:
+    set(0xD02A, value, 4);
+    break;
+  case FilmSimulation:
+    set(0xD001, value, 2);
+    break;
+  case WhiteBalance:
+    set(0x5005, value, 2);
+    break;
+  case Focus: {
+    Settings now  = m_owner->settings();
+    quint32 point = now.pickedPoint ? now.pickedPoint : now.focusPoint;
+    // a focus already held has to be let go first
+    command(UnlockFocus);
+    events();
+    lockFocus(point);
+    break;
+  }
+  }
+  drainEvents(0);
+  events();
+}
+
+// State 1 means the focus is held. It is reported at once, and turns into 2
+// within about half a second if the camera could not focus (seen by listening
+// to Fuji's own app).
+void FujiWifiCamera::Session::lockFocus(quint32 point) {
+  if (!point) return;
+  {
+    QMutexLocker lock(&m_owner->m_settingsMutex);
+    m_owner->m_settings.focusFailed  = false;
+    m_owner->m_settings.focusPending = true;
+    m_owner->m_settings.focusPoint   = point;
+    m_owner->m_settings.pickedPoint = 0;
+  }
+  emit m_owner->settingsChanged();
+  bool accepted = command(LockFocus, {point}) == Ok;
+  events();
+  QElapsedTimer clock;
+  clock.start();
+  // only time says that it did not fail
+  while (accepted && m_owner->settings().focusState != 2 &&
+         clock.elapsed() < 1500) {
+    checkQuit();
+    pause(100);
+    events();
+  }
+  {
+    QMutexLocker lock(&m_owner->m_settingsMutex);
+    m_owner->m_settings.focusPending = false;
+    m_owner->m_settings.focusFailed  = !accepted;
+  }
+  emit m_owner->settingsChanged();
 }
 
 void FujiWifiCamera::Session::startLiveView() {
@@ -483,6 +625,8 @@ QByteArray FujiWifiCamera::Session::shoot(bool previewOnly, int *cardCount) {
   if (previewOnly) {
     drainEvents(200);
     events();
+    // the X-E2 does not report the new number of photos on the card here
+    if (m_cardCount == *cardCount) ++m_cardCount;
     return preview;
   }
   drainEvents(1000);
@@ -574,6 +718,26 @@ void FujiWifiCamera::downloadLast(int count, int baseCount) {
   m_downloadCount = count;
 }
 
+FujiWifiCamera::Settings FujiWifiCamera::settings() const {
+  QMutexLocker lock(&m_settingsMutex);
+  return m_settings;
+}
+
+void FujiWifiCamera::change(Change what, quint32 value) {
+  if (!m_ready) return;
+  QMutexLocker lock(&m_settingsMutex);
+  m_changes << qMakePair(what, value);
+}
+
+void FujiWifiCamera::pickPoint(quint32 point) {
+  {
+    QMutexLocker lock(&m_settingsMutex);
+    if (point == m_settings.pickedPoint) return;
+    m_settings.pickedPoint = point;
+  }
+  emit settingsChanged();
+}
+
 QByteArray FujiWifiCamera::takeFrame() {
   QMutexLocker lock(&m_frameMutex);
   QByteArray frame;
@@ -583,6 +747,12 @@ QByteArray FujiWifiCamera::takeFrame() {
 
 void FujiWifiCamera::run() {
   Session session(this);
+  m_pickingFocus = false;
+  {
+    QMutexLocker lock(&m_settingsMutex);
+    m_settings = Settings();
+    m_changes.clear();
+  }
   try {
     session.open();
     m_ready = true;
@@ -610,6 +780,13 @@ void FujiWifiCamera::run() {
         sinceEvents.restart();
         continue;
       }
+      QList<QPair<Change, quint32>> changes;
+      {
+        QMutexLocker lock(&m_settingsMutex);
+        changes.swap(m_changes);
+      }
+      for (const auto &change : changes)
+        session.apply(change.first, change.second);
       session.readFrame();
       // the camera expects to be asked about its state now and then
       if (sinceEvents.elapsed() > 1000) {

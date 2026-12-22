@@ -4,6 +4,7 @@
 #define FUJIWIFICAMERA_H
 
 #include <QByteArray>
+#include <QList>
 #include <QMutex>
 #include <QString>
 #include <QThread>
@@ -52,6 +53,38 @@ public:
   // exactly count: otherwise which is which cannot be told.
   void downloadLast(int count, int baseCount);
 
+  // What the camera says about itself; 0 (or an empty list) = not reported.
+  struct Settings {
+    quint32 shutter = 0, aperture = 0, iso = 0, filmSimulation = 0;
+    quint32 whiteBalance = 0, focusPoint = 0, focusState = 0;
+    int exposure         = 0;  // in thousandths of a stop
+    bool hasExposure     = false;
+    bool focusFailed     = false;  // the camera refused to focus
+    bool focusPending    = false;  // focusing: the outcome is not known yet
+    quint32 pickedPoint  = 0;      // chosen here, not yet focused on
+    QList<quint32> isoValues, filmValues, whiteBalanceValues;
+  };
+  Settings settings() const;
+
+  // Shutter and aperture can only be moved one step at a time.
+  enum Change {
+    StepShutter,   // value: 1 up, 0 down
+    StepAperture,  // value: 1 up, 0 down
+    StepExposure,  // value: 1 up, 0 down
+    Iso,
+    FilmSimulation,
+    WhiteBalance,
+    Focus  // autofocus on the chosen point, and hold it: a half press
+  };
+  void change(Change what, quint32 value = 0);
+
+  // Moves the focus point without focusing: that waits for Focus.
+  void pickPoint(quint32 point);
+
+  // while on, a click on the live view chooses the focus point
+  bool isPickingFocus() const { return m_pickingFocus; }
+  void setPickingFocus(bool on) { m_pickingFocus = on; }
+
   // JPEG of the latest live view frame; empty if there is no new one.
   QByteArray takeFrame();
 
@@ -63,6 +96,7 @@ signals:
   void originalReady(QByteArray jpeg);
   void downloadFinished(QString error);
   void failed(QString message);
+  void settingsChanged();
 
 protected:
   void run() override;
@@ -74,11 +108,16 @@ private:
   std::atomic<bool> m_ready{false};
   std::atomic<bool> m_shootRequested{false};
   std::atomic<bool> m_previewOnly{false};
+  std::atomic<bool> m_pickingFocus{false};
   std::atomic<int> m_downloadCount{0};
   std::atomic<int> m_downloadBase{0};
 
   QMutex m_frameMutex;
   QByteArray m_frame;
+
+  mutable QMutex m_settingsMutex;
+  Settings m_settings;
+  QList<QPair<Change, quint32>> m_changes;  // waiting to be sent
 };
 
 #endif  // FUJIWIFICAMERA_H

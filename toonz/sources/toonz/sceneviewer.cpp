@@ -1955,7 +1955,22 @@ void SceneViewer::drawOverlay() {
     }
 
     // draw Stop Motion Zoom Box
-    if (m_stopMotion->m_liveViewStatus == 2 && m_stopMotion->isPickLiveViewZoom()) {
+    TRectD focusSquare;
+    bool inFocus = false, focusFailed = false;
+    if (m_stopMotion->m_liveViewStatus == StopMotion::LiveViewOpen &&
+        m_stopMotion->getFujiFocusSquare(focusSquare, inFocus, focusFailed)) {
+      glPushMatrix();
+      tglMultMatrix(m_drawCameraAff);
+      if (focusFailed)
+        glColor3d(1.0, 0.0, 0.0);
+      else if (inFocus)
+        glColor3d(0.0, 0.9, 0.0);
+      else
+        glColor3d(1.0, 1.0, 1.0);
+      tglDrawRect(focusSquare);
+      glPopMatrix();
+    } else if (m_stopMotion->m_liveViewStatus == 2 &&
+               m_stopMotion->isPickLiveViewZoom()) {
       glPushMatrix();
       tglMultMatrix(m_drawCameraAff);
       m_pixelSize = sqrt(tglGetPixelSize2()) * getDevPixRatio();

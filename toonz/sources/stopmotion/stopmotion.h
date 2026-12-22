@@ -108,16 +108,27 @@ public:
   // width / height of the photos: the live view frame has black bands
   double m_fujiAspect = 1.5;
   // shots imported as previews, whose original is still on the camera card:
+  TDimensionD fujiFocusArea();
   // one entry per shot, oldest first. An empty level means nothing to replace.
   struct FujiPending {
-    TXshSimpleLevelP level;
+    std::wstring levelName;
     TFrameId fid;
     TFilePath fullResFile;
   };
   std::vector<FujiPending> m_fujiPending;
   int m_fujiBaseCount = 0;  // photos on the card before the first of them
   int getFujiPendingCount() { return (int)m_fujiPending.size(); }
+  // whether the frame still holds the small preview instead of the photo
+  bool isFujiPreviewFrame(TXshSimpleLevel *sl, const TFrameId &fid);
+  // the list is kept beside the scene, to fetch the originals another day
+  TFilePath fujiPendingFile();
+  void saveFujiPending();
+  void loadFujiPending();
+  // the scene the list belongs to, and what is known about the originals
+  ToonzScene *m_fujiPendingScene = nullptr;
+  QHash<QString, bool> m_fujiPreviewFiles;
   bool getFujiPreviews();
+  FujiWifiCamera *getFujiCamera() { return m_fuji; }
   void setFujiPreviews(bool on);
   void downloadFujiOriginals();
   StopMotionSerial* m_serial;
@@ -265,6 +276,8 @@ public:
   bool isLiveViewZoomReadyToPick();
   void makeZoomPoint(TPointD pickPos);
   TRect getZoomRect();
+  // the focus point of a Fujifilm camera, in camera coordinates
+  bool getFujiFocusSquare(TRectD &square, bool &inFocus, bool &failed);
   void toggleZoomPicking();
   void calculateZoomPoint();
   void setZoomPoint();

@@ -496,6 +496,7 @@ set(SOURCES
     ../stopmotion/stopmotionlight.cpp
     ../stopmotion/gphotocam.cpp
     ../stopmotion/fujiwificamera.cpp
+    ../stopmotion/fujisettingswidget.cpp
 	cameracapturelevelcontrol.cpp
     navtageditorpopup.cpp
     viewereventlogpopup.cpp

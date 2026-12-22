@@ -1,4 +1,5 @@
 #include "stopmotioncontroller.h"
+#include "fujisettingswidget.h"
 #include "webcam.h"
 #include "cameracapturelevelcontrol.h"
 
@@ -1311,6 +1312,11 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
     m_dslrFrame->setLayout(settingsLayout);
     innerSettingsLayout->addWidget(m_dslrFrame);
     m_dslrFrame->hide();
+
+    m_fujiSettings =
+        new FujiSettingsWidget(m_stopMotion->getFujiCamera(), this);
+    innerSettingsLayout->addWidget(m_fujiSettings);
+    m_fujiSettings->hide();
 
     QVBoxLayout *webcamSettingsLayout = new QVBoxLayout;
     webcamSettingsLayout->setSpacing(0);
@@ -2808,6 +2814,9 @@ void StopMotionController::refreshMode() {
   bool fuji   = m_stopMotion->m_currentCameraType == CameraType::FujiWifi;
   int pending = m_stopMotion->getFujiPendingCount();
   m_fujiPreviewCB->setVisible(fuji);
+  // the camera has its own controls in place of the DSLR ones
+  m_fujiSettings->setVisible(fuji);
+  if (fuji) m_dslrFrame->hide();
   m_fujiDownloadButton->setVisible(fuji && pending > 0);
   m_fujiDownloadButton->setText(tr("Download originals (%1)").arg(pending));
 
@@ -3463,7 +3472,8 @@ void StopMotionController::onUpdateStopMotionControls() {
     m_resolutionLabel->hide();
     if (m_captureFilterSettingsBtn) m_captureFilterSettingsBtn->hide();
     m_cameraStatusLabel->show();
-    m_dslrFrame->show();
+    m_dslrFrame->setVisible(m_stopMotion->m_currentCameraType !=
+                            CameraType::FujiWifi);
     m_webcamFrame->hide();
     m_commonFrame->show();
     m_noCameraFrame->hide();
