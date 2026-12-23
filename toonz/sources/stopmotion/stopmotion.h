@@ -63,6 +63,9 @@ public:
     static StopMotion _instance;
     return &_instance;
   };
+  // Photos still coming from the Fuji camera. Does not create the instance: at
+  // startup this is asked before there is a scene, which the constructor needs.
+  static bool isFujiBusy();
 
 private:
   StopMotion();

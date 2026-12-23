@@ -340,6 +340,8 @@ bool StopMotion::fujiUndistort(TRaster32P &image) {
 
 //-----------------------------------------------------------------------------
 
+static StopMotion *l_created = nullptr;  // see isFujiBusy()
+
 StopMotion::StopMotion() {
   m_opacity = StopMotionOpacity;
 
@@ -427,11 +429,19 @@ StopMotion::StopMotion() {
   // m_levelName.toStdWString())
   //                 .getParentDir()
   //                 .getQString();
+  l_created = this;
+}
+
+//-----------------------------------------------------------------
+
+bool StopMotion::isFujiBusy() {
+  return l_created && l_created->m_fuji->isBusy();
 }
 
 //-----------------------------------------------------------------
 
 StopMotion::~StopMotion() {
+  l_created = nullptr;
   disconnectAllCameras();
 #ifdef WITH_CANON
   m_canon->closeAll();

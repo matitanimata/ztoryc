@@ -107,6 +107,7 @@
 #include "ztorycharacterreview.h"
 #include "ztorymouthlibrary.h"
 #include "ztoriglibrary.h"  // offerWfaOnClose in saveSceneIfNeeded
+#include "../stopmotion/stopmotion.h"
 
 // #define USE_SQLITE_HDPOOL
 
@@ -1574,11 +1575,24 @@ IoCmd::ConvertingPopup::ConvertingPopup(QWidget *parent, QString fileName)
 
 IoCmd::ConvertingPopup::~ConvertingPopup() {}
 
+// Ztoryc: the photos of the Fuji camera go into the levels of the scene they
+// were taken in, so it stays open until they have all arrived.
+static bool waitForFujiPhotos(const QString &msg) {
+  if (!StopMotion::isFujiBusy()) return false;
+  DVGui::warning(
+      QObject::tr("%1: photos are still being downloaded from the camera.\n"
+                  "Wait until they are finished, or disconnect the camera to "
+                  "stop: the missing originals can be downloaded later.")
+          .arg(msg));
+  return true;
+}
+
 //===========================================================================
 // IoCmd::saveSceneIfNeeded(message)
 //---------------------------------------------------------------------------
 
 bool IoCmd::saveSceneIfNeeded(QString msg) {
+  if (waitForFujiPhotos(msg)) return false;
   // Ztoryc: a locked storyboard cannot be saved, so there is nothing to ask —
   // asking would only end in a refusal, and closing would be blocked.
   if (ZtoryStoryboardLock::isLocked() &&
@@ -3899,6 +3913,7 @@ class RevertScene final : public MenuItemHandler {
 public:
   RevertScene() : MenuItemHandler(MI_RevertScene) {}
   void execute() override {
+    if (waitForFujiPhotos(QObject::tr("Revert"))) return;
     TSceneHandle *sceneHandle = TApp::instance()->getCurrentScene();
     ToonzScene *scene         = sceneHandle->getScene();
     assert(scene);
