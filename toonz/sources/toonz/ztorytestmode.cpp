@@ -26,6 +26,9 @@
 #include "toonz/tframehandle.h"
 #include <algorithm>
 #include <QMenu>
+#include <QPainter>
+#include <QToolButton>
+#include <QTabWidget>
 #include "tvectorimage.h"
 #include "tstroke.h"
 #include "toonz/palettecontroller.h"
@@ -1690,6 +1693,165 @@ static void runExportShotsTest() {
   QTimer::singleShot(200, qApp, []() { _exit(0); });
 }
 
+// ── «breakdownexport:<shot>» ─────────────────────────────────────────────────
+// Exports ONE shot as TNZ and says whether the assets' box was on by itself and
+// what came into the scene. With ZTORYC_TEST_SHOT=<prefix> it also saves the
+// pictures of the tracker's Assets and Breakdown tabs, of the shot's Breakdown
+// popup and of the export window (tutorials, slides).
+
+// QWidget::render leaves out the children that have a window of their own, and
+// in the panels they all do: drawn here one by one.
+static void drawWidgetTree(QPainter &p, QWidget *w, QPoint at, QRect clip) {
+  clip = clip.intersected(QRect(at, w->size()));
+  if (clip.isEmpty()) return;
+  w->render(&p, at, QRegion(clip.translated(-at)), QWidget::DrawWindowBackground);
+  for (QObject *o : w->children())
+    if (QWidget *c = qobject_cast<QWidget *>(o))
+      if (!c->isHidden() && !c->isWindow())  // also in a room not on screen
+        drawWidgetTree(p, c, at + c->pos(), clip);
+}
+
+static void runBreakdownExportTest(const QString &shotLabel) {
+  static QString folder, label;
+  static bool boxOn = false, seen = false;
+  label = shotLabel;
+  const QString shots = qEnvironmentVariable("ZTORYC_TEST_SHOT");
+  auto wait = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) qApp->processEvents(QEventLoop::AllEvents, 50);
+  };
+  auto say = [](const QString &line) {
+    fprintf(stderr, "[ZTORY] breakdownexport: %s\n", qPrintable(line));
+    fflush(stderr);
+  };
+  auto allOf = [](auto *kind) {
+    QList<decltype(kind)> out;
+    for (QWidget *w : QApplication::allWidgets())
+      if (auto *k = qobject_cast<decltype(kind)>(w)) out << k;
+    return out;
+  };
+  // Twice the size, whatever the screen: these pictures go on slides.
+  auto grab = [](QWidget *w, const QString &path) {
+    QPixmap pm(w->size() * 2);
+    pm.setDevicePixelRatio(2);
+    QPainter p(&pm);
+    drawWidgetTree(p, w, QPoint(), w->rect());
+    p.end();
+    pm.save(path);
+  };
+  qApp->setProperty("ztoryKeepDialogs", true);  // this test answers its own
+  wait(2500);
+  if (!shots.isEmpty()) {
+    // The popup of the shot being exported: the first one that lists all its
+    // assets (the button does not say which shot it speaks for).
+    const QString source = QFileInfo(QString::fromStdWString(
+                               TApp::instance()->getCurrentScene()->getScene()
+                                   ->getScenePath().getWideString()))
+                               .completeBaseName() + ".ztoryc";
+    QStringList names;
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots())
+      if (ps.source == source &&
+          ps.label.compare(label, Qt::CaseInsensitive) == 0)
+        for (const BreakdownEntry &e : ps.breakdown)
+          if (const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid))
+            names << a->name;
+    const QString button = QString("Breakdown (%1)").arg(names.size());
+    bool found = names.isEmpty();
+    for (QToolButton *b : allOf(static_cast<QToolButton *>(nullptr))) {
+      if (found) break;
+      if (b->text() != button) continue;
+      b->click();
+      wait(150);
+      for (QWidget *pop : QApplication::topLevelWidgets()) {
+        if (!pop->isVisible() || pop->windowType() != Qt::Popup) continue;
+        QString text;
+        for (QLabel *l : pop->findChildren<QLabel *>()) text += l->text();
+        found = std::all_of(names.begin(), names.end(),
+                            [&](const QString &n) { return text.contains(n); });
+        if (found) grab(pop, shots + "_popup.png");
+        pop->close();
+      }
+      if (found && b->parentWidget()->parentWidget())
+        grab(b->parentWidget()->parentWidget(), shots + "_panel.png");
+    }
+    CommandManager::instance()->execute(MI_OpenZtoryProduction);
+    wait(1500);
+    for (QTabWidget *tabs : allOf(static_cast<QTabWidget *>(nullptr))) {
+      if (!tabs->isVisible() || tabs->count() < 7 ||
+          tabs->tabText(6) != "Breakdown")
+        continue;
+      for (int i : {1, 3, 6}) {
+        tabs->setCurrentIndex(i);
+        wait(900);
+        grab(tabs, QString("%1_%2.png").arg(shots, tabs->tabText(i).toLower()));
+      }
+      break;
+    }
+  }
+  QTimer *answer = new QTimer(qApp);
+  QObject::connect(answer, &QTimer::timeout, qApp, [shots, grab]() {
+    QDialog *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+    if (!dlg) return;
+    if (dlg->windowTitle() != "Export Shots as TNZ" || seen) {
+      fprintf(stderr, "[ZTORY] breakdownexport: window «%s»\n",
+              qPrintable(dlg->windowTitle()));
+      dlg->accept();
+      return;
+    }
+    seen = true;
+    for (QCheckBox *c : dlg->findChildren<QCheckBox *>())
+      if (c->text().startsWith("Import each shot")) boxOn = c->isChecked();
+    for (QRadioButton *b : dlg->findChildren<QRadioButton *>())
+      if (b->text().contains("ange")) b->setChecked(true);
+    for (QComboBox *c : dlg->findChildren<QComboBox *>())
+      for (int i = 0; i < c->count(); i++)
+        if (c->itemText(i).contains(label, Qt::CaseInsensitive))
+          c->setCurrentIndex(i);
+    if (!shots.isEmpty()) grab(dlg, shots + "_export.png");
+    for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+      if (QFileInfo(e->text()).isDir()) {
+        folder = e->text() + "/breakdownexport_test";
+        e->setText(folder);
+      }
+    if (folder.isEmpty()) dlg->reject();
+    else dlg->accept();
+  });
+  answer->start(300);
+  CommandManager::instance()->execute(MI_ZtoryExportShots);
+  answer->stop();
+  say(QString("%1 the assets' box is on by itself").arg(boxOn ? "ok" : "WRONG"));
+  const QStringList files = folder.isEmpty()
+                                ? QStringList()
+                                : QDir(folder).entryList({"*.tnz"}, QDir::Files);
+  say(QString("%1 one file: %2").arg(files.size() == 1 ? "ok" : "WRONG",
+                                     files.join(", ")));
+  if (files.size() == 1) {
+    QFile tnz(folder + "/" + files[0]);
+    if (tnz.open(QIODevice::ReadOnly)) {
+      const QString text = QString::fromUtf8(tnz.readAll());
+      for (const ProjectShot &ps : ZtoryModel::instance()->projectShots()) {
+        if (ps.label.compare(label, Qt::CaseInsensitive) != 0 ||
+            ps.source != QFileInfo(QString::fromStdWString(
+                             TApp::instance()->getCurrentScene()->getScene()
+                                 ->getScenePath().getWideString()))
+                                 .completeBaseName() + ".ztoryc")
+          continue;
+        for (const BreakdownEntry &e : ps.breakdown)
+          if (const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid)) {
+            const QString file = QFileInfo(
+                ZtoryModel::instance()->resolveAssetFile(*a)).completeBaseName();
+            say(QString("%1 %2 (%3) from «%4»")
+                    .arg(!file.isEmpty() && text.contains(file) ? "ok" : "MISSING",
+                         a->name, a->type, file));
+          }
+      }
+    }
+  }
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
 // ── «opendirty» ──────────────────────────────────────────────────────────────
 // The scene window (Cmd+L) must ask before it leaves a modified scene: every box
 // is closed by the watchdog, which means Cancel, so the scene has to stay.
@@ -2531,6 +2693,10 @@ static void ztoryArmSceneTest() {
       }
       if (action == "exportshots") {
         runExportShotsTest();
+        return;
+      }
+      if (action.startsWith("breakdownexport:")) {
+        runBreakdownExportTest(action.mid(16));
         return;
       }
       if (action == "opendirty") {

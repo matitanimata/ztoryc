@@ -7894,7 +7894,9 @@ static void addLipSyncOption(QCheckBox *chk) {
 // La casella «importa gli asset del breakdown» dei due popup. Il nome dice
 // COSA fa e DA DOVE prende: «automatic import» direbbe quando e non cosa, e si
 // confonderebbe con le opzioni di organizzazione degli asset li' accanto.
-static bool g_ztoryExportAssets = false;
+// What the user last clicked in this session; -1 = never touched: the box is
+// then on by itself when a shot has a breakdown (Franco, 2026-12-23).
+static int g_ztoryExportAssets = -1;
 static bool g_ztoryExportReferences = false;
 
 // Under the assets' box: the Reference assets (guide videos and pictures for
@@ -7910,8 +7912,17 @@ static QCheckBox *addReferenceImportOption(QCheckBox *assetsChk, QWidget *parent
   return chk;
 }
 
-static void addAssetImportOption(QCheckBox *chk) {
-  chk->setChecked(g_ztoryExportAssets);
+static void addAssetImportOption(QCheckBox *chk, const QSet<QString> &shots) {
+  bool on = g_ztoryExportAssets == 1;
+  if (g_ztoryExportAssets < 0)
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots())
+      if (!ps.breakdown.isEmpty() && shots.contains(ps.uuid)) {
+        on = true;
+        break;
+      }
+  chk->setChecked(on);
+  QObject::connect(chk, &QCheckBox::clicked,
+                   [](bool checked) { g_ztoryExportAssets = checked ? 1 : 0; });
   chk->setToolTip(QObject::tr(
       "Each exported shot is born with the assets its breakdown lists: "
       "characters as sub-scenes, props and backgrounds as levels.\n"
@@ -7957,6 +7968,8 @@ static bool ztoryConfirmShotAssets(QWidget *parent, const QStringList &uuids,
   // NIENTE. Dirlo prima, perche' un'opzione che non fa niente in silenzio e'
   // peggio di un errore — l'utente resta convinto di avere gli asset dentro.
   if (checks.isEmpty()) {
+    // Ticked by itself, not by the user: nothing was promised, no question.
+    if (g_ztoryExportAssets < 0) return true;
     QString msg = QObject::tr(
         "None of the shots being exported has anything in its breakdown, so "
         "there is nothing to import.");
@@ -8344,7 +8357,10 @@ void StoryboardPanel::onExportShots() {
 
   auto *assetsChk = new QCheckBox(
       tr("Import each shot's assets from the breakdown"), &dlg);
-  addAssetImportOption(assetsChk);
+  QSet<QString> boardShots;
+  for (const auto &shot : m_shots)
+    if (shot.data) boardShots.insert(shot.data->uuid);
+  addAssetImportOption(assetsChk, boardShots);
   form->addRow(QString(), assetsChk);
   QCheckBox *refsChk = addReferenceImportOption(assetsChk, &dlg);
   form->addRow(QString(), refsChk);
@@ -8383,7 +8399,6 @@ void StoryboardPanel::onExportShots() {
   opts.importAssets    = assetsChk->isChecked();
   opts.importReferences = opts.importAssets && refsChk->isChecked();
   g_ztoryExportLipSync = opts.lipSync;
-  g_ztoryExportAssets  = opts.importAssets;
   g_ztoryExportReferences = refsChk->isChecked();
 
   // Il controllo degli asset viene PRIMA di toccare il disco: chi si ferma per
@@ -8981,7 +8996,10 @@ void StoryboardPanel::onExportShotsToProject() {
 
   auto *assetsChk = new QCheckBox(
       tr("Import each shot's assets from the breakdown"), shotsBox);
-  addAssetImportOption(assetsChk);
+  QSet<QString> boardShots;
+  for (const auto &shot : m_shots)
+    if (shot.data) boardShots.insert(shot.data->uuid);
+  addAssetImportOption(assetsChk, boardShots);
   shotsForm->addRow(QString(), assetsChk);
   QCheckBox *refsChk = addReferenceImportOption(assetsChk, shotsBox);
   shotsForm->addRow(QString(), refsChk);
@@ -9097,7 +9115,6 @@ void StoryboardPanel::onExportShotsToProject() {
   opts.importAssets    = assetsChk->isChecked();
   opts.importReferences = opts.importAssets && refsChk->isChecked();
   g_ztoryExportLipSync = opts.lipSync;
-  g_ztoryExportAssets  = opts.importAssets;
   g_ztoryExportReferences = refsChk->isChecked();
   QList<TFilePath> staged = exportShotScenesToDir(
       indices, stagingDir, opts, fail, &assetCopies);
