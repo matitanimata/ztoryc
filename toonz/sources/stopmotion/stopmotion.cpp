@@ -2285,10 +2285,12 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
   // ones can no longer be told apart on the card.
   if (!m_fujiPending.empty() &&
       cardCount != m_fujiBaseCount + (int)m_fujiPending.size()) {
-    DVGui::warning(
-        tr("The camera card changed since the last shots. The originals still "
-           "to be downloaded (%1) have to be copied from the card by hand.")
-            .arg(m_fujiPending.size()));
+    if (getFujiPendingCount() > 0)
+      DVGui::warning(
+          tr("The camera card changed since the last shots. The originals "
+             "still to be downloaded (%1) have to be copied from the card by "
+             "hand.")
+              .arg(getFujiPendingCount()));
     m_fujiPending.clear();
   }
   if (preview) {
@@ -2303,6 +2305,7 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
   QFile file(m_tempFile);
   if (!photo || !file.open(QIODevice::WriteOnly) ||
       file.write(jpeg) != jpeg.size()) {
+    m_isTestShot = false;
     m_light->hideOverlays();
     if (m_liveViewStatus > LiveViewClosed) m_timer->start(40);
     emit captureComplete();
@@ -2320,7 +2323,7 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
   bool corrected = m_calibration.isValid && m_calibration.isEnabled &&
                    fujiUndistort(photo);
   // the full photo is saved from the temporary file: the corrected one
-  if (corrected && !preview)
+  if (corrected && (!preview || m_isTestShot))
     JpgConverter::saveJpg(photo, TFilePath(m_tempFile));
   int width    = TApp::instance()
                   ->getCurrentScene()
@@ -2364,6 +2367,7 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
 
 void StopMotion::onFujiFailed(QString message) {
   if (m_currentCameraType != CameraType::FujiWifi) return;
+  m_isTestShot = false;
   m_light->hideOverlays();
   disconnectAllCameras();
   emit captureComplete();
@@ -2443,6 +2447,10 @@ void StopMotion::takeTestShot() {
   if (m_currentCameraType == CameraType::GPhoto)
     sessionOpen = m_gphotocam->m_sessionOpen;
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    if (m_fuji->isBusy()) return;  // photos are still coming
+    sessionOpen = m_fuji->isReady();
+  }
 
   if ((m_currentCameraType != CameraType::Web && !sessionOpen) ||
       m_userCalledPause) {
@@ -2482,6 +2490,7 @@ void StopMotion::takeTestShot() {
 #ifdef WITH_CANON
     if (m_currentCameraType == CameraType::CanonDSLR) m_canon->takePicture();
 #endif
+    if (m_currentCameraType == CameraType::FujiWifi) m_fuji->shoot();
   }
 }
 

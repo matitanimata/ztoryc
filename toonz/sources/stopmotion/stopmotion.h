@@ -120,7 +120,14 @@ public:
   };
   std::vector<FujiPending> m_fujiPending;
   int m_fujiBaseCount = 0;  // photos on the card before the first of them
-  int getFujiPendingCount() { return (int)m_fujiPending.size(); }
+  // Originals some frame is waiting for. The list also holds photos that have no
+  // frame (test shots, retaken frames), only to keep their place on the card.
+  int getFujiPendingCount() {
+    int count = 0;
+    for (const FujiPending &pending : m_fujiPending)
+      if (!pending.fullResFile.isEmpty()) ++count;
+    return count;
+  }
   // whether the frame still holds the small preview instead of the photo
   bool isFujiPreviewFrame(TXshSimpleLevel *sl, const TFrameId &fid);
   // the list is kept beside the scene, to fetch the originals another day
