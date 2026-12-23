@@ -2669,7 +2669,14 @@ void KitsuClient::uplFail(const QString &message) {
   // The clips already through keep their mirrored status: save it.
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
-  emit previewsUploaded(false, m_uplDone, message);
+  // the clips already left behind would otherwise never be named
+  QString text = message;
+  if (!m_uplNotSent.isEmpty())
+    text += "\n" + tr("Not uploaded:\n%1").arg(m_uplNotSent.join("\n"));
+  if (!m_uplNotChecked.isEmpty())
+    text += "\n" + tr("Kitsu has not confirmed these yet, have a look at them "
+                      "there:\n%1").arg(m_uplNotChecked.join("\n"));
+  emit previewsUploaded(false, m_uplDone, text);
 }
 
 QVector<KitsuPreviewUpload> KitsuClient::buildUploadsFromFolder(
