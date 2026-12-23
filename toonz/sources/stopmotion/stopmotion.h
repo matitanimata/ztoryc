@@ -116,6 +116,7 @@ public:
     std::wstring levelName;
     TFrameId fid;
     TFilePath fullResFile;
+    bool corrected = false;  // the preview had the lens distortion removed
   };
   std::vector<FujiPending> m_fujiPending;
   int m_fujiBaseCount = 0;  // photos on the card before the first of them
@@ -128,6 +129,10 @@ public:
   void loadFujiPending();
   // the scene the list belongs to, and what is known about the originals
   ToonzScene *m_fujiPendingScene = nullptr;
+  cv::Mat m_fujiCamera, m_fujiDistortion, m_fujiNewCamera, m_fujiMapX,
+      m_fujiMapY;
+  cv::Size m_fujiCalibSize, m_fujiMapSize;
+  bool m_fujiUncorrected = false;  // an original kept its distortion
   // counts the scenes opened: originals asked for in one must not land in another
   int m_fujiSceneCount = 0, m_fujiDownloadScene = 0;
   QHash<QString, bool> m_fujiPreviewFiles;
@@ -181,6 +186,12 @@ public:
     bool isValid   = false;
     bool isEnabled = false;
   } m_calibration;
+
+  // Fuji lens calibration. It is measured on the live view, but the previews
+  // and the photos are larger: it is scaled to whatever image it corrects.
+  void setFujiCalibration(const cv::Mat &camera, const cv::Mat &distortion,
+                          const cv::Mat &newCamera, const cv::Size &size);
+  bool fujiUndistort(TRaster32P &image);
 
   // files and frames
   void setXSheetFrameNumber(int frameNumber);

@@ -294,6 +294,52 @@ TRaster32P cropToAspect(const TRaster32P &frame, double aspect) {
 
 //-----------------------------------------------------------------------------
 
+void StopMotion::setFujiCalibration(const cv::Mat &camera,
+                                    const cv::Mat &distortion,
+                                    const cv::Mat &newCamera,
+                                    const cv::Size &size) {
+  camera.convertTo(m_fujiCamera, CV_64F);
+  distortion.copyTo(m_fujiDistortion);
+  newCamera.convertTo(m_fujiNewCamera, CV_64F);
+  m_fujiCalibSize = size;
+  m_fujiMapSize   = cv::Size();
+}
+
+//-----------------------------------------------------------------------------
+
+bool StopMotion::fujiUndistort(TRaster32P &image) {
+  if (!image || m_fujiCamera.empty() || m_fujiCalibSize.area() <= 0)
+    return false;
+  cv::Size size(image->getLx(), image->getLy());
+  if (size != m_fujiMapSize) {
+    // focal lengths and centre are in pixels, the distortion is not
+    cv::Mat camera    = m_fujiCamera.clone();
+    cv::Mat newCamera = m_fujiNewCamera.clone();
+    double sx         = (double)size.width / m_fujiCalibSize.width;
+    double sy         = (double)size.height / m_fujiCalibSize.height;
+    for (cv::Mat matrix : {camera, newCamera}) {
+      matrix.row(0) *= sx;
+      matrix.row(1) *= sy;
+    }
+    cv::initUndistortRectifyMap(camera, m_fujiDistortion,
+                                cv::Mat::eye(3, 3, CV_64F), newCamera, size,
+                                CV_32FC1, m_fujiMapX, m_fujiMapY);
+    m_fujiMapSize = size;
+  }
+  TRaster32P result(size.width, size.height);
+  image->lock();
+  result->lock();
+  cv::Mat in(size, CV_8UC4, image->getRawData(), image->getWrap() * 4);
+  cv::Mat out(size, CV_8UC4, result->getRawData(), result->getWrap() * 4);
+  cv::remap(in, out, m_fujiMapX, m_fujiMapY, cv::INTER_LINEAR);
+  result->unlock();
+  image->unlock();
+  image = result;
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+
 StopMotion::StopMotion() {
   m_opacity = StopMotionOpacity;
 
@@ -1493,7 +1539,8 @@ void StopMotion::onTimeout() {
         // nothing new yet: keep showing the previous frame
         if (!frame) return;
         m_liveViewImage = cropToAspect(frame, m_fujiAspect);
-        success         = true;
+        if (calibrateImage) fujiUndistort(m_liveViewImage);
+        success = true;
       }
       if (m_currentCameraType == CameraType::Web) {
         m_webcam->enableCalibration(calibrateImage);
@@ -2089,6 +2136,7 @@ void StopMotion::downloadFujiOriginals() {
       m_fuji->isBusy() || m_fujiPending.empty())
     return;
   m_fujiDownloadScene = m_fujiSceneCount;
+  m_fujiUncorrected   = false;
   m_fuji->downloadLast((int)m_fujiPending.size(), m_fujiBaseCount);
 }
 
@@ -2105,18 +2153,23 @@ void StopMotion::onFujiOriginal(QByteArray jpeg) {
   saveFujiPending();
   if (pending.fullResFile.isEmpty()) return;
 
+  // corrected like its preview was
+  TRaster32P photo = decodeJpg(jpeg);
+  bool corrected   = pending.corrected && fujiUndistort(photo);
+  if (pending.corrected && !corrected) m_fujiUncorrected = true;
+
   // the photo is kept even if its frame is gone
   QFile file(pending.fullResFile.getQString());
   if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size())
     DVGui::warning(tr("Unable to save the original photo: %1")
                        .arg(pending.fullResFile.getQString()));
   file.close();
+  if (corrected) JpgConverter::saveJpg(photo, pending.fullResFile);
   m_fujiPreviewFiles.remove(pending.fullResFile.getQString());
 
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
   TXshLevel *level  = scene->getLevelSet()->getLevel(pending.levelName);
   TXshSimpleLevel *sl = level ? level->getSimpleLevel() : nullptr;
-  TRaster32P photo    = decodeJpg(jpeg);
   if (!sl || !photo || !sl->isFid(pending.fid)) return;
 
   TDimension res = sl->getProperties()->getImageRes();
@@ -2135,6 +2188,10 @@ void StopMotion::onFujiDownloadFinished(QString error) {
   TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
   emit fujiPendingChanged();
   if (!error.isEmpty()) DVGui::warning(error);
+  if (m_fujiUncorrected)
+    DVGui::warning(
+        tr("Some originals were saved without the lens correction: no "
+           "calibration is loaded."));
 }
 
 //-----------------------------------------------------------------------------
@@ -2162,6 +2219,7 @@ void StopMotion::saveFujiPending() {
     shot["level"] = QString::fromStdWString(pending.levelName);
     shot["frame"] = pending.fid.getNumber();
     shot["file"]  = pending.fullResFile.getQString();
+    shot["corrected"] = pending.corrected;
     shots.append(shot);
   }
   QJsonObject root;
@@ -2190,6 +2248,7 @@ void StopMotion::loadFujiPending() {
     pending.levelName   = shot["level"].toString().toStdWString();
     pending.fid         = TFrameId(shot["frame"].toInt());
     pending.fullResFile = TFilePath(shot["file"].toString().toStdWString());
+    pending.corrected   = shot["corrected"].toBool();
     m_fujiPending.push_back(pending);
   }
 }
@@ -2258,6 +2317,11 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
     photo = cropToAspect(photo, m_fujiAspect);
   else
     m_fujiAspect = (double)photo->getLx() / photo->getLy();
+  bool corrected = m_calibration.isValid && m_calibration.isEnabled &&
+                   fujiUndistort(photo);
+  // the full photo is saved from the temporary file: the corrected one
+  if (corrected && !preview)
+    JpgConverter::saveJpg(photo, TFilePath(m_tempFile));
   int width    = TApp::instance()
                   ->getCurrentScene()
                   ->getScene()
@@ -2272,6 +2336,7 @@ void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
       FujiPending &pending = m_fujiPending.back();
       pending.levelName    = m_sl->getName();
       pending.fid          = TFrameId(frameNumber);
+      pending.corrected    = corrected;
       pending.fullResFile =
           TApp::instance()
               ->getCurrentScene()

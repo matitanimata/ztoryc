@@ -250,13 +250,14 @@ protected:
   // calibration feature
   struct CalibrationUI {
     QPushButton *capBtn, *newBtn, *loadBtn, *cancelBtn, *exportBtn;
-    QLabel *label;
+    QLabel *label, *profile;
     QGroupBox *groupBox;
   } m_calibrationUI;
 
   void captureCalibrationRefImage(cv::Mat &procImage);
 
   QString getCurrentCalibFilePath();
+  void updateCalibProfileLabel();
 
 public:
   StopMotionController(QWidget *parent = 0);
