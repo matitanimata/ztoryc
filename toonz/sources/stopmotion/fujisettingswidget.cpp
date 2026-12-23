@@ -1,13 +1,19 @@
 #include "fujisettingswidget.h"
 
+#include "stopmotion.h"
+
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
+
+#include <algorithm>
 
 namespace {
 
@@ -75,6 +81,81 @@ void fill(QComboBox *combo, const QList<quint32> &values, quint32 current,
   combo->setEnabled(!values.isEmpty());
 }
 
+// Histogram of the live view, with the share of burnt and black pixels.
+// Indicative only: it reads the small live view, not the photo.
+class LevelsView final : public QWidget {
+  int m_bins[3][256] = {};  // red, green, blue
+  int m_highest    = 0;
+  double m_burnt   = 0, m_black = 0;  // percentages
+  QElapsedTimer m_sinceUpdate;
+
+public:
+  explicit LevelsView(QWidget *parent) : QWidget(parent) {
+    setFixedSize(256, 80);
+  }
+
+  void read(const TRaster32P &image) {
+    // a few times a second are enough to judge the exposure
+    if (!image || !isVisible() ||
+        (m_sinceUpdate.isValid() && m_sinceUpdate.elapsed() < 250))
+      return;
+    m_sinceUpdate.start();
+
+    std::fill(&m_bins[0][0], &m_bins[0][0] + 3 * 256, 0);
+    int burnt = 0, black = 0, total = 0;
+    image->lock();
+    for (int y = 0; y < image->getLy(); y += 2) {
+      const TPixel32 *pix = image->pixels(y);
+      for (int x = 0; x < image->getLx(); x += 2, ++total) {
+        int r = pix[x].r, g = pix[x].g, b = pix[x].b;
+        ++m_bins[0][r];
+        ++m_bins[1][g];
+        ++m_bins[2][b];
+        // one channel at the limit has already lost its detail
+        if (r >= 250 || g >= 250 || b >= 250) ++burnt;
+        if (r <= 5 && g <= 5 && b <= 5) ++black;
+      }
+    }
+    image->unlock();
+    if (!total) return;
+    // the two ends do not set the scale: a black frame would flatten the rest
+    m_highest = 0;
+    for (auto &channel : m_bins)
+      m_highest = std::max(m_highest,
+                           *std::max_element(channel + 1, channel + 255));
+    m_burnt   = 100.0 * burnt / total;
+    m_black   = 100.0 * black / total;
+    update();
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.fillRect(rect(), QColor(30, 30, 30));
+    int graph = height() - 16;
+    // added light: where the three channels overlap the graph turns white
+    const QColor colors[3] = {QColor(190, 0, 0), QColor(0, 170, 0),
+                              QColor(0, 60, 210)};
+    p.setCompositionMode(QPainter::CompositionMode_Plus);
+    if (m_highest > 0)
+      for (int c = 0; c < 3; ++c)
+        for (int i = 0; i < 256; ++i) {
+          int h = std::min(graph, m_bins[c][i] * graph / m_highest);
+          p.fillRect(i, graph - h, 1, h, colors[c]);
+        }
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    bool warn = m_burnt >= 0.5;
+    if (warn) p.fillRect(252, 0, 4, graph, QColor(230, 60, 60));
+    QRect text(2, graph, width() - 4, 16);
+    p.setPen(QColor(190, 190, 190));
+    p.drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
+               FujiSettingsWidget::tr("Black %1%").arg(m_black, 0, 'f', 1));
+    if (warn) p.setPen(QColor(255, 90, 90));
+    p.drawText(text, Qt::AlignRight | Qt::AlignVCenter,
+               FujiSettingsWidget::tr("Burnt %1%").arg(m_burnt, 0, 'f', 1));
+  }
+};
+
 }  // namespace
 
 FujiSettingsWidget::FujiSettingsWidget(FujiWifiCamera *camera, QWidget *parent)
@@ -120,8 +201,19 @@ FujiSettingsWidget::FujiSettingsWidget(FujiWifiCamera *camera, QWidget *parent)
   add(new QLabel(tr("ISO:"), this), m_iso);
   add(new QLabel(tr("Film Simulation:"), this), m_film);
   add(new QLabel(tr("White Balance:"), this), m_whiteBalance);
-  add(new QLabel(tr("Focus:"), this), focusRow);
-  layout->setColumnStretch(1, 1);
+  // the widest row: it spans the other columns, so that it does not push the
+  // histogram away from the shooting values
+  layout->addWidget(new QLabel(tr("Focus:"), this), row, 0, Qt::AlignRight);
+  layout->addWidget(focusRow, row++, 1, 1, 3, Qt::AlignLeft);
+  auto *levels = new LevelsView(this);
+  levels->setToolTip(
+      tr("Levels of the live view. Burnt: pixels with no detail left."));
+  // right beside the shooting values
+  layout->addWidget(levels, 0, 2, 4, 1, Qt::AlignRight | Qt::AlignTop);
+  connect(StopMotion::instance(), &StopMotion::newLiveViewImageReady, levels,
+          [levels]() { levels->read(StopMotion::instance()->m_liveViewImage); });
+  layout->setColumnStretch(3, 1);
+  layout->setColumnMinimumWidth(2, 256 + 24);  // air after the arrows
 
   auto choose = [this](QComboBox *combo, FujiWifiCamera::Change what) {
     connect(combo, QOverload<int>::of(&QComboBox::activated), this,
