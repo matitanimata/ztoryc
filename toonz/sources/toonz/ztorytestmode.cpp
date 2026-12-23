@@ -1802,6 +1802,9 @@ static void runBreakdownExportTest(const QString &shotLabel) {
     seen = true;
     for (QCheckBox *c : dlg->findChildren<QCheckBox *>())
       if (c->text().startsWith("Import each shot")) boxOn = c->isChecked();
+    if (qEnvironmentVariableIsSet("ZTORYC_TEST_LIPSYNC"))
+      for (QCheckBox *c : dlg->findChildren<QCheckBox *>())
+        if (c->text().startsWith("Generate lip sync")) c->setChecked(true);
     for (QRadioButton *b : dlg->findChildren<QRadioButton *>())
       if (b->text().contains("ange")) b->setChecked(true);
     for (QComboBox *c : dlg->findChildren<QComboBox *>())
@@ -1830,6 +1833,10 @@ static void runBreakdownExportTest(const QString &shotLabel) {
     QFile tnz(folder + "/" + files[0]);
     if (tnz.open(QIODevice::ReadOnly)) {
       const QString text = QString::fromUtf8(tnz.readAll());
+      if (qEnvironmentVariableIsSet("ZTORYC_TEST_LIPSYNC"))
+        say(QString("%1 lip sync columns: %2")
+                .arg(text.contains("</soundTextColumn>") ? "ok" : "MISSING")
+                .arg(text.count("</soundTextColumn>")));
       for (const ProjectShot &ps : ZtoryModel::instance()->projectShots()) {
         if (ps.label.compare(label, Qt::CaseInsensitive) != 0 ||
             ps.source != QFileInfo(QString::fromStdWString(
