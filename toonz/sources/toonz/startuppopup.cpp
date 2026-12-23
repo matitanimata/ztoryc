@@ -38,6 +38,7 @@
 #include "toonz/sceneproperties.h"
 #include "toonz/tcamera.h"
 #include "toonz/tscenehandle.h"
+#include "toonz/levelset.h"
 #include "toonz/txsheethandle.h"
 #include "toonz/preferences.h"
 #include "toonz/tproject.h"
@@ -620,10 +621,7 @@ StartupPopup::StartupPopup(Mode mode)
         // Lo shot ha gia' la sua scena: si apre quella, come dalla lista.
         const QString path = m_shotCB->currentData(Qt::UserRole + 1).toString();
         if (path.isEmpty()) return;
-        TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-        IoCmd::loadScene(TFilePath(path.toStdWString()), true, true);
-        applyWorkflowForScene(path);
-        hide();
+        openScene(path, true);
       });
 
       // «activated», non currentIndexChanged: quando «aggiungi» e' l'unica
@@ -997,6 +995,21 @@ void StartupPopup::refreshRecentScenes() {
 
 //-----------------------------------------------------------------------------
 
+// The blank scene Ztoryc starts with may be marked as modified while holding
+// nothing: only that one is left without asking. These windows used to clear the
+// mark of ANY open scene, and opening another one threw its changes away
+// (review of 2026-12-23).
+static void forgetBlankScene() {
+  TSceneHandle *handle = TApp::instance()->getCurrentScene();
+  ToonzScene *scene    = handle->getScene();
+  if (scene && scene->isUntitled() &&
+      scene->getTopXsheet()->getFrameCount() == 0 &&
+      scene->getLevelSet()->getLevelCount() == 0)
+    handle->setDirtyFlag(false);
+}
+
+//-----------------------------------------------------------------------------
+
 void StartupPopup::updateProjectCB() {
   m_updating = true;
   m_projectPaths.clear();
@@ -1065,6 +1078,14 @@ void StartupPopup::onProjectComboChanged(int index) {
   }
 
   TFilePath projectFp = m_projectPaths[index];
+
+  // Asked BEFORE the project changes: refused afterwards, the open scene was
+  // left inside a project that is not its own.
+  forgetBlankScene();
+  if (!IoCmd::saveSceneIfNeeded(tr("Change Project"))) {
+    QTimer::singleShot(0, this, [this]() { updateProjectCB(); });
+    return;
+  }
 
   pm->setCurrentProjectPath(projectFp);
 
@@ -1179,13 +1200,22 @@ void StartupPopup::onExistingSceneClicked(int index) {
     m_scenesTab->setCurrentIndex(1);
     m_nameFld->setFocus();
   } else {
-    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-    IoCmd::loadScene(TFilePath(path.toStdWString()), true, true);
-    // Il workflow si applica DOPO il caricamento, o le room verrebbero
-    // svuotate a meta' caricamento (dava schermo nero al cambio).
-    applyWorkflowForScene(path);
-    hide();
+    openScene(path, true);
   }
+}
+
+//-----------------------------------------------------------------------------
+
+bool StartupPopup::openScene(const QString &path, bool updateRecentFile) {
+  forgetBlankScene();
+  // refused, or cancelled at "save the changes?": the open scene stays
+  if (!IoCmd::loadScene(TFilePath(path.toStdWString()), updateRecentFile, true))
+    return false;
+  // Il workflow si applica DOPO il caricamento, o le room verrebbero
+  // svuotate a meta' caricamento (dava schermo nero al cambio).
+  applyWorkflowForScene(path);
+  hide();
+  return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -2086,7 +2116,6 @@ void StartupPopup::onDpiChanged() {
 //-----------------------------------------------------------------------------
 
 void StartupPopup::onLoadSceneButtonPressed() {
-  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
   CommandManager::instance()->execute(MI_LoadScene);
 }
 
@@ -2115,8 +2144,7 @@ void StartupPopup::onRecentSceneClicked(int index) {
     //    TProjectManager::instance()->setCurrentProjectPath(projectFp);
     //  }
     //}
-    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-    IoCmd::loadScene(TFilePath(path.toStdWString()), false, true);
+    if (!openScene(path, false)) return;
     QString origProjectName = RecentFiles::instance()->getFileProject(index);
     QString projectName     = QString::fromStdString(TApp::instance()
                                                      ->getCurrentScene()
@@ -2137,8 +2165,6 @@ void StartupPopup::onRecentSceneClicked(int index) {
         TProjectManager::instance()->getCurrentProjectPath();
     RecentFiles::instance()->addFilePath(
         projectPath.getParentDir().getQString(), RecentFiles::Project);
-    applyWorkflowForScene(path);
-    hide();
   }
 }
 

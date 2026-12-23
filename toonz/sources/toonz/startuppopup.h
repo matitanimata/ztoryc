@@ -151,6 +151,8 @@ protected:
                          int &yres, double &fx, double &fy, QString &xoffset,
                          QString &yoffset, double &ar, bool forCleanup = false);
   void updateProjectCB();
+  // false: the open scene was kept
+  bool openScene(const QString &path, bool updateRecentFile);
   void setupProjectChange();
 
 public slots:

@@ -64,6 +64,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
 #include <QPushButton>
 #include <QRadioButton>
@@ -1650,6 +1651,64 @@ static void runShotPrefixTest() {
   });
 }
 
+// ── «opendirty» ──────────────────────────────────────────────────────────────
+// The scene window (Cmd+L) must ask before it leaves a modified scene: every box
+// is closed by the watchdog, which means Cancel, so the scene has to stay.
+static void runOpenDirtyTest() {
+  auto wait = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) qApp->processEvents(QEventLoop::AllEvents, 50);
+  };
+  TSceneHandle *handle = TApp::instance()->getCurrentScene();
+  auto report = [](const char *what, bool ok) {
+    fprintf(stderr, "[ZTORY] opendirty: %s %s\n", ok ? "ok" : "WRONG", what);
+    fflush(stderr);
+  };
+  auto clickScene = [&](StartupPopup *popup) {
+    for (QListWidget *list : popup->findChildren<QListWidget *>())
+      for (int i = 0; i < list->count(); i++)
+        if (list->item(i)->data(Qt::UserRole).toString().endsWith(".tnz")) {
+          QMetaObject::invokeMethod(popup, "onExistingSceneClicked",
+                                    Q_ARG(int, i));
+          return true;
+        }
+    return false;
+  };
+  wait(2500);
+  fprintf(stderr, "[ZTORY] opendirty: just opened, dirty %d\n",
+          handle->getDirtyFlag());
+  StartupPopup *popup = new StartupPopup(StartupPopup::LoadMode);
+  popup->show();
+  wait(500);
+  handle->setDirtyFlag(true);
+  ToonzScene *before = handle->getScene();
+  report("a scene to click", clickScene(popup));
+  wait(500);
+  report("modified scene kept", handle->getScene() == before);
+  report("still marked as modified", handle->getDirtyFlag());
+
+  const TFilePath project =
+      TProjectManager::instance()->getCurrentProjectPath();
+  for (QComboBox *box : popup->findChildren<QComboBox *>())
+    if (box->count() > 1 && box->itemText(0) == "sandbox") {
+      const int index = box->currentIndex();
+      box->setCurrentIndex(index == 0 ? 1 : 0);
+      wait(500);
+      report("project box put back", box->currentIndex() == index);
+    }
+  report("project not changed",
+         TProjectManager::instance()->getCurrentProjectPath() == project);
+  report("scene kept", handle->getScene() == before && handle->getDirtyFlag());
+
+  handle->setDirtyFlag(false);
+  report("a scene to click", clickScene(popup));
+  wait(1500);
+  report("unmodified scene replaced", handle->getScene() != before);
+  handle->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
 // «sceneswitch»: opens the scenes of ZTORYC_TEST_SCENES (';' between them, of
 // other projects too), then a new scene, then closes the app as ⌘Q does. The
 // model holds the shot columns: none of the previous scene may stay behind.
@@ -2429,6 +2488,10 @@ static void ztoryArmSceneTest() {
           }
         printDissolveState("by hand", filmFrames());
         fflush(stderr);
+        return;
+      }
+      if (action == "opendirty") {
+        runOpenDirtyTest();
         return;
       }
       if (action == "shotprefix") {
