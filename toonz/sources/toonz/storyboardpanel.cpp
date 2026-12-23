@@ -8245,6 +8245,23 @@ void StoryboardPanel::onLipSyncShots() {
 
 //-----------------------------------------------------------------------------
 
+// The name of a shot's exported scene, without extension: SEQ_SHOT
+// («sq01_sh010»), or SHOT alone without a sequence. Not the naming pattern:
+// the scene is one for all the tasks, and task and version go on the render.
+static QString shotSceneName(const ShotData &sd) {
+  QString seqLabel;
+  for (const SequenceData &seq : ZtoryModel::instance()->sequences())
+    if (seq.uuid == sd.sequenceId) {
+      seqLabel = seq.label.trimmed();
+      break;
+    }
+  const QString shotLabel = sd.label().trimmed();
+  if (shotLabel.isEmpty() && seqLabel.isEmpty()) return "shot_";
+  return seqLabel.isEmpty() ? shotLabel : seqLabel + "_" + shotLabel;
+}
+
+//-----------------------------------------------------------------------------
+
 void StoryboardPanel::onExportShots() {
   // Exports work on a locked storyboard too, entering shots if they must.
   ZtoryStoryboardLock::SaveBypass exporting;
@@ -8287,13 +8304,6 @@ void StoryboardPanel::onExportShots() {
   // is picked here — the task belongs only to the render/clip name (Output
   // Settings → "Name from project pattern"). On export the shot's tasks advance
   // Todo→Ready; on first open of the shot scene they advance Ready→Wip.
-
-  // Version
-  auto *verSpin = new QSpinBox(&dlg);
-  verSpin->setRange(1, 99);
-  verSpin->setValue(1);
-  verSpin->setPrefix("v");
-  form->addRow(tr("Version:"), verSpin);
 
   // Range
   auto *rangeRow = new QHBoxLayout();
@@ -8350,37 +8360,10 @@ void StoryboardPanel::onExportShots() {
   QObject::connect(bbox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
   QObject::connect(bbox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
-  // Model A: the exported .tnz is a single scene reused across pipeline steps,
-  // so the shot file name must NOT carry the {TASK} token (the task belongs only
-  // to the render/clip name, set later from Output Settings). Strip {TASK} and a
-  // neighbouring separator from the project pattern.
-  QString exportPattern = model->namingPattern();
-  if (exportPattern.isEmpty())
-    exportPattern = "{PROD}_{SEASON}_{EP}_{SEQ}_{SHOT}_{TASK}_V{VER:02}";
-  exportPattern.remove(QRegularExpression(
-      R"((?:[_\-.]\{TASK(?::\d+)?\})|(?:\{TASK(?::\d+)?\}[_\-.])|\{TASK(?::\d+)?\})"));
-
-  // Update preview whenever relevant fields change
-  auto updatePreview = [&] {
-    if (m_shots.empty()) return;
-    const ShotData &sd = *m_shots[0].data;
-    QString seqLabel;
-    for (const SequenceData &seq : model->sequences())
-      if (seq.uuid == sd.sequenceId) { seqLabel = seq.label; break; }
-    QMap<QString,QString> tok;
-    tok["PROD"]   = model->production();
-    tok["CODE"]   = model->effectiveCode();  // derived when never filled in
-    tok["SEASON"] = model->season();
-    tok["EP"]     = model->episode();
-    tok["SEQ"]    = seqLabel;
-    tok["SHOT"]   = sd.label();
-    tok["VER"]    = QString::number(verSpin->value());
-    previewLabel->setText(
-        ZtoryModel::resolvePattern(exportPattern, tok) + ".tnz  (first shot)");
-  };
-  QObject::connect(verSpin, qOverload<int>(&QSpinBox::valueChanged),
-                   [&](int) { updatePreview(); });
-  updatePreview();
+  // The name the file will really have: it used to be composed from the naming
+  // pattern, which the exported scenes do not follow.
+  previewLabel->setText(shotSceneName(*m_shots[0].data) +
+                        tr(".tnz  (first shot)"));
 
   if (dlg.exec() != QDialog::Accepted) return;
 
@@ -8415,7 +8398,7 @@ void StoryboardPanel::onExportShots() {
   int fail = 0;
   const TFilePath outDir(dirEdit->text().trimmed().toStdWString());
   QList<TFilePath> exported =
-      exportShotScenesToDir(indices, outDir, verSpin->value(), opts, fail);
+      exportShotScenesToDir(indices, outDir, opts, fail);
   dumpExportLog(outDir);
 
   QString msg =
@@ -8427,7 +8410,7 @@ void StoryboardPanel::onExportShots() {
 //-----------------------------------------------------------------------------
 
 QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
-    const QList<int> &indices, const TFilePath &outDirFp, int version,
+    const QList<int> &indices, const TFilePath &outDirFp,
     const ShotExportOptions &opts, int &fail,
     QHash<QString, QList<QPair<TFilePath, TFilePath>>> *assetCopies) {
   const bool writeLink = opts.writeLink;
@@ -8455,8 +8438,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
 
   if (!TFileStatus(outDirFp).doesExist()) TSystem::mkDir(outDirFp);
 
-  (void)version;  // exported .tnz name uses the shot convention, not a version
-
   // The project's mouth maps by file name: scanned once for the whole export,
   // not once per shot (copyMouthMapsIntoShot).
   QHash<QString, TFilePath> mouthMapIndex;
@@ -8466,17 +8447,7 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     if (i < 0 || i >= (int)m_shots.size()) { fail++; continue; }
     const ShotData &sd = *m_shots[i].data;
 
-    // The exported .tnz follows the shot naming convention: SEQ_SHOT (e.g.
-    // "sq01_sh010") or just SHOT ("sh010") when the shot has no sequence. The
-    // full production naming pattern is NOT used here — with empty tokens it
-    // produced malformed names full of stray separators (e.g. "_01___sh010_V01").
-    QString seqLabel;
-    for (const SequenceData &seq : model->sequences())
-      if (seq.uuid == sd.sequenceId) { seqLabel = seq.label; break; }
-    const QString shotLbl = sd.label().trimmed();
-    const QString seqLbl  = seqLabel.trimmed();
-    QString baseName = seqLbl.isEmpty() ? shotLbl : (seqLbl + "_" + shotLbl);
-    if (baseName.isEmpty()) baseName = "shot_" + sd.label();
+    const QString baseName = shotSceneName(sd);
     TFilePath outPath = outDirFp + TFilePath(baseName.toStdString() + ".tnz");
     // Where the shot WILL live, which names its folder (+extras/<shot>/).
     // The export to a new project saves first into a staging folder
@@ -8962,12 +8933,6 @@ void StoryboardPanel::onExportShotsToProject() {
   auto *shotsForm = new QFormLayout(shotsBox);
   shotsForm->setLabelAlignment(Qt::AlignRight);
 
-  auto *verSpin = new QSpinBox(shotsBox);
-  verSpin->setRange(1, 99);
-  verSpin->setValue(1);
-  verSpin->setPrefix("v");
-  shotsForm->addRow(tr("Version:"), verSpin);
-
   auto *rangeRow   = new QHBoxLayout();
   auto *allRadio   = new QRadioButton(tr("All shots"), shotsBox);
   auto *selRadio   = new QRadioButton(tr("Selected"), shotsBox);
@@ -9135,7 +9100,7 @@ void StoryboardPanel::onExportShotsToProject() {
   g_ztoryExportAssets  = opts.importAssets;
   g_ztoryExportReferences = refsChk->isChecked();
   QList<TFilePath> staged = exportShotScenesToDir(
-      indices, stagingDir, verSpin->value(), opts, fail, &assetCopies);
+      indices, stagingDir, opts, fail, &assetCopies);
   if (staged.isEmpty()) {
     QApplication::restoreOverrideCursor();
     QMessageBox::warning(this, tr("Export Shots to New Project"),

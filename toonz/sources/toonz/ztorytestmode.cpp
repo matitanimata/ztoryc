@@ -41,6 +41,8 @@
 #include "toonz/txshleveltypes.h"
 #include "tpalette.h"
 #include "iocommand.h"
+#include "menubarcommandids.h"
+#include "toonzqt/menubarcommand.h"
 #include "tapp.h"
 #include "toonz/toonzscene.h"
 #include "toonz/sceneproperties.h"
@@ -1651,6 +1653,43 @@ static void runShotPrefixTest() {
   });
 }
 
+// ── «exportshots» ────────────────────────────────────────────────────────────
+// Export Shots as TNZ: the name the window shows must be the name of the file.
+static void runExportShotsTest() {
+  static QString shown, folder;
+  qApp->setProperty("ztoryKeepDialogs", true);  // this test answers its own
+  QTimer *answer = new QTimer(qApp);
+  QObject::connect(answer, &QTimer::timeout, qApp, []() {
+    QDialog *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+    if (!dlg) return;
+    if (dlg->windowTitle() == "Export Shots as TNZ" && shown.isEmpty()) {
+      for (QLabel *l : dlg->findChildren<QLabel *>())
+        if (l->text().contains(".tnz")) shown = l->text().section(' ', 0, 0);
+      for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+        if (QFileInfo(e->text()).isDir()) {
+          folder = e->text() + "/exportshots_test";
+          e->setText(folder);
+        }
+      if (folder.isEmpty() || shown.isEmpty()) dlg->reject();
+      else dlg->accept();
+    } else {
+      dlg->accept();
+    }
+  });
+  answer->start(300);
+  CommandManager::instance()->execute(MI_ZtoryExportShots);
+  answer->stop();
+  const QStringList files =
+      folder.isEmpty() ? QStringList()
+                       : QDir(folder).entryList({"*.tnz"}, QDir::Files);
+  fprintf(stderr, "[ZTORY] exportshots: %s shown '%s', files: %s\n",
+          files.value(0) == shown && !shown.isEmpty() ? "ok" : "WRONG",
+          qPrintable(shown), qPrintable(files.join(", ")));
+  fflush(stderr);
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
 // ── «opendirty» ──────────────────────────────────────────────────────────────
 // The scene window (Cmd+L) must ask before it leaves a modified scene: every box
 // is closed by the watchdog, which means Cancel, so the scene has to stay.
@@ -2488,6 +2527,10 @@ static void ztoryArmSceneTest() {
           }
         printDissolveState("by hand", filmFrames());
         fflush(stderr);
+        return;
+      }
+      if (action == "exportshots") {
+        runExportShotsTest();
         return;
       }
       if (action == "opendirty") {

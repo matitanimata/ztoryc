@@ -562,7 +562,7 @@ private:
   // machinery won't copy on its own (+extras/+drawings levels). The caller
   // copies these into the destination project after import.
   QList<TFilePath> exportShotScenesToDir(
-      const QList<int> &indices, const TFilePath &outDirFp, int version,
+      const QList<int> &indices, const TFilePath &outDirFp,
       const ShotExportOptions &opts, int &fail,
       QHash<QString, QList<QPair<TFilePath, TFilePath>>> *assetCopies = nullptr);
 };
