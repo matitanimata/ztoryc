@@ -355,4 +355,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # Python would exit with 1, which means "copied code"
+        print(f"license-check: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)
