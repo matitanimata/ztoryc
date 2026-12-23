@@ -1580,7 +1580,7 @@ IoCmd::ConvertingPopup::~ConvertingPopup() {}
 static bool waitForFujiPhotos(const QString &msg) {
   if (!StopMotion::isFujiBusy()) return false;
   DVGui::warning(
-      QObject::tr("%1: photos are still being downloaded from the camera.\n"
+      QObject::tr("%1: photos are still coming from the camera.\n"
                   "Wait until they are finished, or disconnect the camera to "
                   "stop: the missing originals can be downloaded later.")
           .arg(msg));

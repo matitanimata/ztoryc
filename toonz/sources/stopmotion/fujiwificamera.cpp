@@ -313,7 +313,8 @@ QList<quint16> FujiWifiCamera::Session::drainEvents(int wait) {
 //-----------------------------------------------------------------------------
 
 bool FujiWifiCamera::Session::hello() {
-  // fixed identifier of this program, so that the camera recognises it
+  // the identifier libfuji uses, always the same so that the camera recognises
+  // this program
   QByteArray body = pack(1, 4) + pack(0x8F53E4F2, 4) + pack(0x5D48A5AD, 4) +
                     pack(0x0B7FB287, 4) + pack(0xD0DED5D3, 4) + pack(0, 4);
   for (QChar c : QStringLiteral("Ztoryc")) body += pack(c.unicode(), 2);

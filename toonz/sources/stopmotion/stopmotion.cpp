@@ -40,6 +40,7 @@
 #include <QScreen>
 #include <QDialog>
 #include <QFile>
+#include <QSaveFile>
 #include <QString>
 #include <QTimer>
 #include <QXmlStreamWriter>
@@ -2156,6 +2157,22 @@ void StopMotion::onFujiOriginal(QByteArray jpeg) {
   // a photo still on its way when the scene changed: it stays in that list
   if (m_fujiDownloadScene != m_fujiSceneCount || m_fujiPending.empty()) return;
   FujiPending pending = m_fujiPending.front();
+
+  // Written first: a photo that cannot be saved stays in the list, and so do
+  // the ones after it, because the list must be the last ones on the card. The
+  // photo is kept even if its frame is gone.
+  if (!pending.fullResFile.isEmpty()) {
+    QSaveFile file(pending.fullResFile.getQString());
+    if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size() ||
+        !file.commit()) {
+      m_fujiDownloadScene = -1;
+      DVGui::warning(tr("Unable to save the original photo: %1\n"
+                        "It is still on the camera card, with the ones after "
+                        "it: they can be downloaded again.")
+                         .arg(pending.fullResFile.getQString()));
+      return;
+    }
+  }
   m_fujiPending.erase(m_fujiPending.begin());
   m_fujiBaseCount++;
   emit fujiPendingChanged();
@@ -2168,12 +2185,6 @@ void StopMotion::onFujiOriginal(QByteArray jpeg) {
   bool corrected   = pending.corrected && fujiUndistort(photo);
   if (pending.corrected && !corrected) m_fujiUncorrected = true;
 
-  // the photo is kept even if its frame is gone
-  QFile file(pending.fullResFile.getQString());
-  if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size())
-    DVGui::warning(tr("Unable to save the original photo: %1")
-                       .arg(pending.fullResFile.getQString()));
-  file.close();
   if (corrected) JpgConverter::saveJpg(photo, pending.fullResFile);
   m_fujiPreviewFiles.remove(pending.fullResFile.getQString());
 
