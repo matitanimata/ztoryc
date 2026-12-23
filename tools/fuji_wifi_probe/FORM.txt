@@ -1,0 +1,24 @@
+TEST FORM  /  MODULO DI PROVA
+(write after each ":"  /  scrivi dopo ":")
+
+Camera brand and model / Marca e modello:
+Camera firmware / Firmware:
+Lens / Obiettivo:
+Computer and system (e.g. MacBook M1, macOS 15) / Computer e sistema:
+Connection (Wi-Fi or USB) / Collegamento (Wi-Fi o USB):
+Test done (script or Ztoryc, version) / Prova fatta (script o Ztoryc, versione):
+
+Answer yes / no / not tried  -  Rispondi si / no / non provato
+Camera recognised / Fotocamera riconosciuta:
+Live view / Live view:
+Shooting from the computer / Scatto dal computer:
+The photo received is the one just taken / La foto ricevuta e' quella appena scattata:
+Full resolution photo / Foto a piena risoluzione:
+Changing shutter, aperture, ISO (Ztoryc only) / Cambio di tempo, diaframma, ISO (solo Ztoryc):
+
+What went wrong, error messages / Cosa non ha funzionato, messaggi di errore:
+
+Notes / Note:
+
+May we list your camera as tested? / Possiamo elencare la tua fotocamera tra quelle provate?
+May we thank you by name (which)? / Possiamo ringraziarti per nome (quale)?
