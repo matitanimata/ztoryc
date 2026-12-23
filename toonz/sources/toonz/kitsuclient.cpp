@@ -2814,6 +2814,7 @@ void KitsuClient::uploadPreviews(const QString &projectId,
   // signal would close the first one's box): who calls asks isUploading().
   if (m_uplBusy) return;
   m_uplNotSent.clear();
+  m_uplNotChecked.clear();
   if (!isLoggedIn()) { emit previewsUploaded(false, 0, tr("Not logged in.")); return; }
   if (projectId.isEmpty() || uploads.isEmpty()) {
     emit previewsUploaded(true, 0, tr("No previews to upload."));
@@ -2969,6 +2970,9 @@ void KitsuClient::uplProcessNext() {
     text = tr("%1 previews uploaded to Kitsu.\nNot uploaded:\n%2")
                .arg(m_uplDone)
                .arg(m_uplNotSent.join("\n"));
+  if (!m_uplNotChecked.isEmpty())
+    text += "\n" + tr("Kitsu has not confirmed these yet, have a look at them "
+                      "there:\n%1").arg(m_uplNotChecked.join("\n"));
   emit previewsUploaded(true, m_uplDone, text);
 }
 
@@ -3087,7 +3091,8 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
 // Accepted is not readable: Kitsu answers yes to a truncated movie too, then
 // marks the preview «broken» (found on 2026-12-22). A server that converts in
 // a queue says «processing» first: waited for two minutes, then taken at its
-// word, or a slow queue would hold up every clip after this one.
+// word, or a slow queue would hold up every clip after this one — and the final
+// message says it was not confirmed. No answer is not a yes: it waits as well.
 void KitsuClient::uplCheckClip(const QString &previewFileId,
                                const QString &failure, bool waited) {
   QNetworkReply *r = m_nam->get(
@@ -3095,19 +3100,24 @@ void KitsuClient::uplCheckClip(const QString &previewFileId,
   armTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r, previewFileId, failure, waited]() {
     r->deleteLater();
-    const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
-    if (o.value("status").toString() == QLatin1String("broken")) {
+    const QString status = QJsonDocument::fromJson(r->readAll())
+                               .object().value("status").toString();
+    if (status == QLatin1String("broken")) {
       uplTakeBack(tr("the movie cannot be read"), false);
       return;
     }
     if (!failure.isEmpty()) { uplFail(failure); return; }
-    if (!waited && o.value("status").toString() == QLatin1String("processing")) {
+    const bool unknown = r->error() != QNetworkReply::NoError ||
+                         status == QLatin1String("processing");
+    if (unknown && !waited) {
       waitPreviewReady(previewFileId, uploadBase(),
                        [this, previewFileId](bool, const QString &) {
         uplCheckClip(previewFileId, QString(), /*waited=*/true);
-      }, /*attempt=*/48);  // of 60, one every 10 s
+      }, /*looks=*/12);  // one every 10 s
       return;
     }
+    if (unknown && m_uplIndex < m_uplQueue.size())
+      m_uplNotChecked << m_uplQueue[m_uplIndex].shot;
     uplMirrorStatus();
     ++m_uplDone;
     // Promote this preview to the shot's cover thumbnail so the grid shows the
@@ -3270,15 +3280,12 @@ void KitsuClient::pushTransition(const KitsuTransition &t) {
 
 void KitsuClient::waitPreviewReady(
     const QString &previewFileId, const QString &base,
-    std::function<void(bool, const QString &)> done, int attempt) {
-  // static constexpr: MSVC refuses to use a plain local const inside the
-  // lambda without capturing it (C3493); clang and gcc accept it.
-  static constexpr int kTries = 60;  // 10 minutes at one look every 10 s
+    std::function<void(bool, const QString &)> done, int looks) {
   QNetworkReply *r =
       m_nam->get(authGet("/api/data/preview-files/" + previewFileId, base));
   armTimeout(r);
   connect(r, &QNetworkReply::finished, this,
-          [this, r, previewFileId, base, done, attempt]() {
+          [this, r, previewFileId, base, done, looks]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
     const QString status =
@@ -3290,12 +3297,12 @@ void KitsuClient::waitPreviewReady(
       done(false, tr("Kitsu could not process the movie (preview broken)."));
       return;
     }
-    if (attempt + 1 >= kTries) {
+    if (looks <= 1) {
       done(false, tr("Kitsu did not finish processing the movie in 10 minutes."));
       return;
     }
-    QTimer::singleShot(10000, this, [this, previewFileId, base, done, attempt]() {
-      waitPreviewReady(previewFileId, base, done, attempt + 1);
+    QTimer::singleShot(10000, this, [this, previewFileId, base, done, looks]() {
+      waitPreviewReady(previewFileId, base, done, looks - 1);
     });
   });
 }

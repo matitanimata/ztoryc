@@ -884,7 +884,7 @@ private:
   // Kitsu says broken or never says ready.
   void waitPreviewReady(const QString &previewFileId, const QString &base,
                         std::function<void(bool, const QString &)> done,
-                        int attempt = 0);
+                        int looks = 60);
   void trCheckTask();
   void trPost(const QString &taskId, TaskStatus cur);
   // A task changed on both sides: was the change made in Ztoryc at `localAt`
@@ -930,6 +930,7 @@ private:
   QString    m_uplTaskId, m_uplCommentId;
   TaskStatus m_uplLocalStatus = TaskStatus::Todo;
   QDateTime  m_uplLocalByHandAt;
+  QStringList m_uplNotChecked;  // shots whose clip Kitsu never confirmed
   QStringList m_uplNotSent;  // shots whose clip did not arrive, or is broken
 
   QNetworkAccessManager *m_nam = nullptr;
