@@ -561,6 +561,8 @@ class ZtoryModel : public QObject {
   QString                           m_currentShotSceneUuid;
   std::set<int>                     m_sharedSelection;
   NumberingConfig                   m_numberingConfig;
+  const void                       *m_numberingSceneObj = nullptr;  // its ToonzScene
+  void resetNumberingForNewScene();
   bool                              m_autoRenumber = true;  // global numbering mode
   ZtoryBurnInConfig                 m_burnIn;
 
@@ -1250,6 +1252,8 @@ public:
   void    assignKeepNumbers(int insertAt);  // letter-suffix for Keep-# mode (legacy)
 
   void setNumberingConfig(const NumberingConfig &cfg);
+  // The prefix the project's shots already use (production.ztrack), or "sh".
+  QString projectShotPrefix() const;
   NumberingConfig       &numberingConfig()       { return m_numberingConfig; }
   const NumberingConfig &numberingConfig() const { return m_numberingConfig; }
 

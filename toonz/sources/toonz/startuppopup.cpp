@@ -64,7 +64,6 @@
 #include <QDateTime>
 #include <QScrollBar>
 #include <QMouseEvent>
-#include <QXmlStreamReader>
 #include <QToolButton>
 #include <QToolTip>
 #include <QDesktopServices>
@@ -1759,26 +1758,9 @@ void StartupPopup::updateNumberingExamples() {
 //-----------------------------------------------------------------------------
 
 // A new storyboard starts with the prefix its project already uses, so that the
-// Production Tracker does not mix sh and sc. Read from the file and not through
-// the model: loadProjectDb() here would replace the data of the open scene.
+// Production Tracker does not mix sh and sc.
 void StartupPopup::proposeShotPrefix() {
-  QString px = "sh";
-  QFile f(ZtoryModel::instance()->projectDbPath());
-  if (f.open(QIODevice::ReadOnly)) {
-    static const QRegularExpression head("^(\\D+)\\d");
-    QXmlStreamReader xml(&f);
-    while (!xml.atEnd()) {
-      if (xml.readNext() != QXmlStreamReader::StartElement ||
-          xml.name() != QLatin1String("shot"))
-        continue;
-      const auto m =
-          head.match(xml.attributes().value("label").toString().trimmed());
-      if (!m.hasMatch()) continue;
-      px = m.captured(1);
-      break;
-    }
-  }
-  m_shotPrefixCB->setCurrentText(px);
+  m_shotPrefixCB->setCurrentText(ZtoryModel::instance()->projectShotPrefix());
 }
 
 //-----------------------------------------------------------------------------

@@ -1668,6 +1668,10 @@ static void runSceneSwitchTest(ZtoryModel *m) {
     fprintf(stderr, "[ZTORY] sceneswitch: %s %s: %d shots, %d shot columns, %d stale\n",
             stale || m->shotCount() > columns ? "WRONG" : "ok", qPrintable(when),
             m->shotCount(), columns, stale);
+    const NumberingConfig &cfg = m->numberingConfig();
+    fprintf(stderr, "[ZTORY] sceneswitch: numbering '%s' step %d locked %d first '%s'\n",
+            qPrintable(cfg.shotPrefix), cfg.step, cfg.storyboardLocked,
+            m->shotCount() ? qPrintable(m->shot(0).shotLabel) : "-");
     fflush(stderr);
   };
   check("first");
@@ -1677,6 +1681,14 @@ static void runSceneSwitchTest(ZtoryModel *m) {
     TApp::instance()->getCurrentScene()->setDirtyFlag(false);
     const bool ok = IoCmd::loadScene(TFilePath(path.toStdWString()), false, false);
     check(QFileInfo(path).fileName() + (ok ? "" : " NOT LOADED"));
+    // As Scene Type… does for a scene nobody classified.
+    if (ok && qEnvironmentVariableIsSet("ZTORYC_TEST_DECLARE") &&
+        !QFile::exists(ZtorySceneClass::sidecarFor(path))) {
+      ZtorySceneClass::declareStoryboard(path, true);
+      m->shotDocumentState().trackerOff = true;
+      TApp::instance()->getCurrentScene()->notifySceneSwitched();
+      check(QFileInfo(path).fileName() + " as a storyboard");
+    }
   }
   TApp::instance()->getCurrentScene()->setDirtyFlag(false);
   IoCmd::newScene();
