@@ -1,7 +1,7 @@
 # AI in Ztoryc development · Sviluppo con AI in Ztoryc
 
-_Version of 2026-09-25, approved by the maintainer ·
-Versione del 2026-09-25, approvata dal maintainer._
+_Version of 2026-09-25, approved by the maintainer; licence guard updated on 2026-12-23 ·
+Versione del 2026-09-25, approvata dal maintainer; guardia licenze aggiornata il 2026-12-23._
 
 ---
 
@@ -25,8 +25,13 @@ that enters the repository is tested and approved by the project's maintainer.
    - `ztoryc-reviewer` — correctness, consistency with the codebase, performance;
    - `license-guard` — licences and code provenance.
 4. **Builds on every supported platform** (macOS, Windows, Linux) through CI.
-5. **Licence guard before every push**: a SCANOSS scan of the modified code files
-   (`.githooks/pre-push`, installed by `scripts/install-git-safety.sh`).
+5. **Licence guard before a push** from the maintainer's computer (`.githooks/pre-push`):
+   the added lines are compared, locally, with the sources of 29 related projects, most
+   of them GPL (`tools/license_check/repos.txt`), and a match stops the push. It finds
+   copied code, also with the names changed, but not short pieces, translations into
+   another language, or projects outside the list. Until autumn 2026 this was a SCANOSS
+   scan against public code at large; its free service has been
+   [suspended](https://www.softwaretransparency.org/osskb), with no date for a return.
 
 ### Licences — our particular care
 
@@ -42,8 +47,8 @@ and we treat the provenance of code with particular care:
   Lip Sync is MIT; ffmpeg is used in its LGPL configuration.)
 - **Dependencies** only under compatible licences (MIT, BSD, Apache-2.0, zlib, ISC, …),
   each with its licence text in `stuff/doc/LICENSE/`.
-- **Tools, then people.** Code is checked with SCANOSS and ScanCode; when a licence or
-  provenance question cannot be settled by the tools and our own review, **we ask
+- **Tools, then people.** Code is checked with the comparison above, and dependencies
+  with ScanCode; when a licence or provenance question cannot be settled by the tools and our own review, **we ask
   experienced external developers for advice** before the code is merged.
 - **Periodic audit**: see `LICENSE_AUDIT.md`.
 
@@ -100,8 +105,14 @@ modifica che entra nel repository è collaudata e approvata da chi mantiene il p
    - `ztoryc-reviewer` — correttezza, coerenza con la codebase, prestazioni;
    - `license-guard` — licenze e provenienza del codice.
 4. **Build su tutte le piattaforme supportate** (macOS, Windows, Linux) tramite CI.
-5. **Guardia licenze prima di ogni push**: scansione SCANOSS dei file di codice
-   modificati (`.githooks/pre-push`, installato da `scripts/install-git-safety.sh`).
+5. **Guardia licenze prima di un push** dal computer di chi mantiene il progetto
+   (`.githooks/pre-push`): le righe aggiunte sono confrontate, in locale, con i sorgenti
+   di 29 progetti affini, quasi tutti GPL (`tools/license_check/repos.txt`), e una
+   corrispondenza ferma il push. Trova il codice copiato, anche con i nomi cambiati, ma
+   non i pezzi brevi, le traduzioni in un altro linguaggio né i progetti fuori elenco.
+   Fino all'autunno 2026 era una scansione SCANOSS su tutto il codice pubblico; il suo
+   servizio gratuito è stato [sospeso](https://www.softwaretransparency.org/osskb),
+   senza una data di ritorno.
 
 ### Licenze — la nostra particolare attenzione
 
@@ -117,8 +128,8 @@ provenienza del codice la trattiamo con particolare attenzione:
   ffmpeg è usato nella configurazione LGPL.)
 - **Dipendenze** solo con licenze compatibili (MIT, BSD, Apache-2.0, zlib, ISC, …),
   ognuna con il suo testo di licenza in `stuff/doc/LICENSE/`.
-- **Prima gli strumenti, poi le persone.** Il codice è controllato con SCANOSS e
-  ScanCode; quando una questione di licenza o di provenienza non si risolve con gli
+- **Prima gli strumenti, poi le persone.** Il codice è controllato con il confronto
+  descritto sopra, le dipendenze con ScanCode; quando una questione di licenza o di provenienza non si risolve con gli
   strumenti e la nostra revisione, **chiediamo il parere di sviluppatori esterni
   esperti** prima di integrare il codice.
 - **Audit periodico**: vedi `LICENSE_AUDIT.md`.

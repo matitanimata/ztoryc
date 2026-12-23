@@ -21,17 +21,20 @@ if [[ "$remote_name" != "origin" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Guardia licenze (SCANOSS) — aggiunta il 2026-09-25
+# 2. Guardia licenze — 2026-09-25, confronto locale dal 2026-12-23
 #
-# Scansiona SOLO i file di codice aggiunti o modificati nei commit che stanno
-# per essere pushati, cercando frammenti coincidenti con codice pubblico sotto
-# licenza copyleft (GPL / LGPL / AGPL). Se ne trova, BLOCCA il push.
+# a) CONFRONTO LOCALE (tools/license_check): le righe aggiunte dai commit in
+#    partenza contro i sorgenti di una lista di progetti affini, quasi tutti
+#    GPL (tools/license_check/repos.txt). Se ne trova, BLOCCA il push.
+# b) SCANOSS, che guardava tutto il codice pubblico: il servizio gratuito e'
+#    SOSPESO senza data di ritorno (softwaretransparency.org/osskb). La
+#    chiamata resta per quando tornera'.
 #
-# - Se scanoss-py non e' installato o il servizio non risponde: AVVISA e lascia
-#   passare (non deve impedire il lavoro offline).
-# - Bypass consapevole, stesso stile di SKIP_REMOTE_GUARD:
+# - Se uno dei due non puo' girare (cartella dei sorgenti assente, servizio
+#   spento): AVVISA e lascia passare, per non impedire il lavoro.
+# - Bypass consapevole di entrambi, stesso stile di SKIP_REMOTE_GUARD:
 #     SKIP_LICENSE_SCAN=1 git push origin <branch>
-# - Installazione: pip install scanoss   (fornisce il comando scanoss-py)
+# - Installazione: vedi scripts/install-git-safety.sh
 # ---------------------------------------------------------------------------
 
 if [[ "${SKIP_LICENSE_SCAN:-0}" == "1" ]]; then
@@ -39,10 +42,11 @@ if [[ "${SKIP_LICENSE_SCAN:-0}" == "1" ]]; then
   exit 0
 fi
 
-if ! command -v scanoss-py >/dev/null 2>&1; then
-  echo "license-scan: ATTENZIONE — scanoss-py non installato, scansione licenze saltata."
-  echo "              Installare con: pip install scanoss"
-  exit 0
+corpus="$(git config --get ztoryc.licenseCorpus || true)"
+checker="$(git rev-parse --show-toplevel)/tools/license_check/license_check.py"
+if [[ -z "$corpus" || ! -f "$corpus/index.json" ]]; then
+  echo "license-check: ATTENZIONE — sorgenti di confronto assenti (${corpus:-ztoryc.licenseCorpus non impostato}): confronto locale NON eseguito."
+  corpus=""
 fi
 
 zero_sha="0000000000000000000000000000000000000000"
@@ -60,6 +64,19 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   else
     base="$remote_sha"
   fi
+  if [[ -n "$corpus" ]]; then
+    status=0
+    python3 -B "$checker" scan --corpus "$corpus" --range "$base..$local_sha" || status=$?
+    if [[ "$status" -eq 1 ]]; then
+      echo ""
+      echo "ERROR: push bloccato dalla guardia licenze (confronto locale)."
+      echo "Guardare a mano le righe indicate. Se e' un falso positivo:"
+      echo "  SKIP_LICENSE_SCAN=1 git push origin <branch>"
+      exit 1
+    elif [[ "$status" -ne 0 ]]; then
+      echo "license-check: ATTENZIONE — confronto locale NON eseguito (errore $status). Push consentito."
+    fi
+  fi
   while IFS= read -r path; do
     [[ -z "$path" ]] && continue
     [[ "$path" =~ $code_re ]] || continue
@@ -74,9 +91,14 @@ if [[ "$file_count" -eq 0 ]]; then
   exit 0
 fi
 
+if ! command -v scanoss-py >/dev/null 2>&1; then
+  echo "license-scan: scanoss-py non installato, SCANOSS saltato."
+  exit 0
+fi
+
 echo "license-scan: scansione SCANOSS di $file_count file di codice..."
 if ! scanoss-py scan -M 180 -o "$tmp_dir/.scan.json" "$tmp_dir" >/dev/null 2>"$tmp_dir/.scan.err"; then
-  echo "license-scan: ATTENZIONE — scansione non riuscita (servizio non raggiungibile?). Push consentito."
+  echo "license-scan: ATTENZIONE — SCANOSS NON eseguito (servizio sospeso o non raggiungibile). Push consentito."
   tail -3 "$tmp_dir/.scan.err" 2>/dev/null || true
   exit 0
 fi
