@@ -4,6 +4,7 @@
 
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/ZP2gqQwmDb)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-24292f?logo=github&logoColor=white)](https://github.com/matitanimata/ztoryc/discussions)
+[![YouTube](https://img.shields.io/badge/YouTube-tutorials-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@Opentoonz-123)
 
 💬 **Questions, bug reports, ideas?** → [Discussions](https://github.com/matitanimata/ztoryc/discussions)
 
@@ -143,6 +144,8 @@ Questions, bug reports, work-in-progress, or just want to show what you're story
 **[Join the Ztoryc Discord](https://discord.gg/ZP2gqQwmDb)** — it's the fastest way to reach us and to hear
 about new releases.
 
+🎬 **Video tutorials:** the Ztoryc tutorials are on the [Opentoonz YouTube channel](https://www.youtube.com/@Opentoonz-123).
+
 ---
 
 ---
@@ -278,3 +281,5 @@ Un grazie di cuore a tutti i nostri sponsor — vedi [SUPPORTERS.md](SUPPORTERS.
 Domande, segnalazioni, lavori in corso, o semplicemente voglia di mostrare cosa stai
 storyboardando? **[Entra nel Discord di Ztoryc](https://discord.gg/ZP2gqQwmDb)** — è il modo più veloce per
 raggiungerci e per sapere delle nuove release.
+
+🎬 **Video tutorial:** i tutorial di Ztoryc sono sul [canale YouTube Opentoonz](https://www.youtube.com/@Opentoonz-123) (in inglese).
