@@ -26,14 +26,13 @@ one app. Each **shot** is a column in the main timeline and a self-contained
 
 ## 2. First launch
 
-**macOS** — the app is not notarized. After copying `Ztoryc.app` to
-`/Applications`, run in Terminal:
+**macOS — first launch:** the app is not notarized yet, so macOS blocks it the first time:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copy `Ztoryc.app` to `/Applications` and open it: macOS says it cannot be opened.
+2. Go to **System Settings → Privacy & Security** and scroll to the bottom.
+3. Click **Open Anyway** and confirm.
 
-Then open it (double-click → right-click → *Open* the first time).
+Requires **macOS 15 (Sequoia) or later**.
 
 **Windows** — a **clean install** is recommended: uninstall any previous version first.
 
@@ -396,9 +395,9 @@ for the whole project.
 
 **Storyboard PDF…** — the printable board, with an optional studio logo.
 
-**Shots / Scenes…** — each shot to a standalone `.tnz`, inheriting the project
-metadata and named with the token pattern
-(`{PROD}_{CODE}_{EP}_{SEQ}_{SHOT}_{TASK}_V{VER:02}`).
+**Shots as TNZ…** — each shot to a standalone `.tnz`, inheriting the project
+metadata and named after the shot (`sh010.tnz`, or `sq01_sh010.tnz` with sequences).
+Task and version go in the render name: *Output Settings › Name from project pattern…*
 
 ### Shots to New Project… — handing the work to an animator
 
@@ -586,14 +585,13 @@ timeline principale e una **sotto-scena** indipendente che puoi aprire e animare
 
 ## 2. Primo avvio
 
-**macOS** — l'app non è notarizzata. Dopo aver copiato `Ztoryc.app` in
-`/Applications`, esegui nel Terminale:
+**macOS — prima apertura:** l'app non è ancora notarizzata, quindi la prima volta macOS la blocca:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copia `Ztoryc.app` in `/Applications` e aprila: macOS dice che non può essere aperta.
+2. Vai in **Impostazioni di Sistema → Privacy e sicurezza** e scorri in fondo.
+3. Clicca **Apri comunque** e conferma.
 
-Poi aprila (doppio clic → tasto destro → *Apri* la prima volta).
+Serve **macOS 15 (Sequoia) o successivo**.
 
 **Windows** — consigliata un'**installazione pulita**: disinstalla prima eventuali
 versioni precedenti.
@@ -963,9 +961,9 @@ scena o per l'intero progetto.
 
 **Storyboard PDF…** — il board stampabile, con logo dello studio opzionale.
 
-**Shots / Scenes…** — ogni shot in un `.tnz` autonomo, che eredita i metadati di
-progetto ed è nominato col pattern a token
-(`{PROD}_{CODE}_{EP}_{SEQ}_{SHOT}_{TASK}_V{VER:02}`).
+**Shots as TNZ…** — ogni shot in un `.tnz` autonomo, che eredita i metadati di
+progetto e si chiama come lo shot (`sh010.tnz`, o `sq01_sh010.tnz` con le sequenze).
+Task e versione vanno nel nome del render: *Output Settings › Name from project pattern…*
 
 ### Shots to New Project… — consegnare il lavoro a un animatore
 

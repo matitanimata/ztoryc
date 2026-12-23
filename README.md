@@ -18,15 +18,15 @@ Ztoryc works for any production — animated or live action. If you use Tahoma2D
 
 ## Download
 
-Grab the latest release for **macOS** and **Windows** from the [Releases page](https://github.com/matitanimata/ztoryc/releases).
+Grab the latest release for **macOS**, **Windows** and **Linux** from the [Releases page](https://github.com/matitanimata/ztoryc/releases).
 
-**macOS — first launch:** the app is not notarized yet. After copying `Ztoryc.app` to `/Applications`, run in Terminal:
+**macOS — first launch:** the app is not notarized yet, so macOS blocks it the first time:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copy `Ztoryc.app` to `/Applications` and open it: macOS says it cannot be opened.
+2. Go to **System Settings → Privacy & Security** and scroll to the bottom.
+3. Click **Open Anyway** and confirm.
 
-then open normally (right-click → Open the first time).
+Requires **macOS 15 (Sequoia) or later**.
 
 **Windows:** a clean install is recommended — uninstall any previous version first.
 
@@ -162,15 +162,15 @@ Ztoryc funziona per qualsiasi tipo di produzione — animata o live action. Se u
 
 ## Download
 
-Scarica l'ultima release per **macOS** e **Windows** dalla [pagina Releases](https://github.com/matitanimata/ztoryc/releases).
+Scarica l'ultima release per **macOS**, **Windows** e **Linux** dalla [pagina Releases](https://github.com/matitanimata/ztoryc/releases).
 
-**macOS — prima apertura:** l'app non è ancora notarizzata. Dopo aver copiato `Ztoryc.app` in `/Applications`, esegui nel Terminale:
+**macOS — prima apertura:** l'app non è ancora notarizzata, quindi la prima volta macOS la blocca:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copia `Ztoryc.app` in `/Applications` e aprila: macOS dice che non può essere aperta.
+2. Vai in **Impostazioni di Sistema → Privacy e sicurezza** e scorri in fondo.
+3. Clicca **Apri comunque** e conferma.
 
-poi apri normalmente (tasto destro → Apri la prima volta).
+Serve **macOS 15 (Sequoia) o successivo**.
 
 **Windows:** si raccomanda un'installazione pulita — disinstalla eventuali versioni precedenti.
 
