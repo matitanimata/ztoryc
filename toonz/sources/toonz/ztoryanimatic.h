@@ -259,6 +259,7 @@ public:
 
   ZtoryAnimaticTrack(QWidget *parent = nullptr);
   void setPixelsPerFrame(double ppf) { m_ppf = ppf; update(); }
+  static int labelWidth();  // the column before the timeline origin
   void setCurrentFrame(int f) { m_currentFrame = f; update(); }
   void setTool(Tool t) { m_tool = t; updateCursor(); }
   Tool tool() const { return m_tool; }
@@ -357,6 +358,7 @@ private:
   // and its index in the model), its length, the next one's, and the move.
   int m_dragSpan = -1, m_dragPanel = -1, m_dragPanelDelta = 0;
   int m_dragPanelDur = 0, m_dragNextDur = 0, m_dragCutFrame = 0;
+  int m_dragPanelMin = 1, m_dragNextMin = 1;  // or they would stop being panels
   // The panel edge under the mouse: the block index and the span after it.
   bool panelEdgeAt(int mx, int *block, int *span) const;
   // For RippleTrim: saved positions/durations of all blocks

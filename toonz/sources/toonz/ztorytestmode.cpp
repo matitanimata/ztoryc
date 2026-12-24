@@ -26,6 +26,8 @@
 #include "toonz/tframehandle.h"
 #include <algorithm>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QSettings>
 #include <QPainter>
 #include <QToolButton>
 #include <QTabWidget>
@@ -793,6 +795,181 @@ static void runLayoutMatteTest(ZtoryModel *m, const QString &folder) {
     if (it.value().isValid()) st.setValue(it.key(), it.value());
     else st.remove(it.key());
   st.sync();
+}
+
+// «paneltrim»: every panel edge squeezed with the mouse until one frame is
+// left, in both modes (ripple, roll), then caught again and pulled back, at
+// several zooms.  ZTORYC_TEST_OUT: folder for the pictures of the timeline.
+// ZTORYC_TEST_PPS: «max panels per second» while the test runs.
+static void runPanelTrimTest(ZtoryModel *m) {
+  ZtoryAnimaticTrack *track = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (!track && w->isVisible()) track = qobject_cast<ZtoryAnimaticTrack *>(w);
+  if (!track) {
+    fprintf(stderr, "[ZTORY] paneltrim: WRONG no timeline\n");
+    return;
+  }
+  auto settle = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 50);
+  };
+  const QVariant ppsWas = QSettings().value("Ztoryc/MaxPanelsPerSecond");
+  const QString out     = qEnvironmentVariable("ZTORYC_TEST_OUT");
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_PPS")) {
+    QSettings().setValue("Ztoryc/MaxPanelsPerSecond",
+                         qEnvironmentVariableIntValue("ZTORYC_TEST_PPS"));
+    QVector<int> cols;
+    for (int i = 0; i < m->shotCount(); i++) cols << m->shot(i).xsheetColumn;
+    emit m->panelRulesChanged(cols);
+    settle(1500);
+  }
+  // Durations and texts of a shot, as the Board has them.
+  auto state = [&](int s) {
+    QStringList l;
+    for (const PanelData &p : m->shot(s).panels)
+      l << QString("%1|%2|%3|%4").arg(p.duration).arg(p.dialog, p.action, p.notes);
+    return l;
+  };
+  auto durs = [&](int s) {
+    QStringList l;
+    for (const PanelData &p : m->shot(s).panels) l << QString::number(p.duration);
+    return l.join('+');
+  };
+  auto blockOf = [&](int s) {
+    for (const auto &b : track->blocks())
+      if (b.col == m->shot(s).xsheetColumn) return b;
+    return ZtoryAnimaticTrack::ShotBlock();
+  };
+  auto mouse = [&](QEvent::Type type, int x) {
+    const QPoint at(x, track->height() / 2);
+    QMouseEvent e(type, at, track->mapToGlobal(at),
+                  type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                  Qt::NoModifier);
+    QApplication::sendEvent(track, &e);
+  };
+  // The mouse x (label column included) of an edge.
+  const int label = ZtoryAnimaticTrack::labelWidth();
+  auto drag = [&](int s, int span, double ppf, int nudge, int frames) {
+    track->setPixelsPerFrame(ppf);
+    const auto b     = blockOf(s);
+    const auto spans = track->panelSpans(b);
+    if (span >= (int)spans.size()) return;
+    const int x =
+        label + (int)((b.startFrameInMain + spans[span].start) * ppf) + nudge;
+    mouse(QEvent::MouseButtonPress, x);
+    const int dx = (int)std::lround(frames * ppf);
+    mouse(QEvent::MouseMove, x + dx / 2);
+    mouse(QEvent::MouseMove, x + dx);
+    mouse(QEvent::MouseButtonRelease, x + dx);
+    settle(60);
+  };
+  auto picture = [&](int s, double ppf, const QString &name) {
+    if (out.isEmpty()) return;
+    track->setPixelsPerFrame(ppf);
+    const auto b = blockOf(s);
+    const QRect r(label + (int)(b.startFrameInMain * ppf) - 10, 0,
+                  (int)((b.f1 - b.f0 + 1) * ppf) + 20, track->height());
+    QImage img(r.size(), QImage::Format_ARGB32);
+    img.fill(Qt::black);
+    track->render(&img, QPoint(), QRegion(r));
+    img.save(QString("%1/%2_%3.png").arg(out, name).arg(ppf));
+  };
+  track->setSnapEnabled(false);
+  int cases = 0, wrong = 0;
+  // ZTORYC_TEST_SHORT=<shot>:<frames>: that shot trimmed as a whole, below half
+  // of its dissolve, then undone: the panels and texts must all come back.
+  const QString shorter = qEnvironmentVariable("ZTORYC_TEST_SHORT");
+  for (int s = 0; s < m->shotCount() && !shorter.isEmpty(); s++) {
+    if (m->shot(s).label() != shorter.section(':', 0, 0)) continue;
+    const QStringList was = state(s);
+    const int undoWas     = TUndoManager::manager()->getCurrentHistoryIndex();
+    emit track->shotDurationChanged(m->shot(s).xsheetColumn,
+                                    shorter.section(':', 1, 1).toInt() - 1);
+    settle(500);
+    const QStringList cut = state(s);
+    while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+           TUndoManager::manager()->undo())
+      settle(300);
+    // Redo and undo once more: the same result.
+    while (TUndoManager::manager()->redo()) settle(300);
+    const bool again = state(s) == cut;
+    while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+           TUndoManager::manager()->undo())
+      settle(300);
+    if (!again) fprintf(stderr, "[ZTORY] paneltrim: WRONG redo\n");
+    fprintf(stderr, "[ZTORY] paneltrim: %s shot %s: %s -> %s -> undo %s\n",
+            state(s) == was ? "ok   " : "WRONG", qPrintable(shorter),
+            qPrintable(was.join(" / ")), qPrintable(cut.join(" / ")),
+            qPrintable(state(s).join(" / ")));
+    fflush(stderr);
+  }
+  // ZTORYC_TEST_SHOTS: only these labels, separated by commas.
+  const QStringList only = qEnvironmentVariable("ZTORYC_TEST_SHOTS")
+                               .split(',', Qt::SkipEmptyParts);
+  for (int s = 0; s < m->shotCount(); s++) {
+    const int count = (int)m->shot(s).panels.size();
+    if (count < 2) continue;
+    if (!only.isEmpty() && !only.contains(m->shot(s).label())) continue;
+    if (!ZtoryShotOps::sharedCopiesOf(
+             TApp::instance()->getCurrentXsheet()->getXsheet(),
+             m->shot(s).xsheetColumn).empty())
+      continue;
+    for (int p = 0; p + 1 < std::min(count, 6); p++)
+      for (int roll = 0; roll < 2; roll++)
+        for (double ppf : {1.0, 3.0}) {
+          const QStringList was = state(s);
+          const QString dursWas = durs(s);
+          const int dur         = m->shot(s).panels[p].duration;
+          const int least = ZtoryPanelExclude::minPanelFrames(
+              m->shot(s).xsheetColumn, m->shot(s).panels[p].startFrame, !roll);
+          if (dur <= least) continue;
+          // The next edge is just as near to the mouse: nothing to judge.
+          if (m->shot(s).panels[p + 1].duration * ppf < 4) continue;
+          cases++;
+          QStringList bad;
+          track->setTool(roll ? ZtoryAnimaticTrack::TrimTool
+                              : ZtoryAnimaticTrack::SelectTool);
+          const int undoWas = TUndoManager::manager()->getCurrentHistoryIndex();
+          drag(s, p + 1, 8.0, 0, -dur - 20);
+          const QStringList thin = state(s);
+          const QString dursThin = durs(s);
+          if (thin.size() != was.size())
+            bad << "PANELS " + QString::number(thin.size());
+          else if (m->shot(s).panels[p].duration != least)
+            bad << QString("not %1 frames").arg(least);
+          for (int i = 0; i < std::min(thin.size(), was.size()); i++)
+            if (thin[i].section('|', 1) != was[i].section('|', 1)) {
+              bad << "TEXTS";
+              break;
+            }
+          if (ppf == 1.0)
+            for (double z : {0.5, 1.0, 2.0, 3.0, 8.0})
+              picture(s, z, QString("%1_p%2_%3").arg(m->shot(s).label()).arg(p + 1)
+                                .arg(roll ? "roll" : "ripple"));
+          // Caught again from the right of its end, as one does by eye.
+          drag(s, p + 1, ppf, 2, dur - least);
+          if (state(s) != was) bad << "not pulled back: " + durs(s);
+          while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+                 TUndoManager::manager()->undo())
+            settle(60);
+          if (state(s) != was) bad << "undo: " + durs(s);
+          if (!bad.isEmpty()) wrong++;
+          fprintf(stderr, "[ZTORY] paneltrim: %s %s p%d %s zoom %g: %s -> %s %s\n",
+                  bad.isEmpty() ? "ok   " : "WRONG", qPrintable(m->shot(s).label()),
+                  p + 1, roll ? "roll" : "ripple", ppf,
+                  qPrintable(dursWas.left(60)), qPrintable(dursThin.left(60)),
+                  qPrintable(bad.join(", ")));
+          fflush(stderr);
+        }
+  }
+  if (ppsWas.isValid())
+    QSettings().setValue("Ztoryc/MaxPanelsPerSecond", ppsWas);
+  else
+    QSettings().remove("Ztoryc/MaxPanelsPerSecond");
+  QSettings().sync();
+  fprintf(stderr, "[ZTORY] paneltrim: %d cases, %d wrong\n", cases, wrong);
 }
 
 // «panelduration»: the Board's D: field, through the field itself. A panel in
@@ -2720,6 +2897,12 @@ static void ztoryArmSceneTest() {
       }
       if (action == "drift") {
         runDriftTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "paneltrim") {
+        runPanelTrimTest(m);
         fflush(stderr);
         QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;

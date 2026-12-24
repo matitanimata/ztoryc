@@ -4825,6 +4825,8 @@ struct ZtoryPanelScan {
   bool cameraMove = false;
   int headHalf    = 0;      // sub rows before the shot (incoming dissolve)
   std::vector<int> starts;  // sub-scene rows where a panel starts
+  std::set<int> keyOnly;    // of these, the ones only a key opens
+  std::set<int> keys;       // rows with a key, 0 excluded
 };
 
 static ZtoryPanelScan ztoryScanPanels(int mainCol) {
@@ -4868,6 +4870,18 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
   }
 
   auto isCountedCol = [&](int c) { return ztoryOpensPanels(xsh, c); };
+
+  // The notes of a dissolve are not content: past the last drawing they made
+  // an empty panel out of the frames the shot has beyond it.
+  int drawnRows = 0;
+  for (int c = 0; c < numCols; c++) {
+    TXshColumn *column = xsh->getColumn(c);
+    int c0 = 0, c1 = -1;
+    if (column && !column->isEmpty() && !ZtoryShotOps::isDissolveNote(xsh, c) &&
+        column->getRange(c0, c1))
+      drawnRows = std::max(drawnRows, c1 + 1);
+  }
+  drawnRows = std::min(drawnRows, numFrames);
 
   // A single camera keyframe means a static framing — no actual movement,
   // so it must not create a panel boundary.  Only trigger on camera keyframes
@@ -4922,7 +4936,7 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
 
     std::vector<int> changes;
     QString prev = ztoryExposedSignature(xsh, 0, c, kZtoryExposedDepth);
-    for (int r = 1; r < numFrames; r++) {
+    for (int r = 1; r < drawnRows; r++) {
       QString curr = ztoryExposedSignature(xsh, r, c, kZtoryExposedDepth);
       if (curr != prev) changes.push_back(r);
       prev = curr;
@@ -4958,11 +4972,12 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
   const int lastFrame =
       timelineDuration + ZtoryShotOps::xdInHeadOffset(xsh) - 1;
   const int head = ZtoryShotOps::xdInHeadOffset(xsh);
+  scan.keys      = keyFrames;
   for (int r : keyFrames) {
     // Up to the first frame after a dissolve's held head it is the shot's start.
     if (r <= head || r >= lastFrame) continue;
     if (keyFrames.count(r + 1) || boundaries.count(r + 1)) continue;
-    boundaries.insert(r);
+    if (boundaries.insert(r).second) scan.keyOnly.insert(r);
   }
 
   if (hasFullAnimation) {
@@ -5021,6 +5036,35 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
 int ZtoryPanelExclude::countPanels(int mainCol) {
   const ZtoryPanelScan scan = ztoryScanPanels(mainCol);
   return scan.xsh ? std::max(1, (int)scan.starts.size()) : 0;
+}
+
+int ZtoryPanelExclude::minPanelFrames(int mainCol, int startRow, bool ripple) {
+  const ZtoryPanelScan scan = ztoryScanPanels(mainCol);
+  if (!scan.xsh) return 1;
+  int least = 1;
+  // A dissolve made before 0.22 did not move the keys with its held head. A
+  // shot shorter than it would shorten it, the drawings would slide and the
+  // keys would not: the panels they open fell outside the shot, and their
+  // texts went to the panel before. The shot stops at the dissolve's length.
+  if (ripple && scan.headHalf > 0 && !scan.keys.empty() &&
+      !ZtoryShotOps::headMovedKeys(scan.xsh)) {
+    int end = scan.duration + scan.headHalf;
+    for (int r : scan.starts)
+      if (r > startRow) end = std::min(end, r);
+    const int length = end - std::max(startRow, scan.headHalf);
+    least = std::max(1, std::min(length, scan.headHalf - scan.duration + length));
+  }
+  if (!scan.keyOnly.count(startRow)) return least;
+  // Its other keys end up on its last row (ZtoryPanelLengthEdit), which must
+  // not be the one right after the key that opens it.
+  const auto next   = scan.starts.empty()
+                          ? scan.starts.end()
+                          : std::upper_bound(scan.starts.begin(),
+                                             scan.starts.end(), startRow);
+  const auto inside = scan.keys.upper_bound(startRow);
+  const bool more   = inside != scan.keys.end() &&
+                    (next == scan.starts.end() || *inside < *next);
+  return std::max(least, more ? 3 : 2);
 }
 
 void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
