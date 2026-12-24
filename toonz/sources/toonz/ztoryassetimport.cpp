@@ -6,6 +6,7 @@
 #include "tapp.h"
 
 #include "toonz/toonzscene.h"
+#include "toonz/levelset.h"
 #include "toonz/tscenehandle.h"
 #include "toonz/txsheethandle.h"
 #include "toonz/txsheet.h"
@@ -33,6 +34,8 @@
 #include <QFileInfo>
 #include <QObject>
 #include <QSet>
+
+#include <set>
 
 namespace {
 
@@ -520,6 +523,16 @@ ZtoryImportedAssets ztoryImportShotAssets(const QString &shotUuid,
 
   const int before = subXsheet->getColumnCount();
 
+  // What the storyboard has already: a level it uses is reused by the loading
+  // and must not be taken away with the imported ones after the save.
+  std::vector<TXshLevel *> castBefore, castAfter;
+  scene->getLevelSet()->listLevels(castBefore);
+
+  // The loading writes undos for columns that are removed after the save. In a
+  // block of their own they can all be dropped below, and a full history does
+  // not lose the user's oldest steps to make room for them.
+  TUndoManager::manager()->beginBlock();
+
   auto runLoad = [&](const std::vector<TFilePath> &paths, bool import) {
     if (paths.empty()) return;
     IoCmd::LoadResourceArguments args;
@@ -538,8 +551,6 @@ ZtoryImportedAssets ztoryImportShotAssets(const QString &shotUuid,
     args.importScenePath = shotScenePath;  // copies in the SHOT's folder
     IoCmd::loadResources(args, /*updateRecentFile=*/false);
     for (const QString &e : args.errors) res.log << e;
-    for (TXshLevel *lv : args.loadedLevels)
-      if (lv) res.levels.append(lv);
   };
   for (int layer = 0; layer < kImportLayers; layer++) {
     runLoad(toLoad[layer], false);
@@ -549,12 +560,21 @@ ZtoryImportedAssets ztoryImportShotAssets(const QString &shotUuid,
     // riconfigurato fra un file e l'altro.
     for (const auto &pr : psdFiles[layer]) {
       QStringList psdErrors;
-      res.levels.append(ztoryLoadPsdWithPolicy(pr.first, pr.second,
-                                               subXsheet->getColumnCount(),
-                                               &psdErrors, shotScenePath));
+      ztoryLoadPsdWithPolicy(pr.first, pr.second, subXsheet->getColumnCount(),
+                             &psdErrors, shotScenePath);
       for (const QString &e : psdErrors) res.log << e;
     }
   }
+
+  TUndoManager::manager()->popUndo(-1);  // everything in the block
+  TUndoManager::manager()->endBlock();
+
+  // The cast's new levels, not the ones the loading reports: those include the
+  // reused ones, and leave out the levels inside a character's sub-scene.
+  scene->getLevelSet()->listLevels(castAfter);
+  const std::set<TXshLevel *> had(castBefore.begin(), castBefore.end());
+  for (TXshLevel *lv : castAfter)
+    if (!had.count(lv)) res.levels.append(lv);
 
   // Le colonne nate adesso sono quelle dopo `before`. Contate cosi' e non
   // dedotte dai valori che loadResources riporta: se un file fallisce a meta',

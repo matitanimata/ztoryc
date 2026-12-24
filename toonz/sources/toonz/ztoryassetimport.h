@@ -82,7 +82,7 @@ QString ztoryAssetReport(const QVector<ZtoryAssetCheck> &checks);
 //----------------------------------------------------------------------------
 struct ZtoryImportedAssets {
   QList<int>         columns;  // indici creati nella sotto-scena
-  QList<TXshLevel *> levels;   // livelli aggiunti al cast della scena
+  QList<TXshLevel *> levels;   // new in the cast; the reused ones are not here
   QStringList        log;      // una riga per asset, per il registro di export
 };
 

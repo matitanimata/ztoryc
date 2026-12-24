@@ -1789,6 +1789,50 @@ static void runBreakdownExportTest(const QString &shotLabel) {
       break;
     }
   }
+  // ZTORYC_TEST_PRELOAD: the storyboard already uses the assets of the shot (a
+  // background it loaded itself). The export must give the cast and the history
+  // back as they were (review of 2026-12-24).
+  struct NoUndo final : public TUndo {
+    void undo() const override {}
+    void redo() const override {}
+    int getSize() const override { return 1; }
+  };
+  ToonzScene *board  = TApp::instance()->getCurrentScene()->getScene();
+  const bool preload = qEnvironmentVariableIsSet("ZTORYC_TEST_PRELOAD");
+  auto castOf = [](ToonzScene *sc) {
+    std::vector<TXshLevel *> levels;
+    sc->getLevelSet()->listLevels(levels);
+    QStringList names;
+    for (TXshLevel *lv : levels)
+      names << QString::fromStdWString(lv->getName()) + " <" +
+                   QString::fromStdWString(lv->getPath().getWideString()) + ">";
+    names.sort();
+    return names;
+  };
+  QString used;  // the level the storyboard uses
+  if (preload) {
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots()) {
+      if (ps.label.compare(label, Qt::CaseInsensitive) != 0) continue;
+      for (const BreakdownEntry &e : ps.breakdown) {
+        const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid);
+        const QString file =
+            a ? ZtoryModel::instance()->resolveAssetFile(*a) : QString();
+        if (file.isEmpty() || file.endsWith(".tnz") || !used.isEmpty()) continue;
+        TXshLevel *xl = board->loadLevel(TFilePath(file.toStdWString()));
+        if (!xl || !xl->getSimpleLevel()) continue;
+        TXsheet *top = board->getTopXsheet();
+        top->setCell(0, top->getColumnCount(),
+                     TXshCell(xl, xl->getSimpleLevel()->getFirstFid()));
+        used = QString::fromStdWString(xl->getName());
+      }
+    }
+    say(QString("%1 the storyboard uses «%2»")
+            .arg(used.isEmpty() ? "WRONG" : "ok", used));
+    for (int i = 0; i < 110; i++) TUndoManager::manager()->add(new NoUndo);
+  }
+  const QStringList castBefore = castOf(board);
+  const int undosBefore        = TUndoManager::manager()->getHistoryCount();
+
   QTimer *answer = new QTimer(qApp);
   QObject::connect(answer, &QTimer::timeout, qApp, [shots, grab]() {
     QDialog *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -1824,6 +1868,29 @@ static void runBreakdownExportTest(const QString &shotLabel) {
   CommandManager::instance()->execute(MI_ZtoryExportShots);
   answer->stop();
   say(QString("%1 the assets' box is on by itself").arg(boxOn ? "ok" : "WRONG"));
+  {
+    const QStringList after = castOf(board);
+    QStringList lost = castBefore, extra = after;
+    for (const QString &n : after) lost.removeOne(n);
+    for (const QString &n : castBefore) extra.removeOne(n);
+    say(QString("%1 levels lost by the storyboard: %2")
+            .arg(lost.isEmpty() ? "ok" : "WRONG", lost.join(", ")));
+    say(QString("%1 levels left in the storyboard: %2")
+            .arg(extra.isEmpty() ? "ok" : "WRONG", extra.join(", ")));
+    // Our own undos fill the history: anything else in it is the import's.
+    QStringList left;
+    const int n = TUndoManager::manager()->getHistoryCount();
+    for (int i = preload ? 1 : undosBefore + 1; i <= n; i++)
+      if (TUndo *u = TUndoManager::manager()->getUndoItem(i))
+        if (!dynamic_cast<NoUndo *>(u)) left << u->getHistoryString();
+    // Entering and leaving the shot: stock writes these two, the first unnamed.
+    const bool onlyVisit =
+        left.size() == 2 && left[1] == QObject::tr("Close Sub-Scene");
+    say(QString("%1 history: %2 before, %3 after, left by the export: %4")
+            .arg((preload ? n == undosBefore : n <= undosBefore + 2) && onlyVisit
+                     ? "ok" : "WRONG")
+            .arg(undosBefore).arg(n).arg(left.join(" | ")));
+  }
   const QStringList files = folder.isEmpty()
                                 ? QStringList()
                                 : QDir(folder).entryList({"*.tnz"}, QDir::Files);
@@ -1854,6 +1921,19 @@ static void runBreakdownExportTest(const QString &shotLabel) {
           }
       }
     }
+  }
+  if (preload && !used.isEmpty()) {
+    const TFilePath path = board->getScenePath();
+    IoCmd::saveScene(path, IoCmd::SILENTLY_OVERWRITE);
+    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+    IoCmd::loadScene(path, false, false);
+    ToonzScene *again = TApp::instance()->getCurrentScene()->getScene();
+    TXshLevel *xl     = again->getLevelSet()->getLevel(used.toStdWString());
+    TXshSimpleLevel *sl = xl ? xl->getSimpleLevel() : nullptr;
+    const bool image = sl && sl->getFrameCount() > 0 &&
+                       sl->getFrame(sl->getFirstFid(), false).getPointer();
+    say(QString("%1 after saving and reopening «%2» has its drawing")
+            .arg(image ? "ok" : "WRONG", used));
   }
   TApp::instance()->getCurrentScene()->setDirtyFlag(false);
   QTimer::singleShot(200, qApp, []() { _exit(0); });

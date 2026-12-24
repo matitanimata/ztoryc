@@ -8518,7 +8518,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     // nella sotto-scena CONDIVISA con lo storyboard e vanno tolte dopo il
     // salvataggio.
     ZtoryImportedAssets imported;
-    int undoBefore = TUndoManager::manager()->getHistoryCount();
     if (opts.importAssets && childXsh && !sd.uuid.isEmpty()) {
       imported = ztoryImportShotAssets(sd.uuid, childXsh, shotScene,
                                        opts.importReferences);
@@ -8700,15 +8699,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     // storyboard, dove non e' mai stato messo da nessuno.
     for (TXshLevel *lv : imported.levels)
       if (lv) scene->getLevelSet()->removeLevel(lv);
-    // L'import passa dalle funzioni di caricamento di Tahoma, che scrivono
-    // nella cronologia degli annullamenti. Le colonne pero' le abbiamo appena
-    // tolte a mano: un annullamento le rimetterebbe in uno storyboard che non
-    // le ha mai avute. Si toglie dalla cronologia cio' che l'import ci ha
-    // messo.
-    if (opts.importAssets) {
-      const int added = TUndoManager::manager()->getHistoryCount() - undoBefore;
-      if (added > 0) TUndoManager::manager()->popUndo(added);
-    }
     // Drop the trimmed-audio levels from the storyboard scene's cast (the wav
     // files stay on disk — they are the exported shots' audio assets).
     for (TXshLevel *lv : injectedLevels)
