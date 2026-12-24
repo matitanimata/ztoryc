@@ -42,6 +42,7 @@
 
 #include <QApplication>
 #include <QMessageBox>
+#include <QTimer>
 
 #include <algorithm>
 #include <set>
@@ -336,6 +337,9 @@ bool makeShotIndependent(TXsheet *mainXsh, int col) {
     c.m_level = clone;
     mainXsh->setCell(r, col, c);
   }
+  // Same shot, another sub-scene: without this the Board took it for a new
+  // shot, and its texts, tasks and uuid (the Kitsu link) were lost.
+  ZtoryModel::instance()->shotSubSceneReplaced(col);
   TApp::instance()->getCurrentScene()->setDirtyFlag(true);
   return true;
 }
@@ -441,13 +445,18 @@ void pasteSharedClip(const std::vector<ZtoryClipEntry> &clip, int insertCol,
     }
   }
   if (cutReinserted) returnUsedLevelsToCast(scene);
+  // Shown once the paste is over: a dialog runs the event loop, and here the
+  // columns are not resequenced yet, so the Boards counted every later shot's
+  // panels on its neighbour and moved the texts to the first panel.
   if (copiesCloned > 0)
-    QMessageBox::information(
-        QApplication::activeWindow(), QObject::tr("Paste Shot"),
-        QObject::tr("%n shot(s) with a cross-dissolve pasted as an "
-                    "independent clone.\n\nA shared copy would carry the "
-                    "dissolve of the original along with it.",
-                    "", copiesCloned));
+    QTimer::singleShot(0, qApp, [copiesCloned]() {
+      QMessageBox::information(
+          QApplication::activeWindow(), QObject::tr("Paste Shot"),
+          QObject::tr("%n shot(s) with a cross-dissolve pasted as an "
+                      "independent clone.\n\nA shared copy would carry the "
+                      "dissolve of the original along with it.",
+                      "", copiesCloned));
+    });
 }
 
 int colDuration(TXsheet *xsh, int col) {

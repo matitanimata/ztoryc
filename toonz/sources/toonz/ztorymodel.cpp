@@ -4465,6 +4465,13 @@ void ZtoryModel::recordShotIdentity(int si) {
   m_shotIds[si].col    = cl ? col : -1;
 }
 
+void ZtoryModel::shotSubSceneReplaced(int col) {
+  const int si = shotIndexForCol(col);
+  if (si < 0) return;
+  recordShotIdentity(si);
+  emit shotSubSceneChanged(col, m_shotIds[si].level);
+}
+
 ZtoryShotList::Ptr ZtoryModel::shotPtrForColumn(int col) const {
   ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
   TXsheet *top      = scene ? scene->getChildStack()->getTopXsheet() : nullptr;

@@ -2475,6 +2475,12 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   // Sync durations when ZtoryModel resequences (works even inside sub-scenes)
   connect(ZtoryModel::instance(), &ZtoryModel::modelReset,
           this, &StoryboardPanel::onModelResequenced);
+  connect(ZtoryModel::instance(), &ZtoryModel::shotSubSceneChanged, this,
+          [this](int col, TXshChildLevel *level) {
+            for (Shot &shot : m_shots)
+              if (shot.data && shot.data->xsheetColumn == col)
+                shot.childLevel = level;
+          });
   // Striscia del breakdown: tutto cio' che puo' cambiarla, in un colpo solo.
   m_breakdownStripTimer = new QTimer(this);
   m_breakdownStripTimer->setSingleShot(true);
@@ -5884,8 +5890,17 @@ void StoryboardPanel::onXsheetChanged() {
   }
   // Deferred: a shot operation notifies half way, and its resequence recounts
   // by itself (onModelResequenced); then there is nothing left to do here.
+  // If the operation is still half way (a dialog of its own is open), our
+  // columns are old: counting now would read the neighbour's sub-scene.
   if (drifted)
-    QTimer::singleShot(0, this, &StoryboardPanel::recountDriftedPanels);
+    QTimer::singleShot(0, this, [this]() {
+      ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+      if (!scene) return;
+      std::vector<TXshChildLevel *> levels;
+      const std::vector<int> cols =
+          ztoryShotColumns(scene->getChildStack()->getTopXsheet(), &levels);
+      if (boardMatchesScene(cols, levels)) recountDriftedPanels();
+    });
 }
 
 void StoryboardPanel::setShotButtonsHidden(bool hidden) {

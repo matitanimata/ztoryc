@@ -479,6 +479,12 @@ class ZtoryModel : public QObject {
   };
   std::vector<ShotIdentity>         m_shotIds;
   void recordShotIdentity(int si);  // from m_shots[si].xsheetColumn
+public:
+  // The shot in main column `col` now shows another sub-scene (it was cloned
+  // away from its Copies) and is still the same shot.  Call it before anything
+  // compares the shots with the scene.
+  void shotSubSceneReplaced(int col);
+private:
   // Shots the .ztoryc has not filled yet (created by reconcileWithXsheet for a
   // column the model did not know).  The file is read ONCE per scene opening:
   // after that the shared objects are the truth, and a Board that reads the
@@ -1456,6 +1462,8 @@ private slots:
   void reloadProjectDbIfChangedOnDisk();
 
 signals:
+  // See shotSubSceneReplaced(): each Board updates what it knows the shot by.
+  void shotSubSceneChanged(int col, TXshChildLevel *level);
   // Overlay display settings changed (light visibility/colour, camera-move
   // label toggle — all persisted in QSettings by the emitter). Board and
   // Shot Board listen to mirror button states and re-bake their previews,
