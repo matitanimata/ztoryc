@@ -1,3 +1,43 @@
+## [2026-12-24] — 0.23.1: testi e task degli shot copiati, trim dei pannelli
+### Fixed
+- «Clone and Change» su una copia condivisa svuotava testi, task e uuid dello shot (solo 0.23.0).
+- Incollare uno shot con una dissolvenza univa i testi di altri shot nel primo pannello (solo 0.23.0).
+- Timeline: un pannello molto corto non si vedeva e non si riprendeva col mouse; ora e' una barretta bianca.
+- Un pannello aperto da una chiave non scende sotto 2 o 3 fotogrammi, o smetterebbe di essere un pannello.
+- Annulla di un taglio che accorcia anche la dissolvenza: i pannelli uniti tornano separati, con i loro testi.
+- Un contenuto piu' corto dello shot, con una dissolvenza, non apre piu' un pannello vuoto.
+### Added
+- Prova automatica `paneltrim`.
+- Sottotitoli EN/IT/ES sui sei video piu' vecchi del canale YouTube.
+### Notes
+- Review: `reviews/2026-12-24b_reviewer.md`, `2026-12-24b_license.md`.
+
+## [2026-12-24] — Rilascio 0.23.0 e due tutorial su YouTube
+
+Commit `38385dd18` … `569d6f730` (versione 0.23.0 in `635d04165`), con le due correzioni della CI (`3bd2c9312`, `fed55a2d6`).
+
+### Added
+- **Export degli shot: gli asset del breakdown entrano di base** (`f0a26e958`), con la prova automatica `breakdownexport`.
+- **Tutorial «Export», parte 2** (7:49): pubblicato da Franco su YouTube.
+- **Tutorial «Overview, Part 2»** (6:35: chiavi, tempi, scheletri, ZtoRig, lip sync): pubblicato, https://youtu.be/tNmw_X4V3u0,
+  con sottotitoli, titolo e descrizione in inglese, italiano e spagnolo.
+- Slide sulla pipeline (PowerPoint, 16 pagine), in `ManualiETutorial/` su Drive.
+- Confronto locale delle licenze nel pre-push (`c1195d97a`); kit per i tester della Fuji (`38385dd18`).
+### Modified
+- Export Shots as TNZ: nome vero del file, niente campo Version (`e4eecb96b`).
+### Fixed
+- La finestra delle scene buttava via le modifiche senza chiedere (`69256ce4b`).
+- Fuji: la scena non si cambia mentre arrivano le foto (`c5eb94a8e`); un originale non salvato resta in elenco (`908bcba47`).
+- Kitsu: un upload fermato nomina le clip rimaste (`68ac02212`).
+- **Export degli shot: lo storyboard tiene i suoi livelli** (`569d6f730`). L'export toglieva quelli che c'erano gia' e lasciava quelli
+  interni dei personaggi. Trovato dalla review prima del rilascio.
+### Notes
+- **CI macOS**: Intel corretta; Apple Silicon a volte resta senza macchina per mancanza di posti su GitHub: si rilancia.
+- **Release 0.23.0 pubblicata il 24/12**: Windows e Linux alle 10:44, macOS (Intel e Apple Silicon) alle 15:34, dopo tre rilanci
+  per mancanza di macchine GitHub. Firma verificata sui DMG montati, minimo macOS 15; sorgente di espeak-ng allegato a mano.
+- Note di rilascio definitive: `~/ZtorYc/RELEASE_NOTES_0.23.0.md`.
+- Dal 24/12 i tutorial hanno i sottotitoli anche in spagnolo (Franco).
+
 ## [2026-12-23] — Prefisso degli shot a tendina, export «as TNZ»
 ### Added
 - Alla creazione dello storyboard il prefisso degli shot e' una tendina `sh`/`sc` (o scritto a mano); un «?» spiega shot e scene.
@@ -8,7 +48,15 @@
 - «Export Shots as TNZ» al posto di «Shots / Scenes» (`1b4887fdc`): finestra, menu e pulsanti di Board, Animatic e Monitor.
 ### Notes
 - L'interfaccia dice sempre «Shot» (Franco, 23/12): la scelta della parola «Scene» non si fa.
-- Una scena resa storyboard da «Scene Type…» tiene il prefisso predefinito `SH`.
+- Una scena resa storyboard da «Scene Type…» prende il prefisso del progetto (corretto in `1dc72c575`, vedi sotto).
+
+### Fixed (i tre punti della review del 23/12)
+- Prefisso proposto con le sequenze: da `sq01_sh010` esce `sh`, non `sq` (`1dc72c575`).
+- Prefisso, passo e blocco della numerazione non passano piu' da una scena a quella aperta dopo; uno storyboard vecchio senza
+  prefisso riprende quello dei suoi shot (`1dc72c575`).
+- Kitsu: se il controllo di una clip non riceve risposta si aspetta (circa 2 minuti); se resta ignoto, il messaggio finale nomina
+  lo shot (`94bce6aa9`).
+- Provati su copie e su ZTORYC-AI, solo su Mac. SCANOSS non eseguito: il servizio risponde «SUSPENDED» (HTTP 504).
 
 ## [2026-12-22] — Stop motion con la Fuji X-E2 via Wi-Fi
 
