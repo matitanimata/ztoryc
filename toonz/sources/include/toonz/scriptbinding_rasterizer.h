@@ -1,5 +1,7 @@
 #pragma once
 
+#ifdef TOONZSCRIPTING
+
 #ifndef SCRIPTBINDING_RASTERIZER_H
 #define SCRIPTBINDING_RASTERIZER_H
 
@@ -21,10 +23,10 @@ public:
   Rasterizer();
   ~Rasterizer();
 
-  Q_INVOKABLE QScriptValue toString();
+  Q_INVOKABLE QJSValue toString();
   WRAPPER_STD_METHODS(Rasterizer)
 
-  Q_INVOKABLE QScriptValue rasterize(QScriptValue img);
+  Q_INVOKABLE QJSValue rasterize(QJSValue img);
 
   Q_PROPERTY(bool colorMapped READ getColorMapped WRITE setColorMapped)
   bool getColorMapped() const;
@@ -52,3 +54,5 @@ public:
 Q_DECLARE_METATYPE(TScriptBinding::Rasterizer *)
 
 #endif
+
+#endif  // TOONZSCRIPTING

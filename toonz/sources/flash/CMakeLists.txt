@@ -16,4 +16,4 @@ add_library(tnzflash STATIC
     motion.cpp)
 set_target_properties(tnzflash PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(tnzflash PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(tnzflash PUBLIC Qt5::Core PRIVATE ${Z_LIB})
+target_link_libraries(tnzflash PUBLIC Qt6::Core PRIVATE ${Z_LIB})

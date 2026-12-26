@@ -1827,7 +1827,7 @@ void PaletteIconWidget::mouseMoveEvent(QMouseEvent *me) {
 
 //-----------------------------------------------------------------------------
 
-void PaletteIconWidget::enterEvent(QEvent *event) { m_isOver = true; }
+void PaletteIconWidget::enterEvent(QEnterEvent *event) { m_isOver = true; }
 
 //-----------------------------------------------------------------------------
 

@@ -11,10 +11,13 @@
 #include <set>
 
 #include <QPointer>
+#include <QTimer>
 #include <QByteArray>
 #include <QAudioFormat>
 #include <QIODevice>
-#include <QAudioOutput>
+#include <QAudioSink>
+#include <QMediaDevices>
+#include <QAudioDevice>
 
 using namespace std;
 
@@ -22,7 +25,7 @@ using namespace std;
 
 class TSoundOutputDeviceImp: public std::enable_shared_from_this<TSoundOutputDeviceImp> {
 private:
-  mutable QMutex m_mutex;
+  mutable QRecursiveMutex m_mutex;
 
   double m_volume;
   bool m_looping;
@@ -37,7 +40,8 @@ private:
   qint64 m_playStartUsecs = 0;
 
   QByteArray m_buffer;
-  QPointer<QAudioOutput> m_audioOutput;
+  QPointer<QAudioSink> m_audioOutput;
+  QPointer<QTimer> m_pump;
   QIODevice *m_audioBuffer;
   // The system output m_audioOutput was created on. A QAudioOutput stays bound
   // to the device that was the default when it was built, so after the user
@@ -48,13 +52,17 @@ public:
   std::set<TSoundOutputDeviceListener *> m_listeners;
 
   TSoundOutputDeviceImp():
-    m_mutex(QMutex::Recursive),
+    m_mutex(),
     m_volume(0.5),
     m_looping(false),
     m_bytesSent(0),
     m_bufferIndex(0),
-    m_audioBuffer()
+    m_audioBuffer(),
+    m_audioOutput(0)
   { }
+
+  // The timer's lambda holds a raw this: it must not outlive the object.
+  ~TSoundOutputDeviceImp() { delete m_pump; }
 
 private:
   void reset() {
@@ -163,28 +171,33 @@ public:
     QMutexLocker lock(&m_mutex);
 
     QAudioFormat format;
-    format.setSampleSize(st->getBitPerSample());
-    format.setCodec("audio/pcm");
+//    format.setSampleSize(st->getBitPerSample());
+//    format.setCodec("audio/pcm");
     format.setChannelCount(st->getChannelCount());
-    format.setByteOrder(QAudioFormat::LittleEndian);
+//    format.setByteOrder(QAudioFormat::LittleEndian);
     switch (st->getSampleType()) {
     case TSound::INT:
-      format.setSampleType(QAudioFormat::SignedInt);
+      format.setSampleFormat(QAudioFormat::Int16);
       break;
     case TSound::UINT:
-      format.setSampleType(QAudioFormat::UnSignedInt);
+      format.setSampleFormat(QAudioFormat::UInt8);
       break;
     case TSound::FLOAT:
-      format.setSampleType(QAudioFormat::Float);
+      format.setSampleFormat(QAudioFormat::Float);
       break;
     default:
       break;
     }
     format.setSampleRate(st->getSampleRate());
 
-    QAudioDeviceInfo info(QAudioDeviceInfo::defaultOutputDevice());
-    if (!info.isFormatSupported((format)))
-      format = info.nearestFormat(format);
+    QAudioDevice info(QMediaDevices::defaultAudioOutput());
+    if (!info.isFormatSupported((format))) {
+      format.setSampleRate(
+          std::min((int)st->getSampleRate(), info.maximumSampleRate()));
+      format.setChannelCount(
+          std::min((int)st->getChannelCount(), info.maximumChannelCount()));
+      format.setSampleFormat(info.supportedSampleFormats().last());
+    }
 
     qint64 totalPacketCount = s1 - s0;
     qint64 fileByteCount    = (s1 - s0)*st->getSampleSize();
@@ -198,37 +211,28 @@ public:
     // sounding from the speakers (seen in Ztoryc: scrub on the speakers,
     // playback on the headphones, 2026-09-24). defaultOutputDevice() is already
     // queried on every play() above, so this costs nothing extra.
-    const QString deviceName = info.deviceName();
+    const QString deviceName = QString::fromUtf8(info.id());
     if (!m_audioOutput || m_audioOutput->format() != format ||
         deviceName != m_deviceName) {
       if (m_audioOutput) m_audioOutput->stop();
-      m_audioOutput = new QAudioOutput(info, format);
+      if (m_audioOutput) m_audioOutput->deleteLater();
+      m_audioOutput = new QAudioSink(info, format);
       m_deviceName  = deviceName;
       m_audioOutput->setVolume(m_volume);
 
       // audio buffer size
       qint64 audioBufferSize = format.bytesForDuration(100000);
       m_audioOutput->setBufferSize(audioBufferSize);
-      m_audioOutput->setNotifyInterval(50);
-      QObject::connect(m_audioOutput.data(), &QAudioOutput::notify, [=](){ sendBuffer(); });
-      // Ripartire dopo un UNDERRUN. Il buffer si riempie solo su notify(), e
-      // Qt emette notify() solo mentre l'uscita CONSUMA audio. Se il thread
-      // dell'interfaccia resta occupato piu' dei 100 ms di buffer, l'uscita
-      // si svuota, passa a IdleState con UnderrunError e smette di consumare:
-      // notify() non arriva piu', nessuno riempie, e l'audio resta muto per il
-      // resto del play mentre il video va avanti. Misurato in Ztoryc
-      // (2026-09-24): due uscite in underrun nello stesso millisecondo dopo
-      // 18 s di play, indice fermo fino allo stop 12 s dopo. Scrivere dati
-      // nuovi la fa ripartire: resta un buco lungo quanto il blocco, non il
-      // resto del film.
-      QObject::connect(m_audioOutput.data(), &QAudioOutput::stateChanged,
-                       [=](QAudio::State st) {
-        if (st != QAudio::IdleState || !m_audioOutput) return;
-        if (m_audioOutput->error() != QAudio::UnderrunError) return;
-        if (m_buffer.size() && (isLooping() || m_bufferIndex < m_buffer.size()))
-          sendBuffer();
-      });
-
+      // Qt 6 removed QAudioOutput::notify(), which used to drive the refill.
+      // A plain timer replaces it, and does it better: notify() only fired
+      // while the sink was CONSUMING audio, so an underrun (GUI thread busy for
+      // more than the 100 ms of buffer) left the rest of the playback silent
+      // unless it was restarted by hand. The timer keeps refilling regardless.
+      delete m_pump;
+      m_pump = new QTimer();
+      m_pump->setTimerType(Qt::PreciseTimer);
+      QObject::connect(m_pump.data(), &QTimer::timeout, [=]() { sendBuffer(); });
+      m_pump->start(30);
       reset();
     }
 

@@ -327,7 +327,7 @@ SchematicSceneViewer::~SchematicSceneViewer() {}
  */
 void SchematicSceneViewer::mousePressEvent(QMouseEvent *me) {
   // qDebug() << "[mousePressEvent]";
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchScreen &&
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchScreen &&
       !m_stylusUsed) {
     return;
   }
@@ -338,7 +338,7 @@ void SchematicSceneViewer::mousePressEvent(QMouseEvent *me) {
 
   if (m_buttonState == Qt::LeftButton) {
     if (m_cursorMode == CursorMode::Hand || m_panningArmed) {
-      m_mousePanPoint = m_touchDevice == QTouchDevice::TouchScreen
+      m_mousePanPoint = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                             ? mapToScene(me->pos())
                             : me->pos() * getDevicePixelRatio(this);
       m_panning       = true;
@@ -349,7 +349,7 @@ void SchematicSceneViewer::mousePressEvent(QMouseEvent *me) {
       return;
     }
   } else if (m_buttonState == Qt::MiddleButton) {
-    m_mousePanPoint = m_touchDevice == QTouchDevice::TouchScreen
+    m_mousePanPoint = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                           ? mapToScene(me->pos())
                           : me->pos() * getDevicePixelRatio(this);
   }
@@ -376,7 +376,7 @@ void SchematicSceneViewer::mousePressEvent(QMouseEvent *me) {
  */
 void SchematicSceneViewer::mouseMoveEvent(QMouseEvent *me) {
   // qDebug() << "[mouseMoveEvent]";
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchScreen &&
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchScreen &&
       !m_stylusUsed) {
     return;
   }
@@ -385,12 +385,12 @@ void SchematicSceneViewer::mouseMoveEvent(QMouseEvent *me) {
   QPointF currScenePos = mapToScene(currWinPos);
   if (((m_cursorMode == CursorMode::Hand || m_panningArmed) && m_panning) ||
       m_buttonState == Qt::MiddleButton) {
-    QPointF usePos     = m_touchDevice == QTouchDevice::TouchScreen
+    QPointF usePos     = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                              ? mapToScene(me->pos())
                              : me->pos() * getDevicePixelRatio(this);
     QPointF deltaPoint = usePos - m_mousePanPoint;
     panQt(deltaPoint);
-    m_mousePanPoint = m_touchDevice == QTouchDevice::TouchScreen
+    m_mousePanPoint = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                           ? mapToScene(me->pos())
                           : me->pos() * getDevicePixelRatio(this);
   } else {
@@ -499,7 +499,7 @@ void SchematicSceneViewer::wheelEvent(QWheelEvent *me) {
 
   if (abs(delta) > 0) {
     if ((m_gestureActive == true &&
-         m_touchDevice == QTouchDevice::TouchScreen) ||
+         m_touchDevice == QInputDevice::DeviceType::TouchScreen) ||
         m_gestureActive == false) {
       double factor = exp(delta * 0.001);
       changeScale(me->position().toPoint(), factor);
@@ -609,7 +609,7 @@ void SchematicSceneViewer::showEvent(QShowEvent *se) {
 
 //------------------------------------------------------------------
 
-void SchematicSceneViewer::enterEvent(QEvent *e) {
+void SchematicSceneViewer::enterEvent(QEnterEvent *e) {
   m_panningArmed = false;
   switch (m_cursorMode) {
   case CursorMode::Hand:
@@ -636,7 +636,8 @@ void SchematicSceneViewer::leaveEvent(QEvent *e) {
 void SchematicSceneViewer::tabletEvent(QTabletEvent *e) {
   // qDebug() << "[tabletEvent]";
   if (e->type() == QTabletEvent::TabletPress) {
-    m_stylusUsed = e->pointerType() ? true : false;
+    m_stylusUsed =
+        e->pointerType() == QPointingDevice::PointerType::Pen ? true : false;
   } else if (e->type() == QTabletEvent::TabletRelease) {
     m_stylusUsed = false;
   }
@@ -658,7 +659,7 @@ void SchematicSceneViewer::gestureEvent(QGestureEvent *e) {
     QPinchGesture *gesture = static_cast<QPinchGesture *>(pinch);
     QPinchGesture::ChangeFlags changeFlags = gesture->changeFlags();
     QPoint firstCenter                     = gesture->centerPoint().toPoint();
-    if (m_touchDevice == QTouchDevice::TouchScreen)
+    if (m_touchDevice == QInputDevice::DeviceType::TouchScreen)
       firstCenter = mapFromGlobal(firstCenter);
 
     if (gesture->state() == Qt::GestureStarted) {
@@ -720,9 +721,9 @@ void SchematicSceneViewer::touchEvent(QTouchEvent *e, int type) {
     // touchpads must have 2 finger panning for tools and navigation to be
     // functional on other devices, 1 finger panning is preferred
     if ((e->touchPoints().count() == 2 &&
-         m_touchDevice == QTouchDevice::TouchPad) ||
+         m_touchDevice == QInputDevice::DeviceType::TouchPad) ||
         (e->touchPoints().count() == 1 &&
-         m_touchDevice == QTouchDevice::TouchScreen)) {
+         m_touchDevice == QInputDevice::DeviceType::TouchScreen)) {
       QTouchEvent::TouchPoint panPoint = e->touchPoints().at(0);
       if (!m_panning) {
         QPointF deltaPoint = panPoint.pos() - m_firstPanPoint;
@@ -733,11 +734,11 @@ void SchematicSceneViewer::touchEvent(QTouchEvent *e, int type) {
         }
       }
       if (m_panning) {
-        QPointF curPos      = m_touchDevice == QTouchDevice::TouchScreen
+        QPointF curPos      = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                                   ? mapToScene(panPoint.pos().toPoint())
                                   : mapToScene(panPoint.pos().toPoint()) *
                                    getDevicePixelRatio(this);
-        QPointF lastPos     = m_touchDevice == QTouchDevice::TouchScreen
+        QPointF lastPos     = m_touchDevice == QInputDevice::DeviceType::TouchScreen
                                   ? mapToScene(panPoint.lastPos().toPoint())
                                   : mapToScene(panPoint.lastPos().toPoint()) *
                                     getDevicePixelRatio(this);
@@ -812,9 +813,8 @@ bool SchematicSceneViewer::event(QEvent *e) {
 
   QKeyEvent *keyEvent = static_cast<QKeyEvent *>(e);
 
-  std::string keyStr = QKeySequence(keyEvent->key() + keyEvent->modifiers())
-                           .toString()
-                           .toStdString();
+  std::string keyStr =
+      QKeySequence(keyEvent->keyCombination()).toString().toStdString();
   QAction *action = CommandManager::instance()->getActionFromShortcut(keyStr);
   std::string actionId = CommandManager::instance()->getIdFromAction(action);
 

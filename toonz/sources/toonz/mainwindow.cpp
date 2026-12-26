@@ -78,9 +78,7 @@ extern ToggleCommandHandler showMeshToggle;
 #include <QPushButton>
 #include <QLabel>
 #include <QMessageBox>
-#ifdef _WIN32
-#include <QtPlatformHeaders/QWindowsWindowFunctions>
-#endif
+#include <QActionGroup>
 
 TEnv::IntVar ViewCameraToggleAction("ViewCameraToggleAction", 1);
 TEnv::IntVar ViewTableToggleAction("ViewTableToggleAction", 0);
@@ -1704,12 +1702,6 @@ void MainWindow::fullScreenWindow() {
   if (isFullScreen())
     showNormal();
   else {
-#if defined(_WIN32)
-    // http://doc.qt.io/qt-5/windows-issues.html#fullscreen-opengl-based-windows
-    this->winId();
-    QWindowsWindowFunctions::setHasBorderInFullScreen(this->windowHandle(),
-                                                      true);
-#endif
     this->showFullScreen();
   }
 }
@@ -2558,6 +2550,9 @@ void MainWindow::defineActions() {
       MI_ExportTvpJson,
       QT_TRANSLATE_NOOP("MainWindow", "Export TVPaint JSON File"), "",
       "export_tvpaint");
+
+#ifdef TOONZSCRIPTING
+
   createMenuFileAction(
       "MI_RunScript", QT_TR_NOOP("Run Script..."), "", "run_script",
       tr("Run a script to perform a series of actions on a scene."));
@@ -2565,6 +2560,9 @@ void MainWindow::defineActions() {
       "MI_OpenScriptConsole", QT_TR_NOOP("Open Script Console..."), "",
       "console",
       tr("Open a console window where you can enter script commands."));
+
+ #endif // TOONZSCRIPTING
+
   createMenuFileAction(MI_Print, QT_TR_NOOP("&Print Current Frame..."),
                        "Ctrl+P", "printer");
   createMenuFileAction(MI_Quit, QT_TR_NOOP("&Quit"), "Ctrl+Q", "quit",
@@ -4658,7 +4656,7 @@ void RecentFiles::loadRecentFiles() {
 
   QList<QVariant> scenes = settings.value(QString("Scenes")).toList();
   if (!scenes.isEmpty()) {
-    for (i = 0; i < qMin(scenes.size(), maxSize); i++)
+    for (i = 0; i < qMin(scenes.size(), (qsizetype)maxSize); i++)
       m_recentScenes.append(scenes.at(i).toString());
   } else {
     QString scene = settings.value(QString("Scenes")).toString();
@@ -4670,19 +4668,20 @@ void RecentFiles::loadRecentFiles() {
   QList<QVariant> sceneProjects =
       settings.value(QString("SceneProjects")).toList();
   if (!sceneProjects.isEmpty()) {
-    for (i = 0; i < qMin(sceneProjects.size(), maxSize); i++)
+    for (i = 0; i < qMin(sceneProjects.size(), (qsizetype)maxSize); i++)
       m_recentSceneProjects.append(sceneProjects.at(i).toString());
   } else {
     QString sceneProject = settings.value(QString("SceneProjects")).toString();
     if (!sceneProject.isEmpty()) m_recentSceneProjects.append(sceneProject);
   }
+
   // Should be 1-to-1. If we're short, append projects list with "-".
   while (m_recentSceneProjects.size() < m_recentScenes.size())
     m_recentSceneProjects.append("-");
 
   QList<QVariant> levels = settings.value(QString("Levels")).toList();
   if (!levels.isEmpty()) {
-    for (i = 0; i < qMin(levels.size(), maxSize); i++)
+    for (i = 0; i < qMin(levels.size(), (qsizetype)maxSize); i++)
       m_recentLevels.append(levels.at(i).toString());
   } else {
     QString level = settings.value(QString("Levels")).toString();
@@ -4691,7 +4690,7 @@ void RecentFiles::loadRecentFiles() {
 
   QList<QVariant> projects = settings.value(QString("Projects")).toList();
   if (!projects.isEmpty()) {
-    for (i = 0; i < qMin(projects.size(), maxSize); i++)
+    for (i = 0; i < qMin(projects.size(), (qsizetype)maxSize); i++)
       m_recentProjects.append(projects.at(i).toString());
   } else {
     QString project = settings.value(QString("Projects")).toString();
@@ -4701,7 +4700,7 @@ void RecentFiles::loadRecentFiles() {
   QList<QVariant> flipImages =
       settings.value(QString("FlipbookImages")).toList();
   if (!flipImages.isEmpty()) {
-    for (i = 0; i < qMin(flipImages.size(), maxSize); i++)
+    for (i = 0; i < qMin(flipImages.size(), (qsizetype)maxSize); i++)
       m_recentFlipbookImages.append(flipImages.at(i).toString());
   } else {
     QString flipImage = settings.value(QString("FlipbookImages")).toString();

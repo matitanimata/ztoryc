@@ -125,7 +125,7 @@ QString color2Hex(TPixel32 color) {
 }
 
 bool isHex(QString color) {
-  if (color[0] == "#") {
+  if (color[0] == QChar('#')) {
     color.remove(0, 1);
   }
   bool ok;
@@ -137,7 +137,7 @@ bool isHex(QString color) {
 }
 
 TPixel32 hex2Color(QString hex) {
-  if (hex[0] == "#") {
+  if (hex[0] == QChar('#')) {
     hex.remove(0, 1);
   }
   bool hasAlpha = hex.length() == 8;
@@ -2258,7 +2258,7 @@ void StyleChooserPage::mousePressEvent(QMouseEvent *event) {
 
 //-----------------------------------------------------------------------------
 
-void StyleChooserPage::enterEvent(QEvent *event) {
+void StyleChooserPage::enterEvent(QEnterEvent *event) {
   TApplication *app = m_editor->getApplication();
   if (app)
     app->showMessage(QObject::tr("Style Set Manager:              %1+click - Add Style "
@@ -5360,7 +5360,7 @@ void StyleEditor::keyReleaseEvent(QKeyEvent *event) {
 
 //-----------------------------------------------------------------------------
 
-void StyleEditor::enterEvent(QEvent *event) {
+void StyleEditor::enterEvent(QEnterEvent *event) {
   Qt::KeyboardModifiers modkeys = QGuiApplication::queryKeyboardModifiers();
 
   m_isAltPressed  = modkeys.testFlag(Qt::AltModifier);
@@ -5886,7 +5886,7 @@ bool StyleEditor::setStyle(TColorStyle *currentStyle) {
   // if(!gname.isEmpty() && gname == "ColorFieldSimpleColor")
   //	isStyleNull = true;
   // else
-  if (!gname.isEmpty() && gname[0] != L'-') {
+  if (!gname.isEmpty() && gname[0] != '-') {
     currentStyle = 0;
     isStyleNull  = true;
   }

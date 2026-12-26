@@ -99,7 +99,6 @@
 #ifndef x64
 #include <float.h>
 #endif
-#include <QtPlatformHeaders/QWindowsWindowFunctions>
 #endif
 
 using namespace DVGui;
@@ -311,6 +310,9 @@ project->setUseScenePath(TProject::Extras, false);
 //-----------------------------------------------------------------------------
 
 static void script_output(int type, const QString &value) {
+
+#ifdef TOONZSCRIPTING
+
   if (type == ScriptEngine::ExecutionError ||
       type == ScriptEngine::SyntaxError ||
       type == ScriptEngine::UndefinedEvaluationResult ||
@@ -318,6 +320,8 @@ static void script_output(int type, const QString &value) {
     std::cerr << value.toStdString() << std::endl;
   else
     std::cout << value.toStdString() << std::endl;
+
+#endif // TOONZSCRIPTING
 }
 
 //-----------------------------------------------------------------------------
@@ -487,6 +491,11 @@ int main(int argc, char *argv[]) {
   QApplication::setAttribute(Qt::AA_UseDesktopOpenGL, true);
 #endif
 
+  // Qt 6 defaults to PassThrough, which offsets the drawing from the pen at
+  // fractional scale factors. Round is what Qt 5 did.
+  QApplication::setHighDpiScaleFactorRoundingPolicy(
+      Qt::HighDpiScaleFactorRoundingPolicy::Round);
+
   ZtoryApplication a(argc, argv);
 
   // More than one Ztoryc can run at once (2026-10-02): copy and paste of
@@ -513,7 +522,7 @@ int main(int argc, char *argv[]) {
 
   public:
     bool nativeEventFilter(const QByteArray &eventType, void *message,
-                           long *) Q_DECL_OVERRIDE {
+                           qintptr *) override {
       if (IsLeftMouseDown(message)) {
         leftButtonPressed = true;
       }
@@ -622,7 +631,7 @@ int main(int argc, char *argv[]) {
   QFont font("Helvetica", -1);
 #endif
   font.setPixelSize(10);
-  font.setWeight(50);
+  font.setWeight(QFont::Normal);
   a.setFont(font);
 
   QString offsetStr("\n\n\n\n\n\n\n\n");
@@ -878,6 +887,9 @@ int main(int argc, char *argv[]) {
         oldProjectPath = pm->getCurrentProjectPath();
         pm->setCurrentProjectPath(sceneProject->getProjectPath());
       }
+
+#ifdef TOONZSCRIPTING
+
       ScriptEngine engine;
       QObject::connect(&engine, &ScriptEngine::output, script_output);
       QString s = QString::fromStdWString(loadFilePath.getWideString())
@@ -886,6 +898,9 @@ int main(int argc, char *argv[]) {
       QString cmd = QString("run(\"%1\")").arg(s);
       engine.evaluate(cmd);
       engine.wait();
+
+#endif // TOONZSCRIPTING
+
       if (!oldProjectPath.isEmpty()) pm->setCurrentProjectPath(oldProjectPath);
       return 1;
     } else {
@@ -896,12 +911,6 @@ int main(int argc, char *argv[]) {
       return 1;
     }
   }
-
-#ifdef _WIN32
-  // http://doc.qt.io/qt-5/windows-issues.html#fullscreen-opengl-based-windows
-  if (w.windowHandle())
-    QWindowsWindowFunctions::setHasBorderInFullScreen(w.windowHandle(), true);
-#endif
 
     // Qt have started to support Windows Ink from 5.12.
     // Unlike WinTab API used in Qt 5.9 the tablet behaviors are different and

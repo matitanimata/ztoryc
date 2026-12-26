@@ -45,9 +45,6 @@
 
 // TnzQt includes
 #include <QApplication>
-#ifdef _WIN32
-#include <QtPlatformHeaders/QWindowsWindowFunctions>
-#endif
 
 // boost includes
 #include <boost/iterator/transform_iterator.hpp>
@@ -910,7 +907,8 @@ bool ShortcutZoomer::exec(QKeyEvent *event) {
 //    FullScreenWidget  implementation
 //*********************************************************************************************
 
-FullScreenWidget::FullScreenWidget(QWidget *parent) : QWidget(parent) {
+FullScreenWidget::FullScreenWidget(QWidget *parent)
+    : QOpenGLWidget(parent, Qt::FramelessWindowHint) {
 #if defined(_WIN32)
   if (Preferences::instance()->isLazyNezumiCanvasFocusEnabled()) {
     // Allow Lazy Nezumi to hook the canvas
@@ -1061,11 +1059,6 @@ bool FullScreenWidget::toggleFullScreen(
 #else
             this->setWindowFlags(this->windowFlags() | Qt::Window);
             this->window()->windowHandle()->setScreen(ptrScreenThisWindowIsOn);
-
-            // http://doc.qt.io/qt-5/windows-issues.html#fullscreen-opengl-based-windows
-            QWindowsWindowFunctions::setHasBorderInFullScreen(
-                this->windowHandle(), true);
-
             this->showFullScreen();
 #endif
           }

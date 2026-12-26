@@ -1642,7 +1642,7 @@ void XsheetViewer::leaveEvent(QEvent *) { m_panningArmed = false; }
 
 //-----------------------------------------------------------------------------
 
-void XsheetViewer::enterEvent(QEvent *) {
+void XsheetViewer::enterEvent(QEnterEvent *) {
   m_panningArmed = false;
   m_cellArea->onControlPressed(false);
   m_columnArea->onControlPressed(false);
@@ -2314,9 +2314,8 @@ bool XsheetViewer::event(QEvent *e) {
 
   QKeyEvent *keyEvent = static_cast<QKeyEvent *>(e);
 
-  std::string keyStr = QKeySequence(keyEvent->key() + keyEvent->modifiers())
-                           .toString()
-                           .toStdString();
+  std::string keyStr =
+      QKeySequence(keyEvent->keyCombination()).toString().toStdString();
   QAction *action = CommandManager::instance()->getActionFromShortcut(keyStr);
   std::string actionId = CommandManager::instance()->getIdFromAction(action);
 

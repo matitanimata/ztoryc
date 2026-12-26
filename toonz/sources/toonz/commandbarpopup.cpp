@@ -70,7 +70,7 @@ CommandItem::CommandItem(QTreeWidgetItem* parent, QAction* action)
            Qt::ItemNeverHasChildren);
   QString tempText = m_action->text();
   // removing accelerator key indicator
-  tempText = tempText.replace(QRegExp("&([^& ])"), "\\1");
+  tempText = tempText.replace(QRegularExpression("&([^& ])"), "\\1");
   // removing doubled &s
   tempText = tempText.replace("&&", "&");
   setText(0, tempText);
@@ -364,9 +364,9 @@ void CommandBarTree::loadMenuTree(const TFilePath& fp) {
   QXmlStreamReader reader(&file);
 
   if (reader.readNextStartElement()) {
-    if (reader.name() == "commandbar") {
+    if (reader.name().toString() == "commandbar") {
       while (reader.readNextStartElement()) {
-        if (reader.name() == "command") {
+        if (reader.name().toString() == "command") {
           QString cmdName = reader.readElementText();
 
           QAction* action = CommandManager::instance()->getAction(
@@ -375,7 +375,7 @@ void CommandBarTree::loadMenuTree(const TFilePath& fp) {
             CommandItem* item = new CommandItem(0, action);
             addTopLevelItem(item);
           }
-        } else if (reader.name() == "separator") {
+        } else if (reader.name().toString() == "separator") {
           SeparatorItem* sep = new SeparatorItem(0);
           addTopLevelItem(sep);
           reader.skipCurrentElement();
@@ -396,12 +396,12 @@ void CommandBarTree::loadMenuTree(const TFilePath& fp) {
 void CommandBarTree::loadMenuRecursive(QXmlStreamReader& reader,
                                        QTreeWidgetItem* parentItem) {
   while (reader.readNextStartElement()) {
-    if (reader.name() == "command") {
+    if (reader.name().toString() == "command") {
       QString cmdName = reader.readElementText();
       QAction* action =
           CommandManager::instance()->getAction(cmdName.toStdString().c_str());
       if (action) CommandItem* item = new CommandItem(parentItem, action);
-    } else if (reader.name() == "command_debug") {
+    } else if (reader.name().toString() == "command_debug") {
 #ifndef NDEBUG
       QString cmdName = reader.readElementText();
       QAction* action =
@@ -410,7 +410,7 @@ void CommandBarTree::loadMenuRecursive(QXmlStreamReader& reader,
 #else
       reader.skipCurrentElement();
 #endif
-    } else if (reader.name() == "separator") {
+    } else if (reader.name().toString() == "separator") {
       SeparatorItem* sep = new SeparatorItem(parentItem);
       reader.skipCurrentElement();
     } else

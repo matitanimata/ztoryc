@@ -109,7 +109,7 @@ bool CustomPanelUIField::setCommand(QString commandId) {
   m_commandId      = commandId;
   QString tempText = action->text();
   // removing accelerator key indicator
-  tempText = tempText.replace(QRegExp("&([^& ])"), "\\1");
+  tempText = tempText.replace(QRegularExpression("&([^& ])"), "\\1");
   // removing doubled &s
   tempText = tempText.replace("&&", "&");
   setText(tempText);
@@ -117,7 +117,7 @@ bool CustomPanelUIField::setCommand(QString commandId) {
   return true;
 }
 
-void CustomPanelUIField::enterEvent(QEvent* event) { emit highlight(m_id); }
+void CustomPanelUIField::enterEvent(QEnterEvent* event) { emit highlight(m_id); }
 void CustomPanelUIField::leaveEvent(QEvent* event) { emit highlight(-1); }
 void CustomPanelUIField::dragEnterEvent(QDragEnterEvent* event) {
   QStringList commandList = unpackStringList(
@@ -686,7 +686,7 @@ void CustomPanelEditorPopup::onRegister() {
     return;
   }
   QTextStream stream(&file);
-  stream.setCodec("UTF-8");
+  stream.setEncoding(QStringConverter::Utf8);
   stream << doc.toString();
   file.close();
 

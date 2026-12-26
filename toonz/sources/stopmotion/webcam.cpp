@@ -14,8 +14,9 @@
 #endif
 
 #include <QCamera>
-#include <QCameraInfo>
+#include <QCameraDevice>
 #include <QApplication>
+#include <QMediaDevices>
 #include <QMutex>
 
 #ifdef Q_OS_MAC
@@ -87,9 +88,9 @@ Webcam::~Webcam() {}
 
 //-----------------------------------------------------------------
 
-QList<QCameraInfo> Webcam::getWebcams() {
+QList<QCameraDevice> Webcam::getWebcams() {
   m_webcams.clear();
-  m_webcams = QCameraInfo::availableCameras();
+  m_webcams = QMediaDevices::videoInputs();
   return m_webcams;
 }
 
@@ -296,7 +297,7 @@ void Webcam::clearWebcamResolutions() { m_webcamResolutions.clear(); }
 
 void Webcam::refreshWebcamResolutions() {
   clearWebcamResolutions();
-  m_webcamResolutions = getWebcam()->supportedViewfinderResolutions();
+  m_webcamResolutions = getWebcam()->cameraDevice().photoResolutions();
   if (m_webcamResolutions.size() == 0) {
     // Qt could not enumerate resolutions (common with virtual cameras like
     // Iriun, Insta360, NDI). Try querying OpenCV directly.

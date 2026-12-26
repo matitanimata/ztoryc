@@ -35,7 +35,7 @@
 
 #include <QApplication>
 #include <QCamera>
-#include <QCameraInfo>
+#include <QCameraDevice>
 #include <QCoreApplication>
 #include <QScreen>
 #include <QDialog>
@@ -46,6 +46,7 @@
 #include <QXmlStreamWriter>
 #include <QXmlStreamReader>
 #include <QDomDocument>
+#include <QMediaDevices>
 
 TEnv::IntVar StopMotionFujiPreviews("StopMotionFujiPreviews", 1);
 TEnv::IntVar StopMotionOpacity("StopMotionOpacity", 204);
@@ -371,7 +372,8 @@ StopMotion::StopMotion() {
   m_intervalTimer      = new QTimer(this);
   m_countdownTimer     = new QTimer(this);
   m_webcamOverlayTimer = new QTimer(this);
-  m_camSnapSound       = new QSound(":Resources/camera_snap.wav");
+  m_camSnapSound       = new QSoundEffect(this);
+  m_camSnapSound->setSource(QUrl::fromLocalFile(":Resources/camera_snap.wav"));
 
   // Make the interval timer single-shot. When the capture finished, restart
   // timer for next frame.
@@ -2996,14 +2998,14 @@ bool StopMotion::loadXmlFile() {
   QXmlStreamReader xmlReader;
   xmlReader.setDevice(&xmlFile);
   xmlReader.readNext();
-  QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+  QList<QCameraDevice> cameras = QMediaDevices::videoInputs();
   int webCount               = cameras.count();
   while (!xmlReader.atEnd()) {
     if (xmlReader.isStartElement()) {
-      if (xmlReader.name() == "Webcam") {
+      if (xmlReader.name().toString() == "Webcam") {
         text                          = xmlReader.readElementText();
         if (text == "yes") cameraType = CameraType::Web;
-      } else if (xmlReader.name() == "CameraName") {
+      } else if (xmlReader.name().toString() == "CameraName") {
         text = xmlReader.readElementText();
         if (cameraType == CameraType::Web) {
           for (int i = 0; i < webCount; i++) {
@@ -3048,17 +3050,17 @@ bool StopMotion::loadXmlFile() {
           }
 #endif
         }
-      } else if (xmlReader.name() == "CameraResolutionX") {
+      } else if (xmlReader.name().toString() == "CameraResolutionX") {
         text = xmlReader.readElementText();
         x    = text.toInt();
-      } else if (xmlReader.name() == "CameraResolutionY") {
+      } else if (xmlReader.name().toString() == "CameraResolutionY") {
         text = xmlReader.readElementText();
         y    = text.toInt();
         if (foundCamera == true && cameraType == CameraType::Web) {
           setWebcamResolution(
               QString(QString::number(x) + " x " + QString::number(y)));
         }
-      } else if (xmlReader.name() == "Aperture") {
+      } else if (xmlReader.name().toString() == "Aperture") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3068,7 +3070,7 @@ bool StopMotion::loadXmlFile() {
           if (cameraType == CameraType::GPhoto) m_gphotocam->setAperture(text);
 #endif
         }
-      } else if (xmlReader.name() == "ShutterSpeed") {
+      } else if (xmlReader.name().toString() == "ShutterSpeed") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3080,7 +3082,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setShutterSpeed(text);
 #endif
         }
-      } else if (xmlReader.name() == "ISO") {
+      } else if (xmlReader.name().toString() == "ISO") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3090,7 +3092,7 @@ bool StopMotion::loadXmlFile() {
           if (cameraType == CameraType::GPhoto) m_gphotocam->setIso(text);
 #endif
         }
-      } else if (xmlReader.name() == "PictureStyle") {
+      } else if (xmlReader.name().toString() == "PictureStyle") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3102,7 +3104,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setPictureStyle(text);
 #endif
         }
-      } else if (xmlReader.name() == "ImageQuality") {
+      } else if (xmlReader.name().toString() == "ImageQuality") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3114,7 +3116,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setImageQuality(text);
 #endif
         }
-      } else if (xmlReader.name() == "ImageSize") {
+      } else if (xmlReader.name().toString() == "ImageSize") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3126,7 +3128,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setImageSize(text);
 #endif
         }
-      } else if (xmlReader.name() == "WhiteBalance") {
+      } else if (xmlReader.name().toString() == "WhiteBalance") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3138,7 +3140,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setWhiteBalance(text);
 #endif
         }
-      } else if (xmlReader.name() == "ColorTemperature") {
+      } else if (xmlReader.name().toString() == "ColorTemperature") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3150,7 +3152,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setColorTemperature(text);
 #endif
         }
-      } else if (xmlReader.name() == "ExposureCompensation") {
+      } else if (xmlReader.name().toString() == "ExposureCompensation") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3162,7 +3164,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->setExposureCompensation(text);
 #endif
         }
-      } else if (xmlReader.name() == "FocusCheckLocationX") {
+      } else if (xmlReader.name().toString() == "FocusCheckLocationX") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3174,7 +3176,7 @@ bool StopMotion::loadXmlFile() {
             m_gphotocam->m_finalZoomPoint.x = text.toInt();
 #endif
         }
-      } else if (xmlReader.name() == "FocusCheckLocationY") {
+      } else if (xmlReader.name().toString() == "FocusCheckLocationY") {
         text = xmlReader.readElementText();
         if (foundCamera == true) {
 #ifdef WITH_CANON
@@ -3698,7 +3700,7 @@ void StopMotion::refreshCameraList() {
   bool hasCamera = false;
 
   if (m_currentCameraType == CameraType::Web) {
-    QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    QList<QCameraDevice> cameras = QMediaDevices::videoInputs();
     for (int i = 0; i < cameras.size(); i++) {
       if (cameras.at(i).description() == m_webcam->getWebcamDescription()) {
         hasCamera = true;
@@ -3777,19 +3779,19 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
   m_currentCameraTypeIndex = cameraIndex;
 
   if (m_currentCameraType == CameraType::Web) {
-    QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    QList<QCameraDevice> cameras = QMediaDevices::videoInputs();
 
     // Set description and deviceName BEFORE translateIndex so it can match
     // the device UID to the correct OpenCV index on macOS.
     m_webcam->setWebcamDescription(cameras.at(cameraIndex).description());
-    m_webcam->setWebcamDeviceName(cameras.at(cameraIndex).deviceName());
+    m_webcam->setWebcamDeviceName(QString::fromUtf8(cameras.at(cameraIndex).id()));
     // Resolve the correct OpenCV index once at selection time (not per-frame)
     m_webcam->translateIndex(cameraIndex);
 
     m_webcam->setWebcam(new QCamera(cameras.at(cameraIndex)));
 
     // loading new camera
-    m_webcam->getWebcam()->load();
+//    m_webcam->getWebcam()->load();
 
     m_webcam->refreshWebcamResolutions();
 
@@ -3814,7 +3816,7 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
       sizeCount = webcamResolutions.indexOf(QSize(res.lx, res.ly));
     }
 
-    m_webcam->getWebcam()->unload();
+//    m_webcam->getWebcam()->unload();
 
     setWebcamResolution(
         QString(QString::number(width) + " x " + QString::number(height)));

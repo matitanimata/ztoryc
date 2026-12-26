@@ -11,7 +11,7 @@
 #include <QTimer>
 #include <QDir>
 #include <QtGui/QImage>
-#include <QRegExp>
+#include <QRegularExpression>
 #include <QCryptographicHash>  // For MD5 hash
 #include "toonz/preferences.h"
 #include "toonz/toonzfolders.h"
@@ -507,7 +507,7 @@ void Ffmpeg::getFramesFromMovie(int frame) {
 QString Ffmpeg::cleanPathSymbols() {
   // This function is kept for compatibility but no longer used for temporary
   // files. It may be used elsewhere; we keep the original implementation.
-  return m_path.getQString().remove(QRegExp(
+  return m_path.getQString().remove(QRegularExpression(
       QString::fromUtf8("[-`~!@#$%^&*()_+=|:;<>«»,.?/{}\'\"\\[\\]\\\\]")));
 }
 

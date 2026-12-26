@@ -2150,7 +2150,7 @@ void FunctionPanel::updateHint(const QPoint &winPos) {
 
 //-----------------------------------------------------------------------------
 
-void FunctionPanel::enterEvent(QEvent *) {
+void FunctionPanel::enterEvent(QEnterEvent *) {
   m_cursor.visible = true;
   m_panningArmed   = false;
   update();
@@ -2714,9 +2714,8 @@ bool FunctionPanel::event(QEvent *e) {
 
   QKeyEvent *keyEvent = static_cast<QKeyEvent *>(e);
 
-  std::string keyStr = QKeySequence(keyEvent->key() + keyEvent->modifiers())
-                           .toString()
-                           .toStdString();
+  std::string keyStr =
+      QKeySequence(keyEvent->keyCombination()).toString().toStdString();
   QAction *action = CommandManager::instance()->getActionFromShortcut(keyStr);
   std::string actionId = CommandManager::instance()->getIdFromAction(action);
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#ifdef TOONZSCRIPTING
+
 #ifndef SCRIPTBINDING_OUTLINE_VECTORIZER_H
 #define SCRIPTBINDING_OUTLINE_VECTORIZER_H
 
@@ -18,10 +20,10 @@ public:
   OutlineVectorizer();
   ~OutlineVectorizer();
 
-  Q_INVOKABLE QScriptValue toString();
+  Q_INVOKABLE QJSValue toString();
   WRAPPER_STD_METHODS(OutlineVectorizer)
 
-  Q_INVOKABLE QScriptValue vectorize(QScriptValue img_or_level);
+  Q_INVOKABLE QJSValue vectorize(QJSValue img_or_level);
 
   Q_PROPERTY(int accuracy READ getAccuracy WRITE setAccuracy)
   int getAccuracy() const;
@@ -69,3 +71,5 @@ public:
 Q_DECLARE_METATYPE(TScriptBinding::OutlineVectorizer *)
 
 #endif
+
+#endif  // TOONZSCRIPTING
