@@ -201,6 +201,8 @@ bool readHeaderAndOffsets(FILE *chan, TzlOffsetMap &frameOffsTable,
     // assert(offsetTablePos>0);
 
     fseek(chan, offsetTablePos, SEEK_SET);
+    // Before TLV15 a zero letter means no suffix. Qt 6 keeps the NUL when it
+    // decodes a QByteArray, so the frame ID would no longer match the Xsheet.
     TFrameId oldFid(TFrameId::EMPTY_FRAME);
     for (int i = 0; i < (int)frameCount; i++) {
       TINT32 number, offs, length;
@@ -218,7 +220,7 @@ bool readHeaderAndOffsets(FILE *chan, TzlOffsetMap &frameOffsTable,
       } else {
         char letter;
         fread(&letter, sizeof(char), 1, chan);
-        suffix = QByteArray(&letter, 1);
+        if (letter != '\0') suffix.append(letter);
       }
       fread(&offs, sizeof(TINT32), 1, chan);
       if (version >= 12) fread(&length, sizeof(TINT32), 1, chan);
@@ -270,7 +272,7 @@ bool readHeaderAndOffsets(FILE *chan, TzlOffsetMap &frameOffsTable,
         } else {
           char letter;
           fread(&letter, sizeof(char), 1, chan);
-          suffix = QByteArray(&letter, 1);
+          if (letter != '\0') suffix.append(letter);
         }
         fread(&thumbnailOffs, sizeof(TINT32), 1, chan);
         fread(&thumbnailLength, sizeof(TINT32), 1, chan);
