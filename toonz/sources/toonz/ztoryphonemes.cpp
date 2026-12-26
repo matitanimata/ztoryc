@@ -4,6 +4,7 @@
 
 #include "tenv.h"
 
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QFile>
 #include <QHash>

@@ -3935,7 +3935,7 @@ class Builder {
             if (queuedVector)
               m_vectorJobs.back().bindingIndex =
                   m_result.nativeSourceMap.size() - 1;
-            m_stageBindings.push_back({m_result.nativeSourceMap.size() - 1,
+            m_stageBindings.push_back({int(m_result.nativeSourceMap.size()) - 1,
                                        xsheet, nativeColumn, frame.index,
                                        frame.duration});
           } catch (const Flash::Error &error) {

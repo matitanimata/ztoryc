@@ -113,7 +113,7 @@ QString diagnosticText(const QJsonObject &report) {
         "the importer does not infer a part link."));
     const QJsonArray samples =
         report.value("displaySlotLayerSamples").toArray();
-    for (int index = 0; index < std::min(samples.size(), 8); ++index) {
+    for (int index = 0; index < std::min(int(samples.size()), 8); ++index) {
       const QJsonObject sample = samples[index].toObject();
       const QString name =
           displayText(sample.value("sourceLayerName").toString(), 100);
@@ -169,7 +169,7 @@ QString diagnosticText(const QJsonObject &report) {
     lines.append(summary.join('\n'));
   }
   const QJsonArray issues = report.value("issues").toArray();
-  const int count         = std::min(issues.size(), 500);
+  const int count         = std::min(int(issues.size()), 500);
   for (int index = 0; index < count; ++index) {
     const QJsonObject issue = issues[index].toObject();
     const QString handling  = issue.value("handling").toString();

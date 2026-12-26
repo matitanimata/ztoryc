@@ -767,7 +767,7 @@ void LipSyncPopup::runRhubarb() {
     QFile qFile(scriptPath);
     if (qFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
       QTextStream out(&qFile);
-      out.setCodec("UTF-8");
+      out.setEncoding(QStringConverter::Utf8);
       out << script;
       qFile.close();
       args << "-d" << scriptPath;

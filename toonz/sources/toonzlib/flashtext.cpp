@@ -333,7 +333,7 @@ QFont runFont(const Flash::TextRunFormat &format,
   font.setPixelSize(std::max(1, int(std::lround(format.size * layoutScale))));
   int weight = resolved.weight >= 0 ? resolved.weight : int(QFont::Normal);
   if (format.bold) weight = std::max<int>(weight, QFont::Bold);
-  font.setWeight(weight);
+  font.setWeight(QFont::Weight(weight));
   font.setItalic(format.italic || resolved.italic);
   font.setKerning(format.autoKern);
   font.setHintingPreference(QFont::PreferNoHinting);
@@ -389,7 +389,7 @@ QVector<Paragraph> splitParagraphs(const Flash::TextLayoutSource &source) {
       }
       auto &paragraph = paragraphs.back();
       if (paragraph.pieces.isEmpty() || paragraph.pieces.back().run != run)
-        paragraph.pieces.push_back({paragraph.text.size(), 0, run});
+        paragraph.pieces.push_back({int(paragraph.text.size()), 0, run});
       paragraph.text += c == '\t' ? QChar(' ') : c;
       ++paragraph.pieces.back().length;
     }
@@ -596,7 +596,7 @@ QFont fxFont(const Flash::TextRunFormat &format, const ResolvedFont &resolved,
   font.setPixelSize(pixels);
   int weight = resolved.weight >= 0 ? resolved.weight : int(QFont::Normal);
   if (format.bold) weight = std::max<int>(weight, QFont::Bold);
-  font.setWeight(weight);
+  font.setWeight(QFont::Weight(weight));
   font.setItalic(format.italic || resolved.italic);
   return font;
 }

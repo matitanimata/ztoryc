@@ -711,7 +711,7 @@ QVector<ZtoryWordTagHit> ZtoryModel::findWordTags(const QString &text) const {
     const QString key  = wordTagKey(mt.captured(0));
     const QString uuid = m_wordTags.value(key);
     if (uuid.isEmpty() || !alive.contains(uuid)) continue;
-    hits.push_back({mt.capturedStart(0), mt.capturedLength(0), uuid, key});
+    hits.push_back({int(mt.capturedStart(0)), int(mt.capturedLength(0)), uuid, key});
   }
   return hits;
 }

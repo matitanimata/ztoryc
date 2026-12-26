@@ -2347,7 +2347,7 @@ void ZtoryThumbnailCanvas::tabletEvent(QTabletEvent *e) {
 void ZtoryThumbnailCanvas::mousePressEvent(QMouseEvent *e) {
   // Un dito su schermo touch arriva anche qui, sintetizzato. Se un gesto e' in
   // corso questo click NON e' una pennellata: e' la mano che sposta la tela.
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchScreen) return;
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchScreen) return;
   if (e->button() == Qt::MiddleButton) {
     if (e->modifiers() & Qt::AltModifier) {
       m_mouseRotating = true;
@@ -2406,7 +2406,7 @@ void ZtoryThumbnailCanvas::mousePressEvent(QMouseEvent *e) {
 }
 
 void ZtoryThumbnailCanvas::mouseMoveEvent(QMouseEvent *e) {
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchScreen) return;
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchScreen) return;
   m_cursorWidget   = e->localPos();
   m_cursorOnCanvas = true;
   if (m_mouseRotating) {
@@ -2460,7 +2460,7 @@ void ZtoryThumbnailCanvas::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void ZtoryThumbnailCanvas::mouseReleaseEvent(QMouseEvent *e) {
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchScreen) {
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchScreen) {
     // ➕ Il TOCCO a due dita annulla, a tre ripete. Portato da
     // SceneViewer::mouseReleaseEvent: e' qui che vive, non nel gestore del
     // tocco, perche' si decide al rilascio — quando si sa quante dita ha
@@ -2686,16 +2686,16 @@ void ZtoryThumbnailCanvas::touchEvent(QTouchEvent *e, int type) {
     m_undoPoint     = e->touchPoints().at(0).pos();
     m_touchClock.start();
     m_firstPanPoint = e->touchPoints().at(0).pos();
-    m_touchDevice   = e->device() ? (int)e->device()->type()
-                                  : (int)QTouchDevice::TouchScreen;
+    m_touchDevice   = e->device() ? e->device()->type()
+                                  : QInputDevice::DeviceType::TouchScreen;
   } else if (m_touchActive) {
-    m_touchPoints = std::max(e->touchPoints().count(), m_touchPoints);
+    m_touchPoints = std::max(int(e->touchPoints().count()), m_touchPoints);
     // touchpads must have 2 finger panning for tools and navigation to be
     // functional on other devices, 1 finger panning is preferred
     if ((e->touchPoints().count() == 2 &&
-         m_touchDevice == QTouchDevice::TouchPad) ||
+         m_touchDevice == QInputDevice::DeviceType::TouchPad) ||
         (e->touchPoints().count() == 1 &&
-         m_touchDevice == QTouchDevice::TouchScreen)) {
+         m_touchDevice == QInputDevice::DeviceType::TouchScreen)) {
       QTouchEvent::TouchPoint panPoint = e->touchPoints().at(0);
       if (!m_touchPanning) {
         QPointF deltaPoint = panPoint.pos() - m_firstPanPoint;
@@ -2766,7 +2766,7 @@ void ZtoryThumbnailCanvas::gestureEvent(QGestureEvent *e) {
     QPinchGesture *gesture = static_cast<QPinchGesture *>(pinch);
     QPinchGesture::ChangeFlags changeFlags = gesture->changeFlags();
     QPoint firstCenter                     = gesture->centerPoint().toPoint();
-    if (m_touchDevice == QTouchDevice::TouchScreen)
+    if (m_touchDevice == QInputDevice::DeviceType::TouchScreen)
       firstCenter = mapFromGlobal(firstCenter);
 
     if (gesture->state() == Qt::GestureStarted) {
@@ -2864,7 +2864,7 @@ void ZtoryThumbnailCanvas::wheelEvent(QWheelEvent *e) {
   // questa riga la tela si sposterebbe e si ingrandirebbe insieme. Sullo
   // schermo touch il problema non esiste, e la rotella resta quella del mouse.
   // Stessa guardia di SceneViewer, che ci era gia' inciampato.
-  if (m_gestureActive && m_touchDevice == QTouchDevice::TouchPad) {
+  if (m_gestureActive && m_touchDevice == QInputDevice::DeviceType::TouchPad) {
     e->accept();
     return;
   }

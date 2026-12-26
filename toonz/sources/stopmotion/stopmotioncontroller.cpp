@@ -3391,7 +3391,7 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
       QString targetUID = m_cameraListCombo->itemData(comboIndex).toString();
       cameraIndex       = adjComboIndex;  // fallback
       for (int i = 0; i < cameras.size(); i++) {
-        if (cameras.at(i).deviceName() == targetUID) {
+        if (QString::fromUtf8(cameras.at(i).id()) == targetUID) {
           cameraIndex = i;
           break;
         }

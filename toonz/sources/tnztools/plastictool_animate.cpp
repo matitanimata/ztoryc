@@ -663,8 +663,8 @@ void PlasticTool::leftButtonDrag_animate(const TPointD &pos,
         const double ask = norm(askDelta), got = norm(gotDelta);
         qDebug().noquote()
             << QString("[PIN_GAIN] %1 v=%2 asked=%3 got=%4 gain=%5")
-                   .arg(path)
-                   .arg(m_svSel)
+                   .arg(QLatin1String(path))
+                   .arg(int(m_svSel))
                    .arg(ask, 0, 'f', 3)
                    .arg(got, 0, 'f', 3)
                    .arg(ask > 1e-9 ? got / ask : 0.0, 0, 'f', 2);

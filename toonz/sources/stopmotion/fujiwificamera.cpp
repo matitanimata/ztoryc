@@ -587,7 +587,7 @@ QByteArray FujiWifiCamera::Session::download(quint32 handle) {
       photo.reserve(size);
       while (photo.size() < size) {
         QByteArray piece;
-        quint32 wanted = std::min(ChunkSize, size - photo.size());
+        quint32 wanted = std::min(ChunkSize, int(size - photo.size()));
         if (command(GetPartial,
                     {handle, static_cast<quint32>(photo.size()), wanted},
                     QByteArray(), &piece, 60000) != Ok ||

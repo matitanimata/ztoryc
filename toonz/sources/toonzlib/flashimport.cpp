@@ -1192,7 +1192,7 @@ ImportResult importDocument(const QString &sourcePath,
     // Save/reopen differences are approximations found after conversion.
     QJsonArray degradations = imported.degradations;
     QJsonObject counts      = imported.degradationCounts;
-    for (int index = 0; index < std::min(100, persistenceDifferences.size());
+    for (int index = 0; index < std::min(100, int(persistenceDifferences.size()));
          ++index)
       degradations.append(persistenceDifferences[index]);
     if (!persistenceDifferences.isEmpty())

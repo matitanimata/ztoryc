@@ -1249,7 +1249,7 @@ public:
     unpreservedLibraryMedia();
     auto source = m_info.toJson();
     QJsonArray sourceIssues;
-    for (int index = 0; index < std::min(maxIssues, m_info.issues.size());
+    for (int index = 0; index < std::min(maxIssues, int(m_info.issues.size()));
          ++index)
       sourceIssues.append(m_info.issues.at(index));
     source["issues"] = sourceIssues;

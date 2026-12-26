@@ -23,6 +23,7 @@
 #include "tcolorstyles.h"  // TColorStyleP — the brush style is ref-counted
 #include "tpixel.h"
 
+#include <QInputDevice>
 #include <QWidget>
 #include <QElapsedTimer>
 #include <QImage>
@@ -219,7 +220,7 @@ protected:
   bool m_gestureActive = false;   // un gesto e' in corso: il mouse si ignora
   bool m_touchActive   = false;
   bool m_touchPanning  = false;
-  int  m_touchDevice   = 0;       // QTouchDevice::DeviceType
+  QInputDevice::DeviceType m_touchDevice = QInputDevice::DeviceType::TouchScreen;
   QPointF m_firstPanPoint;
   bool   m_zooming     = false;
   double m_scaleFactor = 0.0;
