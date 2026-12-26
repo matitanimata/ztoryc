@@ -103,7 +103,7 @@ bool loadLibrary(const TFilePath &charScene, Library *lib) {
     rx.readNext();
     if (!rx.isStartElement()) continue;
     const QXmlStreamAttributes a = rx.attributes();
-    const QStringRef n = rx.name();
+    const QStringView n = rx.name();
     if (n == QLatin1String("ztorig-library")) {
       // A newer format than this build knows: not read, so not overwritten.
       if (a.value("version").toInt() > 1) return false;

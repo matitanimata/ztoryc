@@ -198,7 +198,7 @@ protected:
   void mouseReleaseEvent(QMouseEvent *) override;
   void wheelEvent(QWheelEvent *) override;
   void resizeEvent(QResizeEvent *) override;
-  void enterEvent(QEvent *) override;
+  void enterEvent(QEnterEvent *) override;
   void showEvent(QShowEvent *e) override;
   void leaveEvent(QEvent *) override;
   void keyPressEvent(QKeyEvent *) override;

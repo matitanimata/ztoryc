@@ -2571,14 +2571,14 @@ TFilePath TXshSimpleLevel::findMouthMap(const TFilePath &fp, QString *problem,
   // program that saves the PSD again renumbers the groups, so a map is
   // taken by the name of its sets, not by its number.
   const QString mine = numbered(id);
-  const QRegExp numberedName(
-      QRegExp::escape(parts[0]) + "#\\d+" +
-      (parts.size() > 2 ? "#" + QRegExp::escape(tail) : QString()) +
-      "\\.zmouth");
+  const QRegularExpression numberedName(QRegularExpression::anchoredPattern(
+      QRegularExpression::escape(parts[0]) + "#\\d+" +
+      (parts.size() > 2 ? "#" + QRegularExpression::escape(tail) : QString()) +
+      "\\.zmouth"));
   QStringList files;
   for (const QString &f : dir.entryList(QStringList() << parts[0] + "#*.zmouth",
                                         QDir::Files))
-    if (numberedName.exactMatch(f)) files << f;
+    if (numberedName.match(f).hasMatch()) files << f;
   if (files.removeAll(mine)) files.prepend(mine);
 
   QStringList found, lost;

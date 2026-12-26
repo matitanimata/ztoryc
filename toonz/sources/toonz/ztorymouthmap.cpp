@@ -125,7 +125,7 @@ bool ZtoryMouthMap::load(const TFilePath &ownerPath, const QString &subScene,
     xml.readNext();
 
     if (xml.isStartElement()) {
-      const QStringRef n           = xml.name();
+      const QStringView n           = xml.name();
       const QXmlStreamAttributes a = xml.attributes();
 
       if (n == QLatin1String("character")) {

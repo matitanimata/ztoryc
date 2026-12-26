@@ -599,7 +599,7 @@ void writeFcpxml(const QString &path, const QString &shotName,
   QFile f(path);
   if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return;
   QTextStream s(&f);
-  s.setCodec("UTF-8");
+  s.setEncoding(QStringConverter::Utf8);
   s << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE fcpxml>\n<fcpxml version=\"1.9\">\n"
     << "  <resources>\n" << res << "  </resources>\n"
     << "  <library>\n    <event name=\"" << shotName << "\">\n"
@@ -1303,7 +1303,7 @@ QString StoryboardPanel::exportShotLayout(int si, const QString &root,
   QFile csvFile(dir + "/" + shotName + "_panels.csv");
   if (csvFile.open(QIODevice::WriteOnly | QIODevice::Text)) {
     QTextStream out(&csvFile);
-    out.setCodec("UTF-8");
+    out.setEncoding(QStringConverter::Utf8);
     out << csv.join('\n') << '\n';
   }
   QJsonObject manifest;

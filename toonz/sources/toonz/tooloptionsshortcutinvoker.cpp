@@ -146,7 +146,7 @@ void ToolOptionShortcutConnector::visit(TEnumProperty* p) {
     if (a) {
       if (signalMapper == 0) {
         signalMapper = new QSignalMapper(worker);
-        QObject::connect(signalMapper, SIGNAL(mapped(int)), worker,
+        QObject::connect(signalMapper, SIGNAL(mappedInt(int)), worker,
                          SLOT(doOnActivated(int)));
       }
       QObject::connect(a, SIGNAL(triggered()), signalMapper, SLOT(map()));

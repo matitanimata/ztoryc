@@ -498,7 +498,7 @@ LipSyncPopup::LipSyncPopup()
   QSignalMapper *signalMapper = new QSignalMapper(this);
   bool ret                    = true;
 
-  ret = ret && connect(signalMapper, SIGNAL(mapped(int)), this,
+  ret = ret && connect(signalMapper, SIGNAL(mappedInt(int)), this,
                        SLOT(imageNavClicked(int)));
   for (int i = 0; i < 20; i++) {
     signalMapper->setMapping(m_navButtons[i], i);
@@ -668,15 +668,15 @@ void LipSyncPopup::playSound() {
       ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
       tempPath          = scene->decodeFilePath(tempPath);
       m_player->setSource(QUrl::fromLocalFile(tempPath.getQString()));
-      auto audioOut = new QAudioOutput{};
+      auto audioOut = new QAudioOutput(m_player);
       audioOut->setDevice(QMediaDevices::defaultAudioOutput());
-      audioOut->setVolume(50);
+      audioOut->setVolume(0.5);
       m_player->setAudioOutput(audioOut);
 //      m_player->setNotifyInterval(20);
       connect(m_player, SIGNAL(positionChanged(qint64)), this,
               SLOT(updatePlaybackDuration(qint64)));
-      connect(m_player, SIGNAL(stateChanged(QMediaPlayer::State)), this,
-              SLOT(onMediaStateChanged(QMediaPlayer::State)));
+      connect(m_player, SIGNAL(playbackStateChanged(QMediaPlayer::PlaybackState)), this,
+              SLOT(onMediaStateChanged(QMediaPlayer::PlaybackState)));
       m_playButton->setIcon(m_stopIcon);
 
       // m_stoppedAtEnd = false;

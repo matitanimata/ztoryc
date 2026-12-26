@@ -1021,7 +1021,7 @@ void ZtoRigClips::showSaveDialog(QWidget *parent) {
     return;
   }
   QString file = clipName;
-  file.replace(QRegExp("[\\\\/:*?\"<>|]"), "_");
+  file.replace(QRegularExpression("[\\\\/:*?\"<>|]"), "_");
   const TFilePath path =
       clipsFolder(charScene) + TFilePath((file + ".zclip").toStdWString());
   if (QFileInfo::exists(path.getQString()) &&

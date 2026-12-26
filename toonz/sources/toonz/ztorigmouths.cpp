@@ -376,7 +376,7 @@ ZtoRigMouthsTab::ZtoRigMouthsTab(QWidget *parent) : QWidget(parent) {
     }
     g->addWidget(navBox, row + 3, col, Qt::AlignHCenter);
   }
-  connect(mapper, SIGNAL(mapped(int)), this, SLOT(onNavClicked(int)));
+  connect(mapper, SIGNAL(mappedInt(int)), this, SLOT(onNavClicked(int)));
 
   // ⚠️ NIENTE area scorrevole. C'era da quando lo zoom ingrandiva i riquadri;
   // ora lo zoom e' INTERNO e i riquadri non cambiano mai misura, quindi la

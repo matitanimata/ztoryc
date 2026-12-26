@@ -26,7 +26,7 @@
 #include "tmsgcore.h"  // DVGui::info / warning
 
 #include <QWidget>
-#include <QRegExp>
+#include <QRegularExpression>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QToolButton>
@@ -61,7 +61,7 @@ QIcon brushIcon(const QString &relPath) {
   QString abs = ZtoryThumbnailCanvas::resolveBrushFile(relPath);
   if (abs.isEmpty()) return QIcon();
   QString prev = abs;
-  prev.replace(QRegExp("\\.myb$"), "_prev.png");
+  prev.replace(QRegularExpression("\\.myb$"), "_prev.png");
   return QFileInfo::exists(prev) ? QIcon(prev) : QIcon();
 }
 

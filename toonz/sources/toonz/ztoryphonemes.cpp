@@ -142,7 +142,7 @@ QVector<ZtoryPhonemes::Viseme> parseIpa(const QString &ipa) {
     // Affricate: due caratteri, un suono solo.
     bool digraph = false;
     for (const QString &d : kDigraphs)
-      if (ipa.midRef(i, 2) == d) {
+      if (QStringView(ipa).mid(i, 2) == d) {
         out.push_back({kEtc, weightOf(kEtc) * stress});
         stress = 1.0;
         i += 2;
@@ -220,7 +220,7 @@ QVector<QVector<Viseme>> forWords(const QStringList &words,
   const QString batch = words.join("\n") + "\n";
   const QString ipa   = runEspeak(exe, lang, batch, error);
   const QStringList tokens =
-      ipa.split(QRegExp("\\s+"), Qt::SkipEmptyParts);
+      ipa.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
 
   if (tokens.size() == words.size()) {
     for (const QString &t : tokens) out.push_back(parseIpa(t));

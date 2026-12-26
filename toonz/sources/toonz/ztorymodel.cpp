@@ -829,7 +829,7 @@ QVector<TimedWord> ZtoryModel::alignToScript(
   for (const DialogueLine &dl : spoken) {
     QString pending;  // punteggiatura in testa, in attesa di una parola
     const int lineStart = script.size();
-    for (const QString &w : dl.text.split(QRegExp("\\s+"), Qt::SkipEmptyParts)) {
+    for (const QString &w : dl.text.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts)) {
       if (!w.contains(kSpoken)) {
         if (script.size() > lineStart)
           script.last().word += " " + w;

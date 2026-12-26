@@ -27,7 +27,7 @@
 #include <QFileInfo>
 #include <QTimer>
 #include <QImage>
-#include <QRegExp>
+#include <QRegularExpression>
 #include <QFile>
 #include <QTextStream>
 #include <QThreadPool>
@@ -130,10 +130,11 @@ void writeThumbBands(const QString &dirStr, int cols, int rows, double boxH,
 
   // Bands beyond the current grid (rows were removed): drop them, or a later
   // load would stitch in a stale strip below the canvas.
-  QRegExp bandRe("_ztorythumbs_band(\\d+)\\.png");
+  const QRegularExpression bandRe("_ztorythumbs_band(\\d+)\\.png");
   for (const QString &f :
        qd.entryList(QStringList() << "_ztorythumbs_band*.png", QDir::Files)) {
-    if (bandRe.indexIn(f) >= 0 && bandRe.cap(1).toInt() >= bandCount)
+    const QRegularExpressionMatch m = bandRe.match(f);
+    if (m.hasMatch() && m.captured(1).toInt() >= bandCount)
       qd.remove(f);
   }
 
@@ -247,10 +248,12 @@ static void promoteThumbWorkingCopy(const QString &workDir,
            QStringList() << "_ztorythumbs_band*.png", QDir::Files))
     ok = moveOver(f) && ok;
   // Bands beyond the working grid (rows were removed).
-  QRegExp bandRe("_ztorythumbs_band(\\d+)\\.png");
+  const QRegularExpression bandRe("_ztorythumbs_band(\\d+)\\.png");
   for (const QString &f :
-       off.entryList(QStringList() << "_ztorythumbs_band*.png", QDir::Files))
-    if (bandRe.indexIn(f) >= 0 && bandRe.cap(1).toInt() >= bands) off.remove(f);
+       off.entryList(QStringList() << "_ztorythumbs_band*.png", QDir::Files)) {
+    const QRegularExpressionMatch m = bandRe.match(f);
+    if (m.hasMatch() && m.captured(1).toInt() >= bands) off.remove(f);
+  }
   if (QFile::exists(workDir + "/_ztorythumbs_merges.txt"))
     ok = moveOver("_ztorythumbs_merges.txt") && ok;
   else
@@ -1841,10 +1844,11 @@ void ZtoryThumbnailCanvas::persistLoad() {
     loadMerges(QString::fromStdWString(dir.getWideString()));
 
     const QString fn = matches.first();  // most-recently modified
-    QRegExp re("_ztorythumbs_(\\d+)x(\\d+)\\.png");
-    if (re.indexIn(fn) >= 0) {
-      m_cols = qMax(1, re.cap(1).toInt());
-      m_rows = qMax(1, re.cap(2).toInt());
+    const QRegularExpression re("_ztorythumbs_(\\d+)x(\\d+)\\.png");
+    const QRegularExpressionMatch size = re.match(fn);
+    if (size.hasMatch()) {
+      m_cols = qMax(1, size.captured(1).toInt());
+      m_rows = qMax(1, size.captured(2).toInt());
     }
     QImage img(QString::fromStdWString(dir.getWideString()) + "/" + fn);
     if (img.isNull()) return;
@@ -2125,7 +2129,7 @@ void ZtoryThumbnailCanvas::showEvent(QShowEvent *e) {
   }
 }
 
-void ZtoryThumbnailCanvas::enterEvent(QEvent *) {
+void ZtoryThumbnailCanvas::enterEvent(QEnterEvent *) {
   m_cursorOnCanvas = true;
   syncAppUndoActions();
   update();

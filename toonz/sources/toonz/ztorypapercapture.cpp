@@ -5,7 +5,8 @@
 #include "../stopmotion/webcam.h"
 #include "toonzqt/gutil.h"  // rasterToQImage
 
-#include <QCameraInfo>
+#include <QCameraDevice>
+#include <QMediaDevices>
 #include <QSignalBlocker>
 #include <QWidget>
 #include <QComboBox>
@@ -128,27 +129,27 @@ ZtoryPaperCaptureDialog::~ZtoryPaperCaptureDialog() {
 }
 
 void ZtoryPaperCaptureDialog::populateCameras() {
-  const QList<QCameraInfo> cams = QCameraInfo::availableCameras();
+  const QList<QCameraDevice> cams = QMediaDevices::videoInputs();
   if (cams.isEmpty()) {
     m_status->setText(tr("No camera found."));
     m_cameraBox->setEnabled(false);
     return;
   }
   QSignalBlocker blocker(m_cameraBox);
-  for (const QCameraInfo &c : cams) m_cameraBox->addItem(c.description());
+  for (const QCameraDevice &c : cams) m_cameraBox->addItem(c.description());
   blocker.unblock();
   startCamera(0);
 }
 
 void ZtoryPaperCaptureDialog::startCamera(int comboIndex) {
   stopCamera();
-  const QList<QCameraInfo> cams = QCameraInfo::availableCameras();
+  const QList<QCameraDevice> cams = QMediaDevices::videoInputs();
   if (comboIndex < 0 || comboIndex >= cams.size()) return;
 
   // Description + device name must be set BEFORE translateIndex: on macOS it
   // matches the device UID to the right capture device (see stopmotion.cpp).
   m_webcam->setWebcamDescription(cams.at(comboIndex).description());
-  m_webcam->setWebcamDeviceName(cams.at(comboIndex).deviceName());
+  m_webcam->setWebcamDeviceName(QString::fromUtf8(cams.at(comboIndex).id()));
   m_webcam->translateIndex(comboIndex);
 
   if (!m_webcam->initWebcam(comboIndex)) {

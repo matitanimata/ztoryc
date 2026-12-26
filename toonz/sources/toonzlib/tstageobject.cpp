@@ -524,8 +524,8 @@ TStageObject::~TStageObject() {
 
 //-----------------------------------------------------------------------------
 
-static QMutex &lazyDataMutex() {
-  static QMutex mutex(QMutex::Recursive);
+static QRecursiveMutex &lazyDataMutex() {
+  static QRecursiveMutex mutex;
   return mutex;
 }
 

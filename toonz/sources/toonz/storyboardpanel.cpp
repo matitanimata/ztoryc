@@ -1884,7 +1884,7 @@ void PanelWidget::dropEvent(QDropEvent *e) {
   e->acceptProposedAction();
 }
 
-void PanelWidget::enterEvent(QEvent *) {
+void PanelWidget::enterEvent(QEnterEvent *) {
   // On the shot you are inside the double-click takes you out (ztorymodel.h).
   if (s_openShot >= 0 && m_shotIndex == s_openShot) {
     TApp::instance()->showZtoryHint(tr("Double-click to return to the Animatic"));

@@ -13,7 +13,7 @@
 #include <QFile>
 #include <QDir>
 #include <QTextStream>
-#include <QTextCodec>
+#include <QtCore5Compat/QTextCodec>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QKeyEvent>
@@ -472,7 +472,7 @@ QString ZtoryScriptView::parseFountain(const QString &filePath) {
   QFile file(filePath);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return QString();
   QTextStream in(&file);
-  in.setCodec("UTF-8");
+  in.setEncoding(QStringConverter::Utf8);
   QStringList raw = in.readAll().split('\n');
   file.close();
 
@@ -669,7 +669,7 @@ QString ZtoryScriptView::parseTxt(const QString &filePath) {
   QFile file(filePath);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return QString();
   QTextStream in(&file);
-  in.setCodec("UTF-8");
+  in.setEncoding(QStringConverter::Utf8);
   QStringList raw = in.readAll().split('\n');
   file.close();
 
@@ -997,7 +997,7 @@ QString ZtoryScriptView::parseDocx(const QString &filePath) {
     QFile tf(tmp);
     if (tf.open(QIODevice::WriteOnly | QIODevice::Text)) {
       QTextStream ts(&tf);
-      ts.setCodec("UTF-8");
+      ts.setEncoding(QStringConverter::Utf8);
       ts << flat;
     }
     return parseTxt(tmp);
@@ -1097,7 +1097,7 @@ QString ZtoryScriptView::parseOdt(const QString &filePath) {
     QFile tf(tmp);
     if (tf.open(QIODevice::WriteOnly | QIODevice::Text)) {
       QTextStream ts(&tf);
-      ts.setCodec("UTF-8");
+      ts.setEncoding(QStringConverter::Utf8);
       ts << flat;
     }
     return parseTxt(tmp);
