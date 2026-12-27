@@ -135,6 +135,10 @@ static void lastWarningError(QString msg) {
 
 //-----------------------------------------------------------------------------
 
+// Qt 6 trial only, to be removed before merging: keeps the preferences, crash
+// logs and recovery files of the trial build away from the installed Ztoryc.
+static const char *const kTrialSuffix = " Qt6 trial";
+
 #ifdef MACOSX
 static void configureWritablePortableProfiles() {
   if (!TEnv::getIsPortable()) return;
@@ -234,7 +238,7 @@ static void initToonzEnv(QHash<QString, QString> &argPathValues) {
   QCoreApplication::setOrganizationName("Ztoryc");
   QCoreApplication::setOrganizationDomain("");
   QCoreApplication::setApplicationName(
-      QString::fromStdString(TEnv::getApplicationName()));
+      QString::fromStdString(TEnv::getApplicationName()) + kTrialSuffix);
 
 #ifdef MACOSX
   configureWritablePortableProfiles();
@@ -475,7 +479,7 @@ int main(int argc, char *argv[]) {
   QCoreApplication::setOrganizationName("Ztoryc");
   QCoreApplication::setOrganizationDomain("");
   QCoreApplication::setApplicationName(
-      QString::fromStdString(TEnv::getApplicationName()));
+      QString::fromStdString(TEnv::getApplicationName()) + kTrialSuffix);
 #ifdef MACOSX
   configureWritablePortableProfiles();
 #endif
