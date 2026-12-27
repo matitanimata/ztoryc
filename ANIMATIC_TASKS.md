@@ -343,6 +343,9 @@ Tutti i pacchetti sono online dal 24/12 (macOS dalle 15:34, run 51550207521 al q
   scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
 - [ ] Provare su **Windows e Linux**: compila (CI del 23/12), mai provata con una fotocamera.
 - [ ] Prova lunga con la **finta batteria** (ordinata il 22/12).
+- [ ] **Shutter e ghiera dei tempi** (collaudo di Franco, 27/12, build Qt 6): collegata la X-E2 con la ghiera su **A**
+  e spostata dopo, `<` `>` dello Shutter non agiscono; disconnettendo e ricollegando funzionano. Quindi: ghiera su **T**
+  prima di collegare. Causa non verificata. Solo annotato, niente avviso nel pannello.
 - [ ] Mano vicinissima: a volte verde ma sfocata — confrontare con l'app Fuji.
 - [ ] ~~SCANOSS sui file della giornata~~ (confronto locale del 23/12: niente); commento sull'identificativo del saluto (e' quello di libfuji).
 
