@@ -7,6 +7,8 @@
 #include <QMap>
 #include <math.h>
 
+#include <climits>
+
 namespace {
 QReadWriteLock lock;
 QMutex fx_mutex;

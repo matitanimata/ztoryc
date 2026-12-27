@@ -10,6 +10,8 @@
 #include <QMap>
 #include <QReadWriteLock>
 
+#include <climits>
+
 namespace {
 QReadWriteLock lock;
 QMutex mutex;
