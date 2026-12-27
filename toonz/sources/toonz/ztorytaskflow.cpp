@@ -40,7 +40,10 @@ Merge mergeFromServer(Entity entity, const QString &uuid,
   else if (local == base)
     result = Merge::TookServer;  // only Kitsu changed
   else
-    result = Merge::Conflict;  // both changed: Kitsu wins
+    // Both changed. Where Ztoryc's change is the most recent, the push that
+    // comes before the pull has already written it on Kitsu: left here is
+    // Kitsu's newer one, or a change the app made by itself.
+    result = Merge::Conflict;
 
   if (result == Merge::TookServer || result == Merge::Conflict)
     m->writeTaskStatus(ent, uuid, taskType, server);
@@ -87,7 +90,10 @@ void foldTaskNames(QMap<QString, TaskState> &tasks, const QStringList &chain) {
       continue;
     }
     TaskState &dst = tasks[canon];
-    if (rank(src.status) > rank(dst.status)) dst.status = src.status;
+    if (rank(src.status) > rank(dst.status)) {
+      dst.status   = src.status;
+      dst.byHandAt = src.byHandAt;
+    }
     if (!dst.hasSynced && src.hasSynced) {
       dst.hasSynced = true;
       dst.synced    = src.synced;
@@ -155,9 +161,12 @@ void persistAndNotify(ZtoryTaskFlow::Entity entity) {
 
 namespace ZtoryTaskFlow {
 
-bool setStatus(Entity entity, const QString &uuid, const QString &taskType,
-               TaskStatus to, Origin origin, bool batch,
-               QVector<Change> *changes) {
+// `byHand`: the change gets a time (TaskState::byHandAt). Apart from `origin`
+// because an undo may do what a user may, yet taking back what the app did is
+// not a choice made by hand.
+static bool changeStatus(Entity entity, const QString &uuid,
+                         const QString &taskType, TaskStatus to, Origin origin,
+                         bool byHand, bool batch, QVector<Change> *changes) {
   ZtoryModel *m   = ZtoryModel::instance();
   const int   ent = static_cast<int>(entity);
   bool found      = false;
@@ -174,8 +183,12 @@ bool setStatus(Entity entity, const QString &uuid, const QString &taskType,
   }
   if (origin == Origin::App && !appMayMove(from, to)) return false;
 
-  m->writeTaskStatus(ent, uuid, taskType, to);
-  if (changes) changes->push_back({entity, uuid, taskType, from, to});
+  // Whole seconds, as the file keeps them: the same time before and after a
+  // reload.
+  const QDateTime now = QDateTime::fromSecsSinceEpoch(
+      QDateTime::currentSecsSinceEpoch(), Qt::UTC);
+  m->writeTaskStatus(ent, uuid, taskType, to, byHand ? now : QDateTime());
+  if (changes) changes->push_back({entity, uuid, taskType, from, to, byHand});
   emit m->taskEvents()->transitioned(ent, uuid, taskType,
                                      static_cast<int>(from),
                                      static_cast<int>(to),
@@ -194,14 +207,21 @@ bool setStatus(Entity entity, const QString &uuid, const QString &taskType,
   return true;
 }
 
+bool setStatus(Entity entity, const QString &uuid, const QString &taskType,
+               TaskStatus to, Origin origin, bool batch,
+               QVector<Change> *changes) {
+  return changeStatus(entity, uuid, taskType, to, origin,
+                      origin == Origin::User, batch, changes);
+}
+
 void revert(const QVector<Change> &changes) {
   ZtoryModel *m = ZtoryModel::instance();
   for (int i = changes.size() - 1; i >= 0; --i) {
     const Change &c = changes[i];
     if (m->taskStatusOf(static_cast<int>(c.entity), c.uuid, c.taskType) != c.to)
       continue;
-    setStatus(c.entity, c.uuid, c.taskType, c.from, Origin::User,
-              /*batch=*/true);
+    changeStatus(c.entity, c.uuid, c.taskType, c.from, Origin::User, c.byHand,
+                 /*batch=*/true, nullptr);
   }
 }
 

@@ -20,6 +20,8 @@
 #include "kitsuclient.h"  // post-export upload to Kitsu
 #include "ztorykitsusync.h"
 
+extern bool ztoryOutputRenderStarted();  // rendercommand.cpp
+
 // QXlsx (vendored, MIT) — production spreadsheet export.
 #include "xlsxdocument.h"
 #include "xlsxformat.h"
@@ -1273,16 +1275,15 @@ static void ztoryShowKitsuUploadProgress(int total, int notOnKitsu) {
                                             const QString &msg) {
         bar->setValue(bar->maximum());
         if (ok) {
-          title->setText(QObject::tr("Kitsu upload done"));
-          title->setStyleSheet("font-weight:bold;color:#22D160;");
           const int skipped = total - uploaded;
-          line->setText(
-              skipped > 0
-                  ? QObject::tr("%1 clip(s) uploaded, %2 skipped (no matching "
-                                "task or file).")
-                        .arg(uploaded)
-                        .arg(skipped)
-                  : QObject::tr("%1 clip(s) uploaded.").arg(uploaded));
+          title->setText(skipped > 0 ? QObject::tr("Kitsu upload incomplete")
+                                     : QObject::tr("Kitsu upload done"));
+          title->setStyleSheet(skipped > 0 ? "font-weight:bold;color:#FF3860;"
+                                           : "font-weight:bold;color:#22D160;");
+          // With something skipped, the client's text names the shots.
+          line->setText(skipped > 0
+                            ? msg
+                            : QObject::tr("%1 clip(s) uploaded.").arg(uploaded));
           // Tutto a posto: sparisce da solo. Se qualcosa e' stato saltato
           // resta, perche' va letto.
           if (skipped == 0) QTimer::singleShot(5000, box, &QWidget::close);
@@ -2115,7 +2116,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   m_exportShotsButton->setIcon(createQIcon("ztoryc_export_shots"));
   m_exportShotsButton->setIconSize(QSize(20, 20));
   m_exportShotsButton->setFixedSize(28, 28);
-  m_exportShotsButton->setToolTip(tr("Export Shots"));
+  m_exportShotsButton->setToolTip(tr("Export Shots as TNZ"));
   m_exportShotsButton->setStyleSheet("QToolButton{background:transparent;border:none;border-radius:4px;}""QToolButton:hover{background:#555;}");
 
     m_exportAnimaticButton = new QToolButton();
@@ -2454,6 +2455,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
     }
     updateNumberingLock();
   });
+  m_numberingBtn->setObjectName("numberingConfigBtn");
   connect(m_numberingBtn, &QToolButton::clicked,
           this, &StoryboardPanel::onNumberingConfig);
   updateNumberingLock();  // freeze numbering if the storyboard is locked
@@ -2473,6 +2475,12 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
   // Sync durations when ZtoryModel resequences (works even inside sub-scenes)
   connect(ZtoryModel::instance(), &ZtoryModel::modelReset,
           this, &StoryboardPanel::onModelResequenced);
+  connect(ZtoryModel::instance(), &ZtoryModel::shotSubSceneChanged, this,
+          [this](int col, TXshChildLevel *level) {
+            for (Shot &shot : m_shots)
+              if (shot.data && shot.data->xsheetColumn == col)
+                shot.childLevel = level;
+          });
   // Striscia del breakdown: tutto cio' che puo' cambiarla, in un colpo solo.
   m_breakdownStripTimer = new QTimer(this);
   m_breakdownStripTimer->setSingleShot(true);
@@ -2752,7 +2760,7 @@ StoryboardPanel::StoryboardPanel(QWidget *parent)
     {m_exportLayoutButton,       "Export Layout: per shot, the panels and every drawing of every visible column as images, an FCPXML to rebuild the compositing, a PSD, a CSV and a manifest, the breakdown's files, the audio and the animatic clip"},
     {m_exportSpreadsheetButton, "Export a storyboard spreadsheet (.xlsx): one row per shot in THIS storyboard with thumbnail, timing, technique and per-task Kitsu status. For the whole project (all storyboards + all tabs) use Export Project Spreadsheet in the Production Tracker"},
     {m_techniqueButton,      "Assign a production technique (Tradigital, Cut-out, 3D…) to the selected shot(s); it drives which tasks apply in the spreadsheet"},
-    {m_exportShotsButton,    "Export each shot as a standalone scene"},
+    {m_exportShotsButton,    "Export each shot as its own TNZ file"},
     {m_exportAnimaticButton, "Export the full animatic as a video with audio"},
     {m_lightEditButton,      "Light direction: drag to place the conic arrow (tail = source); wheel tilts it toward camera/background, Shift+wheel sets the beam spread (hard/soft light). Right-click removes it"},
     {m_lightShowButton,      "Show or hide the light-direction arrows on thumbnails and PDF (shortcut L)"},
@@ -3066,6 +3074,7 @@ void StoryboardPanel::restoreCarriedPreview(int si, int pi) {
 }
 
 void StoryboardPanel::clearShots() {
+  m_recountTried.clear();
   // Clear the path FIRST so that any saveZtoryc() that fires while widgets are
   // being destroyed (e.g. QTextEdit focusOut events during delete) returns early
   // instead of writing stale data to the new scene's file.
@@ -4816,6 +4825,8 @@ struct ZtoryPanelScan {
   bool cameraMove = false;
   int headHalf    = 0;      // sub rows before the shot (incoming dissolve)
   std::vector<int> starts;  // sub-scene rows where a panel starts
+  std::set<int> keyOnly;    // of these, the ones only a key opens
+  std::set<int> keys;       // rows with a key, 0 excluded
 };
 
 static ZtoryPanelScan ztoryScanPanels(int mainCol) {
@@ -4859,6 +4870,18 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
   }
 
   auto isCountedCol = [&](int c) { return ztoryOpensPanels(xsh, c); };
+
+  // The notes of a dissolve are not content: past the last drawing they made
+  // an empty panel out of the frames the shot has beyond it.
+  int drawnRows = 0;
+  for (int c = 0; c < numCols; c++) {
+    TXshColumn *column = xsh->getColumn(c);
+    int c0 = 0, c1 = -1;
+    if (column && !column->isEmpty() && !ZtoryShotOps::isDissolveNote(xsh, c) &&
+        column->getRange(c0, c1))
+      drawnRows = std::max(drawnRows, c1 + 1);
+  }
+  drawnRows = std::min(drawnRows, numFrames);
 
   // A single camera keyframe means a static framing — no actual movement,
   // so it must not create a panel boundary.  Only trigger on camera keyframes
@@ -4913,7 +4936,7 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
 
     std::vector<int> changes;
     QString prev = ztoryExposedSignature(xsh, 0, c, kZtoryExposedDepth);
-    for (int r = 1; r < numFrames; r++) {
+    for (int r = 1; r < drawnRows; r++) {
       QString curr = ztoryExposedSignature(xsh, r, c, kZtoryExposedDepth);
       if (curr != prev) changes.push_back(r);
       prev = curr;
@@ -4949,11 +4972,12 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
   const int lastFrame =
       timelineDuration + ZtoryShotOps::xdInHeadOffset(xsh) - 1;
   const int head = ZtoryShotOps::xdInHeadOffset(xsh);
+  scan.keys      = keyFrames;
   for (int r : keyFrames) {
     // Up to the first frame after a dissolve's held head it is the shot's start.
     if (r <= head || r >= lastFrame) continue;
     if (keyFrames.count(r + 1) || boundaries.count(r + 1)) continue;
-    boundaries.insert(r);
+    if (boundaries.insert(r).second) scan.keyOnly.insert(r);
   }
 
   if (hasFullAnimation) {
@@ -5012,6 +5036,35 @@ static ZtoryPanelScan ztoryScanPanels(int mainCol) {
 int ZtoryPanelExclude::countPanels(int mainCol) {
   const ZtoryPanelScan scan = ztoryScanPanels(mainCol);
   return scan.xsh ? std::max(1, (int)scan.starts.size()) : 0;
+}
+
+int ZtoryPanelExclude::minPanelFrames(int mainCol, int startRow, bool ripple) {
+  const ZtoryPanelScan scan = ztoryScanPanels(mainCol);
+  if (!scan.xsh) return 1;
+  int least = 1;
+  // A dissolve made before 0.22 did not move the keys with its held head. A
+  // shot shorter than it would shorten it, the drawings would slide and the
+  // keys would not: the panels they open fell outside the shot, and their
+  // texts went to the panel before. The shot stops at the dissolve's length.
+  if (ripple && scan.headHalf > 0 && !scan.keys.empty() &&
+      !ZtoryShotOps::headMovedKeys(scan.xsh)) {
+    int end = scan.duration + scan.headHalf;
+    for (int r : scan.starts)
+      if (r > startRow) end = std::min(end, r);
+    const int length = end - std::max(startRow, scan.headHalf);
+    least = std::max(1, std::min(length, scan.headHalf - scan.duration + length));
+  }
+  if (!scan.keyOnly.count(startRow)) return least;
+  // Its other keys end up on its last row (ZtoryPanelLengthEdit), which must
+  // not be the one right after the key that opens it.
+  const auto next   = scan.starts.empty()
+                          ? scan.starts.end()
+                          : std::upper_bound(scan.starts.begin(),
+                                             scan.starts.end(), startRow);
+  const auto inside = scan.keys.upper_bound(startRow);
+  const bool more   = inside != scan.keys.end() &&
+                    (next == scan.starts.end() || *inside < *next);
+  return std::max(least, more ? 3 : 2);
 }
 
 void StoryboardPanel::detectAndUpdatePanels(int shotIdx) {
@@ -5674,7 +5727,15 @@ void StoryboardPanel::recountDriftedPanels() {
         m_shots[i].panels[pi]->setDuration(data.panels[pi].duration);
       continue;
     }
+    // Counted already with these very numbers, and still apart: another count
+    // would say the same, at every change of the scene.
+    const std::pair<int, int> now(dur, data.totalDuration());
+    const auto tried = m_recountTried.find(&data);
+    if (m_shots[i].panels.size() == data.panels.size() &&
+        tried != m_recountTried.end() && tried->second == now)
+      continue;
     detectAndUpdatePanels(i);
+    m_recountTried[&data] = {dur, data.totalDuration()};
     detected = true;
   }
   if (detected) QTimer::singleShot(0, this, &StoryboardPanel::onRefreshPreviews);
@@ -5873,8 +5934,17 @@ void StoryboardPanel::onXsheetChanged() {
   }
   // Deferred: a shot operation notifies half way, and its resequence recounts
   // by itself (onModelResequenced); then there is nothing left to do here.
+  // If the operation is still half way (a dialog of its own is open), our
+  // columns are old: counting now would read the neighbour's sub-scene.
   if (drifted)
-    QTimer::singleShot(0, this, &StoryboardPanel::recountDriftedPanels);
+    QTimer::singleShot(0, this, [this]() {
+      ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+      if (!scene) return;
+      std::vector<TXshChildLevel *> levels;
+      const std::vector<int> cols =
+          ztoryShotColumns(scene->getChildStack()->getTopXsheet(), &levels);
+      if (boardMatchesScene(cols, levels)) recountDriftedPanels();
+    });
 }
 
 void StoryboardPanel::setShotButtonsHidden(bool hidden) {
@@ -7078,15 +7148,22 @@ void StoryboardPanel::onDurationChanged(int shotIdx, int panelIdx, int frames) {
   };
   const std::vector<int> shown = lengths();
   detectAndUpdatePanels(shotIdx);
-  bool done = false;
-  if (lengths() == shown)
+  bool done = false, noAnimatic = false;
+  if (lengths() == shown) {
+    noAnimatic = true;
     for (QWidget *w : QApplication::allWidgets())
       if (auto *animatic = qobject_cast<ZtoryAnimaticPanel *>(w)) {
-        done = animatic->changePanelDuration(col, panelIdx, frames);
+        noAnimatic = false;
+        done       = animatic->changePanelDuration(col, panelIdx, frames);
         break;
       }
+  }
   // Refused, cancelled: the field goes back to the real length.
   if (!done) recountShot(col);
+  if (noAnimatic)
+    DVGui::warning(tr("The length of a panel is changed through the Animatic, "
+                      "and no room has an Animatic panel.\nAdd one from the "
+                      "Panels menu and try again."));
 }
 
 void StoryboardPanel::commitTextUndo() {
@@ -7360,8 +7437,9 @@ void StoryboardPanel::onNumberingConfig() {
 
   // Style
   auto *styleCB = new QComboBox(&dlg);
-  styleCB->addItem(tr("Simple   (sh010, sh020…)"));
-  styleCB->addItem(tr("Sequence  (sq01_sh010…)"));
+  const QString px = cfg.shotPrefix;
+  styleCB->addItem(tr("Simple   (%1, %2…)").arg(px + "010", px + "020"));
+  styleCB->addItem(tr("Sequence  (sq01_%1…)").arg(px + "010"));
   styleCB->setCurrentIndex((int)cfg.style);
   lay->addWidget(new QLabel(tr("Style:"), &dlg),    0, 0);
   lay->addWidget(styleCB,                            0, 1, 1, 3);
@@ -7369,6 +7447,11 @@ void StoryboardPanel::onNumberingConfig() {
   // Shot prefix
   auto *shotPxFld = new QLineEdit(cfg.shotPrefix, &dlg);
   shotPxFld->setMaximumWidth(60);
+  // Chosen when the storyboard is created and then fixed (Franco, 2026-12-22):
+  // changing it here renamed every shot at once, and on Kitsu at the next push.
+  shotPxFld->setEnabled(false);
+  shotPxFld->setToolTip(
+      tr("Chosen when the storyboard is created: it cannot be changed later."));
   lay->addWidget(new QLabel(tr("Shot prefix:"), &dlg), 1, 0);
   lay->addWidget(shotPxFld, 1, 1);
 
@@ -7434,7 +7517,6 @@ void StoryboardPanel::onNumberingConfig() {
 
   // Apply changes
   cfg.style       = (NumberingConfig::Style)styleCB->currentIndex();
-  cfg.shotPrefix  = shotPxFld->text().trimmed().isEmpty() ? "sh" : shotPxFld->text().trimmed();
   cfg.seqPrefix   = seqPxFld->text().trimmed().isEmpty()  ? "sq" : seqPxFld->text().trimmed();
   cfg.step             = stepSB->value();
   cfg.padding          = padSB->value();
@@ -7871,7 +7953,9 @@ static void addLipSyncOption(QCheckBox *chk) {
 // La casella «importa gli asset del breakdown» dei due popup. Il nome dice
 // COSA fa e DA DOVE prende: «automatic import» direbbe quando e non cosa, e si
 // confonderebbe con le opzioni di organizzazione degli asset li' accanto.
-static bool g_ztoryExportAssets = false;
+// What the user last clicked in this session; -1 = never touched: the box is
+// then on by itself when a shot has a breakdown (Franco, 2026-12-23).
+static int g_ztoryExportAssets = -1;
 static bool g_ztoryExportReferences = false;
 
 // Under the assets' box: the Reference assets (guide videos and pictures for
@@ -7887,8 +7971,17 @@ static QCheckBox *addReferenceImportOption(QCheckBox *assetsChk, QWidget *parent
   return chk;
 }
 
-static void addAssetImportOption(QCheckBox *chk) {
-  chk->setChecked(g_ztoryExportAssets);
+static void addAssetImportOption(QCheckBox *chk, const QSet<QString> &shots) {
+  bool on = g_ztoryExportAssets == 1;
+  if (g_ztoryExportAssets < 0)
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots())
+      if (!ps.breakdown.isEmpty() && shots.contains(ps.uuid)) {
+        on = true;
+        break;
+      }
+  chk->setChecked(on);
+  QObject::connect(chk, &QCheckBox::clicked,
+                   [](bool checked) { g_ztoryExportAssets = checked ? 1 : 0; });
   chk->setToolTip(QObject::tr(
       "Each exported shot is born with the assets its breakdown lists: "
       "characters as sub-scenes, props and backgrounds as levels.\n"
@@ -7934,6 +8027,8 @@ static bool ztoryConfirmShotAssets(QWidget *parent, const QStringList &uuids,
   // NIENTE. Dirlo prima, perche' un'opzione che non fa niente in silenzio e'
   // peggio di un errore — l'utente resta convinto di avere gli asset dentro.
   if (checks.isEmpty()) {
+    // Ticked by itself, not by the user: nothing was promised, no question.
+    if (g_ztoryExportAssets < 0) return true;
     QString msg = QObject::tr(
         "None of the shots being exported has anything in its breakdown, so "
         "there is nothing to import.");
@@ -8222,6 +8317,23 @@ void StoryboardPanel::onLipSyncShots() {
 
 //-----------------------------------------------------------------------------
 
+// The name of a shot's exported scene, without extension: SEQ_SHOT
+// («sq01_sh010»), or SHOT alone without a sequence. Not the naming pattern:
+// the scene is one for all the tasks, and task and version go on the render.
+static QString shotSceneName(const ShotData &sd) {
+  QString seqLabel;
+  for (const SequenceData &seq : ZtoryModel::instance()->sequences())
+    if (seq.uuid == sd.sequenceId) {
+      seqLabel = seq.label.trimmed();
+      break;
+    }
+  const QString shotLabel = sd.label().trimmed();
+  if (shotLabel.isEmpty() && seqLabel.isEmpty()) return "shot_";
+  return seqLabel.isEmpty() ? shotLabel : seqLabel + "_" + shotLabel;
+}
+
+//-----------------------------------------------------------------------------
+
 void StoryboardPanel::onExportShots() {
   // Exports work on a locked storyboard too, entering shots if they must.
   ZtoryStoryboardLock::SaveBypass exporting;
@@ -8236,7 +8348,7 @@ void StoryboardPanel::onExportShots() {
 
   // ── Dialog ───────────────────────────────────────────────────────────────
   QDialog dlg(this);
-  dlg.setWindowTitle(tr("Export Shots as Scenes"));
+  dlg.setWindowTitle(tr("Export Shots as TNZ"));
   dlg.setMinimumWidth(520);
   auto *lay = new QVBoxLayout(&dlg);
   lay->setSpacing(8);
@@ -8264,13 +8376,6 @@ void StoryboardPanel::onExportShots() {
   // is picked here — the task belongs only to the render/clip name (Output
   // Settings → "Name from project pattern"). On export the shot's tasks advance
   // Todo→Ready; on first open of the shot scene they advance Ready→Wip.
-
-  // Version
-  auto *verSpin = new QSpinBox(&dlg);
-  verSpin->setRange(1, 99);
-  verSpin->setValue(1);
-  verSpin->setPrefix("v");
-  form->addRow(tr("Version:"), verSpin);
 
   // Range
   auto *rangeRow = new QHBoxLayout();
@@ -8311,7 +8416,10 @@ void StoryboardPanel::onExportShots() {
 
   auto *assetsChk = new QCheckBox(
       tr("Import each shot's assets from the breakdown"), &dlg);
-  addAssetImportOption(assetsChk);
+  QSet<QString> boardShots;
+  for (const auto &shot : m_shots)
+    if (shot.data) boardShots.insert(shot.data->uuid);
+  addAssetImportOption(assetsChk, boardShots);
   form->addRow(QString(), assetsChk);
   QCheckBox *refsChk = addReferenceImportOption(assetsChk, &dlg);
   form->addRow(QString(), refsChk);
@@ -8327,37 +8435,10 @@ void StoryboardPanel::onExportShots() {
   QObject::connect(bbox, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
   QObject::connect(bbox, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
 
-  // Model A: the exported .tnz is a single scene reused across pipeline steps,
-  // so the shot file name must NOT carry the {TASK} token (the task belongs only
-  // to the render/clip name, set later from Output Settings). Strip {TASK} and a
-  // neighbouring separator from the project pattern.
-  QString exportPattern = model->namingPattern();
-  if (exportPattern.isEmpty())
-    exportPattern = "{PROD}_{SEASON}_{EP}_{SEQ}_{SHOT}_{TASK}_V{VER:02}";
-  exportPattern.remove(QRegularExpression(
-      R"((?:[_\-.]\{TASK(?::\d+)?\})|(?:\{TASK(?::\d+)?\}[_\-.])|\{TASK(?::\d+)?\})"));
-
-  // Update preview whenever relevant fields change
-  auto updatePreview = [&] {
-    if (m_shots.empty()) return;
-    const ShotData &sd = *m_shots[0].data;
-    QString seqLabel;
-    for (const SequenceData &seq : model->sequences())
-      if (seq.uuid == sd.sequenceId) { seqLabel = seq.label; break; }
-    QMap<QString,QString> tok;
-    tok["PROD"]   = model->production();
-    tok["CODE"]   = model->effectiveCode();  // derived when never filled in
-    tok["SEASON"] = model->season();
-    tok["EP"]     = model->episode();
-    tok["SEQ"]    = seqLabel;
-    tok["SHOT"]   = sd.label();
-    tok["VER"]    = QString::number(verSpin->value());
-    previewLabel->setText(
-        ZtoryModel::resolvePattern(exportPattern, tok) + ".tnz  (first shot)");
-  };
-  QObject::connect(verSpin, qOverload<int>(&QSpinBox::valueChanged),
-                   [&](int) { updatePreview(); });
-  updatePreview();
+  // The name the file will really have: it used to be composed from the naming
+  // pattern, which the exported scenes do not follow.
+  previewLabel->setText(shotSceneName(*m_shots[0].data) +
+                        tr(".tnz  (first shot)"));
 
   if (dlg.exec() != QDialog::Accepted) return;
 
@@ -8377,7 +8458,6 @@ void StoryboardPanel::onExportShots() {
   opts.importAssets    = assetsChk->isChecked();
   opts.importReferences = opts.importAssets && refsChk->isChecked();
   g_ztoryExportLipSync = opts.lipSync;
-  g_ztoryExportAssets  = opts.importAssets;
   g_ztoryExportReferences = refsChk->isChecked();
 
   // Il controllo degli asset viene PRIMA di toccare il disco: chi si ferma per
@@ -8392,7 +8472,7 @@ void StoryboardPanel::onExportShots() {
   int fail = 0;
   const TFilePath outDir(dirEdit->text().trimmed().toStdWString());
   QList<TFilePath> exported =
-      exportShotScenesToDir(indices, outDir, verSpin->value(), opts, fail);
+      exportShotScenesToDir(indices, outDir, opts, fail);
   dumpExportLog(outDir);
 
   QString msg =
@@ -8404,7 +8484,7 @@ void StoryboardPanel::onExportShots() {
 //-----------------------------------------------------------------------------
 
 QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
-    const QList<int> &indices, const TFilePath &outDirFp, int version,
+    const QList<int> &indices, const TFilePath &outDirFp,
     const ShotExportOptions &opts, int &fail,
     QHash<QString, QList<QPair<TFilePath, TFilePath>>> *assetCopies) {
   const bool writeLink = opts.writeLink;
@@ -8432,8 +8512,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
 
   if (!TFileStatus(outDirFp).doesExist()) TSystem::mkDir(outDirFp);
 
-  (void)version;  // exported .tnz name uses the shot convention, not a version
-
   // The project's mouth maps by file name: scanned once for the whole export,
   // not once per shot (copyMouthMapsIntoShot).
   QHash<QString, TFilePath> mouthMapIndex;
@@ -8443,17 +8521,7 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     if (i < 0 || i >= (int)m_shots.size()) { fail++; continue; }
     const ShotData &sd = *m_shots[i].data;
 
-    // The exported .tnz follows the shot naming convention: SEQ_SHOT (e.g.
-    // "sq01_sh010") or just SHOT ("sh010") when the shot has no sequence. The
-    // full production naming pattern is NOT used here — with empty tokens it
-    // produced malformed names full of stray separators (e.g. "_01___sh010_V01").
-    QString seqLabel;
-    for (const SequenceData &seq : model->sequences())
-      if (seq.uuid == sd.sequenceId) { seqLabel = seq.label; break; }
-    const QString shotLbl = sd.label().trimmed();
-    const QString seqLbl  = seqLabel.trimmed();
-    QString baseName = seqLbl.isEmpty() ? shotLbl : (seqLbl + "_" + shotLbl);
-    if (baseName.isEmpty()) baseName = "shot_" + sd.label();
+    const QString baseName = shotSceneName(sd);
     TFilePath outPath = outDirFp + TFilePath(baseName.toStdString() + ".tnz");
     // Where the shot WILL live, which names its folder (+extras/<shot>/).
     // The export to a new project saves first into a staging folder
@@ -8509,7 +8577,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     // nella sotto-scena CONDIVISA con lo storyboard e vanno tolte dopo il
     // salvataggio.
     ZtoryImportedAssets imported;
-    int undoBefore = TUndoManager::manager()->getHistoryCount();
     if (opts.importAssets && childXsh && !sd.uuid.isEmpty()) {
       imported = ztoryImportShotAssets(sd.uuid, childXsh, shotScene,
                                        opts.importReferences);
@@ -8691,15 +8758,6 @@ QList<TFilePath> StoryboardPanel::exportShotScenesToDir(
     // storyboard, dove non e' mai stato messo da nessuno.
     for (TXshLevel *lv : imported.levels)
       if (lv) scene->getLevelSet()->removeLevel(lv);
-    // L'import passa dalle funzioni di caricamento di Tahoma, che scrivono
-    // nella cronologia degli annullamenti. Le colonne pero' le abbiamo appena
-    // tolte a mano: un annullamento le rimetterebbe in uno storyboard che non
-    // le ha mai avute. Si toglie dalla cronologia cio' che l'import ci ha
-    // messo.
-    if (opts.importAssets) {
-      const int added = TUndoManager::manager()->getHistoryCount() - undoBefore;
-      if (added > 0) TUndoManager::manager()->popUndo(added);
-    }
     // Drop the trimmed-audio levels from the storyboard scene's cast (the wav
     // files stay on disk — they are the exported shots' audio assets).
     for (TXshLevel *lv : injectedLevels)
@@ -8939,12 +8997,6 @@ void StoryboardPanel::onExportShotsToProject() {
   auto *shotsForm = new QFormLayout(shotsBox);
   shotsForm->setLabelAlignment(Qt::AlignRight);
 
-  auto *verSpin = new QSpinBox(shotsBox);
-  verSpin->setRange(1, 99);
-  verSpin->setValue(1);
-  verSpin->setPrefix("v");
-  shotsForm->addRow(tr("Version:"), verSpin);
-
   auto *rangeRow   = new QHBoxLayout();
   auto *allRadio   = new QRadioButton(tr("All shots"), shotsBox);
   auto *selRadio   = new QRadioButton(tr("Selected"), shotsBox);
@@ -8993,7 +9045,10 @@ void StoryboardPanel::onExportShotsToProject() {
 
   auto *assetsChk = new QCheckBox(
       tr("Import each shot's assets from the breakdown"), shotsBox);
-  addAssetImportOption(assetsChk);
+  QSet<QString> boardShots;
+  for (const auto &shot : m_shots)
+    if (shot.data) boardShots.insert(shot.data->uuid);
+  addAssetImportOption(assetsChk, boardShots);
   shotsForm->addRow(QString(), assetsChk);
   QCheckBox *refsChk = addReferenceImportOption(assetsChk, shotsBox);
   shotsForm->addRow(QString(), refsChk);
@@ -9109,10 +9164,9 @@ void StoryboardPanel::onExportShotsToProject() {
   opts.importAssets    = assetsChk->isChecked();
   opts.importReferences = opts.importAssets && refsChk->isChecked();
   g_ztoryExportLipSync = opts.lipSync;
-  g_ztoryExportAssets  = opts.importAssets;
   g_ztoryExportReferences = refsChk->isChecked();
   QList<TFilePath> staged = exportShotScenesToDir(
-      indices, stagingDir, verSpin->value(), opts, fail, &assetCopies);
+      indices, stagingDir, opts, fail, &assetCopies);
   if (staged.isEmpty()) {
     QApplication::restoreOverrideCursor();
     QMessageBox::warning(this, tr("Export Shots to New Project"),
@@ -9856,8 +9910,7 @@ void StoryboardPanel::onExportAnimatic() {
   kitsuUploadCheck->setVisible(ZtoryModel::instance()->useKitsu());
   kitsuUploadCheck->setToolTip(
       tr("After exporting one clip per shot, upload each clip to its shot's task\n"
-         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA;\n"
-         "a task already Done keeps its status.\n"
+         "on Kitsu (matched by shot name + {TASK} code) and set it to WFA.\n"
          "Requires 'One clip per shot' and a project linked to Kitsu."));
   kitsuUploadCheck->setEnabled(false);
   connect(radioEach, &QRadioButton::toggled, kitsuUploadCheck,
@@ -10175,6 +10228,7 @@ void StoryboardPanel::onExportAnimatic() {
       onlySelected ? selectedShots() : std::vector<int>();
   if (onlySelected && chosenShots.empty()) return;
   QStringList exportedClips;
+  QStringList staleClips;  // the file there is from an earlier export
   QString outDir = folderEdit->text();
   // Read once: while the shots render, the dialog's poll copies each shot's
   // output path into nameEdit, and the .fcpxml took the last shot's name
@@ -10382,10 +10436,18 @@ void StoryboardPanel::onExportAnimatic() {
       // Block until this shot's render completes.  A timeout guards against the
       // pathological case where a render never signals completion (e.g. it
       // failed to start) so the export can never wedge the UI permanently.
+      const QString clipFile = QDir(outDir).filePath(fname);
+      const QFileInfo oldClip(clipFile);
+      const QDateTime oldTime =
+          oldClip.exists() ? oldClip.lastModified() : QDateTime();
+      bool rendered = false;  // false = timed out
       QEventLoop renderLoop;
       QMetaObject::Connection conn =
           connect(ZtoryModel::instance(), &ZtoryModel::renderFinished,
-                  &renderLoop, &QEventLoop::quit);
+                  &renderLoop, [&renderLoop, &rendered]() {
+                    rendered = true;
+                    renderLoop.quit();
+                  });
       QTimer renderTimeout;
       renderTimeout.setSingleShot(true);
       connect(&renderTimeout, &QTimer::timeout, &renderLoop, &QEventLoop::quit);
@@ -10393,12 +10455,22 @@ void StoryboardPanel::onExportAnimatic() {
       // The frames' fx trees are built inside MI_Render: visibility can go back.
       for (TXshColumn *column : hiddenCols) column->setPreviewVisible(true);
       renderTimeout.start(30 * 60 * 1000);  // 30-min safety cap per shot
-      renderLoop.exec();
+      if (!rendered && ztoryOutputRenderStarted()) renderLoop.exec();
       disconnect(conn);
-      const QString clipFile = QDir(outDir).filePath(fname);
-      if (QFileInfo::exists(clipFile)) exportedClips << clipFile;
+      // Only a clip written by THIS render: after a failed one, the file of an
+      // earlier export was still there and went to Kitsu as new.
+      const QFileInfo newClip(clipFile);
+      if (rendered && newClip.exists() && newClip.lastModified() != oldTime)
+        exportedClips << clipFile;
+      else if (oldTime.isValid())  // never set for an image sequence
+        staleClips << shotNum;
     }
   }
+
+  if (!staleClips.isEmpty())
+    DVGui::warning(tr("Not rendered: %1.\nThe clip in the folder is from an "
+                      "earlier export.")
+                       .arg(staleClips.join(", ")));
 
   // DaVinci/NLE handoff: write an FCPXML referencing the per-shot clips (the
   // same naming as the per-shot render), in shot order with cumulative offsets.
@@ -10555,6 +10627,13 @@ void StoryboardPanel::onExportAnimatic() {
           noId ? tr("No clips uploaded — matched shots aren't on Kitsu yet "
                     "(push shots first).")
                : tr("No clips matched a shot name."));
+    } else if (KitsuClient::instance()->isUploading()) {
+      QMessageBox::warning(
+          this, tr("Upload to Kitsu"),
+          tr("Another upload to Kitsu is still running, so these clips were "
+             "not sent. They are in:\n%1\n\nWhen it ends, send them from the "
+             "tracker with «Upload shot previews».")
+              .arg(outDir));
     } else {
       // The local status follows each clip as Kitsu takes it (KitsuClient).
       // Un riquadro che segue il caricamento invece di un avviso che si chiude

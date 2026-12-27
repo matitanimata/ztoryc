@@ -11,6 +11,7 @@
 #include "viewerpane.h"
 
 #include <deque>
+#include <map>
 #include <utility>
 
 #include <QWidget>
@@ -375,6 +376,8 @@ struct Shot {
   int  currentShotIndex() const;
   void detectAndUpdatePanels(int shotIdx);
   void recountDriftedPanels();
+  // By shot: column length and panels' sum after the last recount.
+  std::map<const ShotData *, std::pair<int, int>> m_recountTried;
   // After a shot operation: bring m_shots in line with the scene's shot
   // columns by IDENTITY (the sub-scene each one exposes) — keep, move, add,
   // drop — instead of rebuilding the whole Board. false = not attempted
@@ -559,7 +562,7 @@ private:
   // machinery won't copy on its own (+extras/+drawings levels). The caller
   // copies these into the destination project after import.
   QList<TFilePath> exportShotScenesToDir(
-      const QList<int> &indices, const TFilePath &outDirFp, int version,
+      const QList<int> &indices, const TFilePath &outDirFp,
       const ShotExportOptions &opts, int &fail,
       QHash<QString, QList<QPair<TFilePath, TFilePath>>> *assetCopies = nullptr);
 };

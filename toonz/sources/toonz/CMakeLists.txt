@@ -180,6 +180,7 @@ set(MOC_HEADERS
     ../stopmotion/stopmotionserial.h
     ../stopmotion/stopmotionlight.h
     ../stopmotion/gphotocam.h
+    ../stopmotion/fujiwificamera.h
     cameracapturelevelcontrol.h
     navtageditorpopup.h
     viewereventlogpopup.h
@@ -494,6 +495,8 @@ set(SOURCES
     ../stopmotion/stopmotionserial.cpp
     ../stopmotion/stopmotionlight.cpp
     ../stopmotion/gphotocam.cpp
+    ../stopmotion/fujiwificamera.cpp
+    ../stopmotion/fujisettingswidget.cpp
 	cameracapturelevelcontrol.cpp
     navtageditorpopup.cpp
     viewereventlogpopup.cpp
@@ -790,7 +793,9 @@ if(BUILD_ENV_APPLE)
             # copy_directory (which dereferences symlinks and copies target content).
             # Exclude profiles/users/ — user-specific data (favorites, layouts…)
             # can contain symlinks to large external folders (24+ GB observed).
-            COMMAND bash -c "rsync -a --delete --exclude='profiles/users/' \"${ZTORY_STUFF_TREE}/\" \"$<TARGET_FILE_DIR:Ztoryc>/../../ztorycstuff/\""
+            # Camera calibrations are written by the app into the bundle: without
+            # the exclude, --delete threw them away at every rebuild.
+            COMMAND bash -c "rsync -a --delete --exclude='profiles/users/' --exclude='library/camera calibration/*.xml' \"${ZTORY_STUFF_TREE}/\" \"$<TARGET_FILE_DIR:Ztoryc>/../../ztorycstuff/\""
             COMMENT "Bundling stuff → Ztoryc.app/ztorycstuff (ZTORYC_BUNDLE_STUFF=ON)"
         )
     endif()

@@ -16,9 +16,12 @@ git config --local core.hooksPath .githooks
 # delle regole per gli agenti restano sempre quelli di Ztoryc.
 git config --local merge.ours.driver true
 
-if ! command -v scanoss-py >/dev/null 2>&1; then
-  echo "NOTE: scanoss-py non installato: il pre-push saltera' la scansione licenze."
-  echo "      Installare con: pip install scanoss"
+# Confronto locale delle licenze: i sorgenti da confrontare (circa 900 MB) e
+# l'indice stanno fuori dal repo, dove dice ztoryc.licenseCorpus.
+if [[ -z "$(git config --get ztoryc.licenseCorpus || true)" ]]; then
+  echo "NOTE: confronto locale delle licenze non attivo. Per attivarlo (serve numpy):"
+  echo "      git config ztoryc.licenseCorpus /percorso/licence_corpus"
+  echo "      tools/license_check/update.sh"
 fi
 
 echo "Installed repository git safety hooks."

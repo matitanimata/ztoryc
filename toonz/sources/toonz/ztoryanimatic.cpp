@@ -1,6 +1,7 @@
 
 #include "ztorymaingate.h"  // kInsideShotColor
 #include "ztoryanimatic.h"
+#include "ztorypanelexclude.h"
 #include "ztorystoryboardlock.h"
 #include "toonzqt/ztorytheme.h"
 #include "ztorylightgizmo.h"
@@ -2633,22 +2634,32 @@ std::vector<ZtoryAnimaticTrack::PanelSpan> ZtoryAnimaticTrack::panelSpans(
   return spans;
 }
 
+int ZtoryAnimaticTrack::labelWidth() { return kLabelW; }
+
 bool ZtoryAnimaticTrack::panelEdgeAt(int mx, int *block, int *span) const {
   for (int bi = 0; bi < (int)m_blocks.size(); bi++) {
     const ShotBlock &b = m_blocks[bi];
     const int x0       = (int)(b.startFrameInMain * m_ppf);
     const int x1       = (int)((b.startFrameInMain + b.f1 - b.f0 + 1) * m_ppf);
     // The shot's own edges come first.
-    if (mx < x0 + 4 || mx > x1 - 7) continue;
+    if (mx < x0 + 3 || mx > x1 - 7) continue;
     const std::vector<PanelSpan> spans = panelSpans(b);
+    // The nearest one: the two edges of a very short panel are both in reach,
+    // and the first one found left its end impossible to catch. On the same
+    // pixel, the side of the mouse chooses.
+    int best = 5;
     for (int k = 1; k < (int)spans.size(); k++) {
-      const int x = (int)((b.startFrameInMain + spans[k].start) * m_ppf);
-      if (std::abs(mx - x) <= 4) {
+      int x = (int)((b.startFrameInMain + spans[k].start) * m_ppf);
+      // Under the shot's own edge it could not be reached: moved inside.
+      if (x1 - x0 >= 24) x = qBound(x0 + 5, x, x1 - 9);
+      const int dist = std::abs(mx - x);
+      if (dist < best || (dist == best && dist < 5 && mx >= x)) {
+        best   = dist;
         *block = bi;
         *span  = k;
-        return true;
       }
     }
+    if (best < 5) return true;
   }
   return false;
 }
@@ -2909,6 +2920,8 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *e) {
     int x = kLabelW + (int)(b.startFrameInMain * m_ppf);
     int w = (int)(duration * m_ppf);
     int h = height() - 4;
+    // Out of the repainted part: nothing of this block to draw.
+    if (x - 4 > e->rect().right() || x + w + 4 < e->rect().left()) continue;
     bool selected = m_selectedCols.count(b.col) > 0;
     bool active   = (b.col == activeShotCol);
 
@@ -2984,6 +2997,23 @@ void ZtoryAnimaticTrack::paintEvent(QPaintEvent *e) {
     for (int k = 1; k < (int)spans.size(); k++) {
       const int sx = frameX(spans[k].start);
       if (sx - frameX(spans[k - 1].start) >= 4) p.drawLine(sx, 3, sx, h + 1);
+    }
+    // A panel too short for its two lines, between longer ones, looked gone
+    // (Franco, 2026-12-24): a solid mark in its place, at any zoom. Not where
+    // short panels follow one another: that is the comb left out above.
+    auto isShort = [&](int k) {
+      return frameX(spans[k].end) - frameX(spans[k].start) < 4;
+    };
+    for (int k = 0; k < (int)spans.size() && spans.size() > 1;) {
+      int last = k;
+      while (last < (int)spans.size() && isShort(last)) last++;
+      if (last > k && last - k <= 3 && last - k < (int)spans.size()) {
+        const int from = qMin(frameX(spans[k].start), x + w - 8);
+        const int upTo = frameX(spans[last - 1].end);
+        p.fillRect(qMax(from, x + 1), 3, qMax(3, upTo - from), h - 1,
+                   QColor(255, 255, 255, 230));
+      }
+      k = last + 1;
     }
 
     // Numero shot — to the right of the thumbnail when it fits whole;
@@ -3375,6 +3405,10 @@ void ZtoryAnimaticTrack::mousePressEvent(QMouseEvent *e) {
         m_dragPanelDur   = spans[edgeSpan - 1].end - spans[edgeSpan - 1].start;
         m_dragNextDur    = spans[edgeSpan].end - spans[edgeSpan].start;
         m_dragCutFrame   = b.startFrameInMain + spans[edgeSpan].start;
+        m_dragPanelMin   = ZtoryPanelExclude::minPanelFrames(
+            b.col, spans[edgeSpan - 1].subRow, m_dragMode == PanelRipple);
+        m_dragNextMin = ZtoryPanelExclude::minPanelFrames(
+            b.col, spans[edgeSpan].subRow, false);
         m_origStarts.clear();
         m_origDurations.clear();
         for (auto &sb : m_blocks) {
@@ -3548,8 +3582,10 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
     if (m_snapEnabled && !m_snapFrames.isEmpty())
       d = snapToTargets(m_dragCutFrame + d, m_ppf, m_snapFrames, true) -
           m_dragCutFrame;
-    d = qMax(d, 1 - m_dragPanelDur);  // each panel keeps one frame
-    if (m_dragMode == PanelRoll) d = qMin(d, m_dragNextDur - 1);
+    // Each panel stays a panel: see minPanelFrames.
+    d = qMax(d, qMin(0, m_dragPanelMin - m_dragPanelDur));
+    if (m_dragMode == PanelRoll)
+      d = qMin(d, qMax(0, m_dragNextDur - m_dragNextMin));
     m_dragPanelDelta = d;
     if (m_dragMode == PanelRipple) {  // the shot and the next ones follow
       int nextStart = -1;
@@ -3704,7 +3740,7 @@ void ZtoryAnimaticTrack::mouseMoveEvent(QMouseEvent *e) {
       }
     }
     int pb = -1, ps = -1;
-    if (cur == Qt::ArrowCursor && panelEdgeAt(mx, &pb, &ps)) {
+    if (panelEdgeAt(mx, &pb, &ps)) {  // before the shots, as the click does
       cur      = Qt::SplitHCursor;
       trimHint = tr("Roll the cut between two panels: one gets longer, the "
                     "other shorter, the shot keeps its length");
@@ -6813,7 +6849,7 @@ ZtoryAnimaticPanel::ZtoryAnimaticPanel(QWidget *parent, bool switchEnabled)
     return b;
   };
   QToolButton *exportShotsBtn =
-      makeExportBtn("ztoryc_export_shots", tr("Export Shots / Scene"));
+      makeExportBtn("ztoryc_export_shots", tr("Export Shots as TNZ"));
   QToolButton *exportAnimBtn =
       makeExportBtn("ztoryc_export_animatic", tr("Export Animatic"));
   connect(exportShotsBtn, &QToolButton::clicked, this, [this]() {
@@ -8881,31 +8917,11 @@ void ZtoryAnimaticPanel::onRazorRequested(int col, int splitFrame) {
       TUndoManager::manager()->add(
           new UndoAudioEdit(e.newIdx, e.before, aft, tr("Razor Audio")));
     }
-    // A piece shorter than the half of a dissolve it keeps: the dissolve
-    // shortens to fit, to twice the piece (Franco, 2026-12-21). Left as it
-    // was, a 1-frame shot carried a 12-frame dissolve — the picture was right,
-    // but the editing XML and the per-shot clips got a transition longer than
-    // their clip. Inside the same undo block: one ⌘Z takes back the cut.
-    const ZtoryModel *model = ZtoryModel::instance();
-    const int si1 = model->shotIndexForCol(col);
-    auto pieceLength = [mainXsh](int c) {
+    // Inside the same undo block: one ⌘Z takes back the cut and this.
+    for (int c : {col, newCol}) {
       int start = 0, length = 0;
       ZtoryShotOps::shotTrueSpan(mainXsh, c, start, length);
-      return length;
-    };
-    if (si1 > 0) {
-      TXsheet *sub1    = ZtoryShotOps::columnSubXsheet(mainXsh, col);
-      const int half   = sub1 ? ZtoryShotOps::xdInHeadOffset(sub1) : 0;
-      const int length = pieceLength(col);
-      if (half > length && length > 0)
-        onTransitionChanged(model->shot(si1 - 1).xsheetColumn, col, 2 * length);
-    }
-    if (si1 >= 0 && si1 + 2 < model->shotCount()) {
-      TXsheet *sub2    = ZtoryShotOps::columnSubXsheet(mainXsh, newCol);
-      const int half   = sub2 ? ZtoryShotOps::xdOutTailCount(sub2) : 0;
-      const int length = pieceLength(newCol);
-      if (half > length && length > 0)
-        onTransitionChanged(newCol, model->shot(si1 + 2).xsheetColumn, 2 * length);
+      fitDissolvesToLength(c, length);
     }
   }
 
@@ -9045,10 +9061,6 @@ TUndo *syncShotOutMark(ToonzScene *scene, int col, int newDuration);
 // animatic duration.  resequenceXsheet() re-packs the columns afterwards.
 void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB) {
   if (ZtoryStoryboardLock::refuseShotEdit()) return;  // locked: export only
-  StoryboardPanel *board = findBoardPanel();
-  ZtoryBoardSnap before;
-  before = ztoryCaptureShotSnapshot();  // from the model (step 6)
-
   TApp *app = TApp::instance();
   ToonzScene *scene = app->getCurrentScene()->getScene();
   if (!scene) return;
@@ -9057,13 +9069,27 @@ void ZtoryAnimaticPanel::onRollEdit(int colA, int newDurA, int colB, int newDurB
 
   // Fit Last Panel: both shots of the roll change length at their END (the
   // cells are added/removed at the tail of each column), so both last panels
-  // follow.  Shared copies are asked about BEFORE anything changes.
+  // follow.  Shared copies are asked about BEFORE anything changes, the
+  // dissolves included: Cancel on the second shot used to leave the first
+  // one's dissolve shortened.
   bool fitA = m_fitLastPanel, fitB = m_fitLastPanel;
-  if ((fitA && !resolveSharedShotForFit(xsh, colA, &fitA)) ||
-      (fitB && !resolveSharedShotForFit(xsh, colB, &fitB))) {
+  bool cloneA = false, cloneB = false;
+  if ((fitA && !askSharedShotForFit(xsh, colA, &fitA, &cloneA)) ||
+      (fitB && !askSharedShotForFit(xsh, colB, &fitB, &cloneB,
+                                    cloneA ? colA : -1))) {
     m_track->refreshFromScene();  // the dragged seam goes back
     return;
   }
+
+  // Before the snapshot: the dissolve has an undo step of its own.
+  std::unique_ptr<TUndoScopedBlock> dissolveUndo;  // closed at the end
+  fitDissolvesToLength(colA, newDurA, &dissolveUndo);
+  fitDissolvesToLength(colB, newDurB, &dissolveUndo);
+  StoryboardPanel *board = findBoardPanel();
+  ZtoryBoardSnap before  = ztoryCaptureShotSnapshot();  // from the model (step 6)
+  // After it: undoing the roll gives the shared sub-scene back.
+  if (cloneA) ZtoryShotOps::makeShotIndependent(xsh, colA);
+  if (cloneB) ZtoryShotOps::makeShotIndependent(xsh, colB);
 
   // Helper lambda: resize column to newDur frames
   auto resizeCol = [&](int col, int newDur) {
@@ -9528,6 +9554,86 @@ bool ZtoryAnimaticPanel::resolveSharedShotsForDissolve(
   return true;
 }
 
+namespace {
+// The texts of a shot one after the other, however its panels share them.
+QStringList allTexts(const std::vector<PanelData> &panels) {
+  QStringList out;
+  for (QString PanelData::*field :
+       {&PanelData::dialog, &PanelData::action, &PanelData::notes}) {
+    QStringList lines;
+    for (const PanelData &p : panels)
+      if (!(p.*field).trimmed().isEmpty()) lines << (p.*field).trimmed();
+    out << lines.join('\n');
+  }
+  return out;
+}
+
+// The last step undone with a dissolve that was shortened to fit. While the
+// others are undone one by one, the shot is long again and the dissolve still
+// short: a panel can fall out of the count and join the one before it. Here
+// both are back, and the panels go back too. Nothing to redo: the caller's own
+// step brings the final state.
+class UndoJoinedPanels final : public TUndo {
+  ZtoryBoardSnap m_before;
+
+public:
+  explicit UndoJoinedPanels(ZtoryBoardSnap before)
+      : m_before(std::move(before)) {}
+  void undo() const override {
+    const ZtoryBoardSnap now = ztoryCaptureShotSnapshot();
+    if (now.size() != m_before.size()) return;
+    ZtoryBoardSnap left = m_before;
+    bool joined         = false;
+    for (size_t i = 0; i < now.size(); i++) {
+      const std::vector<PanelData> &is  = now[i].data.panels;
+      const std::vector<PanelData> &was = m_before[i].data.panels;
+      if (is.size() >= was.size()) continue;
+      joined = true;
+      // The same texts, only put together: not something written later, which
+      // UndoBoardState would keep where it is now.
+      if (allTexts(is) == allTexts(was)) left.shots[i].data.panels = is;
+    }
+    if (joined) UndoBoardState(nullptr, QString(), m_before, left).undo();
+  }
+  void redo() const override {}
+  int getSize() const override { return sizeof(*this); }
+};
+}  // namespace
+
+// A shot about to be (or just made) shorter than the half of a dissolve it
+// keeps: the dissolve shortens to fit, to twice the shot (Franco, 2026-12-21).
+// Left as it was, a 1-frame shot carried a 12-frame dissolve: the editing XML
+// and the per-shot clips got a transition longer than their clip, and the Board
+// kept counting panels that could not match the shot's length.
+// With `block` (opened only if a dissolve changes) nothing is asked: a dissolve
+// between shots that share their sub-scene is left alone.
+void ZtoryAnimaticPanel::fitDissolvesToLength(
+    int col, int newLength, std::unique_ptr<TUndoScopedBlock> *block) {
+  ZtoryModel *model = ZtoryModel::instance();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXsheet *top      = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
+  const int si      = model->shotIndexForCol(col);
+  TXsheet *sub      = top ? ZtoryShotOps::columnSubXsheet(top, col) : nullptr;
+  if (!sub || si < 0 || newLength < 1) return;
+  auto shorten = [&](int colA, int colB) {
+    if (block) {
+      if (!ZtoryShotOps::sharedCopiesOf(top, colA).empty() ||
+          !ZtoryShotOps::sharedCopiesOf(top, colB).empty())
+        return;
+      if (!*block) block->reset(new TUndoScopedBlock);
+    }
+    // Added before the dissolve's own step, so undone after it.
+    TUndoManager::manager()->add(
+        new UndoJoinedPanels(ztoryCaptureShotSnapshot()));
+    onTransitionChanged(colA, colB, 2 * newLength);
+  };
+  if (si > 0 && ZtoryShotOps::xdInHeadOffset(sub) > newLength)
+    shorten(model->shot(si - 1).xsheetColumn, col);
+  if (si + 1 < model->shotCount() &&
+      ZtoryShotOps::xdOutTailCount(sub) > newLength)
+    shorten(col, model->shot(si + 1).xsheetColumn);
+}
+
 // Replay a transition change during undo/redo without registering a new undo.
 void ZtoryAnimaticPanel::undoRedoTransition(int colA, int colB, int frames) {
   m_suppressTransitionUndo = true;
@@ -9899,8 +10005,20 @@ public:
 // On return *fit says whether to touch the panel at all.
 bool ZtoryAnimaticPanel::resolveSharedShotForFit(TXsheet *mainXsh, int col,
                                                  bool *fit) {
-  *fit = true;
-  const std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  bool clone = false;
+  if (!askSharedShotForFit(mainXsh, col, fit, &clone)) return false;
+  return !clone || ZtoryShotOps::makeShotIndependent(mainXsh, col);
+}
+
+// Only asks. `leaving`: a copy that is about to be cloned away, not counted.
+bool ZtoryAnimaticPanel::askSharedShotForFit(TXsheet *mainXsh, int col,
+                                             bool *fit, bool *clone,
+                                             int leaving) {
+  *fit   = true;
+  *clone = false;
+  std::vector<int> copies = ZtoryShotOps::sharedCopiesOf(mainXsh, col);
+  copies.erase(std::remove(copies.begin(), copies.end(), leaving),
+               copies.end());
   if (copies.empty()) return true;
   QMessageBox box(this);
   box.setIcon(QMessageBox::Warning);
@@ -9918,8 +10036,10 @@ bool ZtoryAnimaticPanel::resolveSharedShotForFit(TXsheet *mainXsh, int col,
   QPushButton *cancelBtn = box.addButton(QMessageBox::Cancel);
   box.setDefaultButton(cloneBtn);
   box.exec();
-  if (box.clickedButton() == cloneBtn)
-    return ZtoryShotOps::makeShotIndependent(mainXsh, col);
+  if (box.clickedButton() == cloneBtn) {
+    *clone = true;
+    return true;
+  }
   if (box.clickedButton() == onlyBtn) {
     *fit = false;
     return true;
@@ -9937,6 +10057,10 @@ void ZtoryAnimaticPanel::onShotDurationChanged(int col, int newF1) {
   // to bypass via any other code path or future regression.  A user reported
   // "adjusted scene length and everything disappeared" on Windows.
   if (newF1 < 0) return;
+
+  // Before the snapshot: the dissolve has an undo step of its own.
+  std::unique_ptr<TUndoScopedBlock> dissolveUndo;  // closed at the end
+  fitDissolvesToLength(col, newF1 + 1, &dissolveUndo);
 
   StoryboardPanel *board = findBoardPanel();
   ZtoryBoardSnap before;
@@ -10045,8 +10169,14 @@ bool ZtoryAnimaticPanel::rollPanelCut(int col, int panel, int delta) {
   if (!mainXsh || si < 0 || delta == 0) return false;
   const std::vector<PanelData> panels = m->shot(si).panels;
   if (panel < 0 || panel + 1 >= (int)panels.size()) return false;
-  // Each side keeps at least one frame.
-  if (panels[panel].duration + delta < 1 || panels[panel + 1].duration - delta < 1)
+  // Each side stays a panel.
+  if ((delta < 0 &&
+       panels[panel].duration + delta <
+           ZtoryPanelExclude::minPanelFrames(col, panels[panel].startFrame,
+                                             false)) ||
+      (delta > 0 && panels[panel + 1].duration - delta <
+                        ZtoryPanelExclude::minPanelFrames(
+                            col, panels[panel + 1].startFrame, false)))
     return false;
   if (!mainColumnChildLevel(mainXsh, col)) return false;
 
@@ -10102,11 +10232,26 @@ bool ZtoryAnimaticPanel::changePanelDuration(int col, int panel,
   TXsheet *mainXsh  = scene ? scene->getChildStack()->getTopXsheet() : nullptr;
   const int si      = m->shotIndexForCol(col);
   if (!mainXsh || si < 0 || newDuration < 1) return false;
-  const std::vector<PanelData> panels = m->shot(si).panels;
-  if (panel < 0 || panel >= (int)panels.size()) return false;
-  const int delta = newDuration - panels[panel].duration;
+  if (panel < 0 || panel >= (int)m->shot(si).panels.size()) return false;
+  const int duration = m->shot(si).panels[panel].duration;
+  if (newDuration < duration)  // not so short that it stops being a panel
+    newDuration = std::min(
+        duration, std::max(newDuration,
+                           ZtoryPanelExclude::minPanelFrames(
+                               col, m->shot(si).panels[panel].startFrame,
+                               true)));
+  const int delta = newDuration - duration;
   if (delta == 0 || !mainColumnChildLevel(mainXsh, col)) return false;
 
+  // Before the snapshot and the panels: a shorter incoming dissolve moves them.
+  std::unique_ptr<TUndoScopedBlock> dissolveUndo;  // closed at the end
+  int shotStart = 0, shotLength = 0;
+  if (delta < 0 &&
+      ZtoryShotOps::shotTrueSpan(mainXsh, col, shotStart, shotLength))
+    fitDissolvesToLength(col, std::max(1, shotLength + delta), &dissolveUndo);
+
+  const std::vector<PanelData> panels = m->shot(si).panels;
+  if (panel >= (int)panels.size()) return false;  // recounted just above
   ZtoryBoardSnap before   = ztoryCaptureShotSnapshot();
   std::vector<int> copies;
   if (!askAboutCopies(mainXsh, col, &copies)) return false;

@@ -100,7 +100,9 @@ public:
   QComboBox *m_numberingStyleCB;
   QSpinBox *m_numberingStepSB;
   QLineEdit *m_seqPrefixFld;
-  QLineEdit *m_shotPrefixFld;
+  QComboBox *m_shotPrefixCB;  // sh / sc, or a typed one: fixed after creation
+  void updateNumberingExamples();
+  void proposeShotPrefix();
   QSpinBox *m_numPaddingSB;
   QSpinBox *m_startNumberSB;
   QSpinBox *m_initialShotCountSB;
@@ -149,6 +151,8 @@ protected:
                          int &yres, double &fx, double &fy, QString &xoffset,
                          QString &yoffset, double &ar, bool forCleanup = false);
   void updateProjectCB();
+  // false: the open scene was kept
+  bool openScene(const QString &path, bool updateRecentFile);
   void setupProjectChange();
 
 public slots:

@@ -34,6 +34,12 @@ void excludeHiddenColumns(QWidget *parent);
 // keys and marks (storyboardpanel.cpp). 0 = it cannot be read.
 int countPanels(int mainCol);
 
+// The shortest a panel can get and still be one: 1, or 2 for a panel that only
+// a key opens (3 with more keys inside), because a key right before another
+// change closes what comes before it and opens nothing. startRow: the sub-scene
+// row it starts on. ripple: the shot gets shorter with the panel.
+int minPanelFrames(int mainCol, int startRow, bool ripple);
+
 // True when the header must show the symbol.
 bool showsSymbol(const TXshColumn *column);
 void drawSymbol(QPainter &p, const QRect &rect, const QColor &color);

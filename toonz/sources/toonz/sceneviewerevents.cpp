@@ -790,7 +790,11 @@ void SceneViewer::onMove(const TMouseEvent &event) {
     // grab screen picking for stop motion live view zoom
     if ((event.buttons() & Qt::LeftButton) &&
         StopMotion::instance()->isPickLiveViewZoom()) {
-      StopMotion::instance()->makeZoomPoint(pickPos);
+      // the Fujifilm focus point is chosen in camera coordinates
+      StopMotion::instance()->makeZoomPoint(
+          StopMotion::instance()->m_currentCameraType == CameraType::FujiWifi
+              ? m_drawCameraAff.inv() * (getViewMatrix() * pickPos)
+              : pickPos);
       return;
     }
 
@@ -1017,7 +1021,11 @@ void SceneViewer::onPress(const TMouseEvent &event) {
 
   // grab screen picking for stop motion live view zoom
   if (StopMotion::instance()->isPickLiveViewZoom()) {
-    StopMotion::instance()->makeZoomPoint(pickPos);
+    // the Fujifilm focus point is chosen in camera coordinates
+      StopMotion::instance()->makeZoomPoint(
+          StopMotion::instance()->m_currentCameraType == CameraType::FujiWifi
+              ? m_drawCameraAff.inv() * (getViewMatrix() * pickPos)
+              : pickPos);
     return;
   }
 

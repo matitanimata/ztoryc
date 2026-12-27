@@ -24,6 +24,7 @@
 #include "stopmotionserial.h"
 #include "stopmotionlight.h"
 #include "gphotocam.h"
+#include "fujiwificamera.h"
 
 #include "toonz/namebuilder.h"
 #include "toonz/txshsimplelevel.h"
@@ -52,7 +53,7 @@ public:
 
 enum ASPECT_RATIO { FOUR_THREE = 0, THREE_TWO, SIXTEEN_NINE, OTHER_RATIO };
 
-enum CameraType { None = 0, Web, CanonDSLR, GPhoto };
+enum CameraType { None = 0, Web, CanonDSLR, GPhoto, FujiWifi };
 
 class StopMotion : public QObject {  // Singleton
   Q_OBJECT
@@ -62,6 +63,9 @@ public:
     static StopMotion _instance;
     return &_instance;
   };
+  // Photos still coming from the Fuji camera. Does not create the instance: at
+  // startup this is asked before there is a scene, which the constructor needs.
+  static bool isFujiBusy();
 
 private:
   StopMotion();
@@ -102,6 +106,50 @@ public:
   Webcam* m_webcam;
   Canon* m_canon;
   GPhotoCam* m_gphotocam;
+  FujiWifiCamera* m_fuji;
+  QString m_fujiStatus;
+  // why the camera was lost: stays in the panel until another one connects
+  QString m_fujiError;
+  // width / height of the photos: the live view frame has black bands
+  double m_fujiAspect = 1.5;
+  // shots imported as previews, whose original is still on the camera card:
+  TDimensionD fujiFocusArea();
+  // one entry per shot, oldest first. An empty level means nothing to replace.
+  struct FujiPending {
+    std::wstring levelName;
+    TFrameId fid;
+    TFilePath fullResFile;
+    bool corrected = false;  // the preview had the lens distortion removed
+  };
+  std::vector<FujiPending> m_fujiPending;
+  int m_fujiBaseCount = 0;  // photos on the card before the first of them
+  // Originals some frame is waiting for. The list also holds photos that have no
+  // frame (test shots, retaken frames), only to keep their place on the card.
+  int getFujiPendingCount() {
+    int count = 0;
+    for (const FujiPending &pending : m_fujiPending)
+      if (!pending.fullResFile.isEmpty()) ++count;
+    return count;
+  }
+  // whether the frame still holds the small preview instead of the photo
+  bool isFujiPreviewFrame(TXshSimpleLevel *sl, const TFrameId &fid);
+  // the list is kept beside the scene, to fetch the originals another day
+  TFilePath fujiPendingFile();
+  void saveFujiPending();
+  void loadFujiPending();
+  // the scene the list belongs to, and what is known about the originals
+  ToonzScene *m_fujiPendingScene = nullptr;
+  cv::Mat m_fujiCamera, m_fujiDistortion, m_fujiNewCamera, m_fujiMapX,
+      m_fujiMapY;
+  cv::Size m_fujiCalibSize, m_fujiMapSize;
+  bool m_fujiUncorrected = false;  // an original kept its distortion
+  // counts the scenes opened: originals asked for in one must not land in another
+  int m_fujiSceneCount = 0, m_fujiDownloadScene = 0;
+  QHash<QString, bool> m_fujiPreviewFiles;
+  bool getFujiPreviews();
+  FujiWifiCamera *getFujiCamera() { return m_fuji; }
+  void setFujiPreviews(bool on);
+  void downloadFujiOriginals();
   StopMotionSerial* m_serial;
   StopMotionLight* m_light;
 
@@ -148,6 +196,12 @@ public:
     bool isValid   = false;
     bool isEnabled = false;
   } m_calibration;
+
+  // Fuji lens calibration. It is measured on the live view, but the previews
+  // and the photos are larger: it is scaled to whatever image it corrects.
+  void setFujiCalibration(const cv::Mat &camera, const cv::Mat &distortion,
+                          const cv::Mat &newCamera, const cv::Size &size);
+  bool fujiUndistort(TRaster32P &image);
 
   // files and frames
   void setXSheetFrameNumber(int frameNumber);
@@ -243,10 +297,17 @@ public:
   void saveTestXml(TFilePath testsXml, int number);
 
   bool isPickLiveViewZoom();
+  // picking a zoom area shows the live view alone; moving the Fuji focus point
+  // does not zoom, so the previous frame stays visible under it
+  bool isPickingZoomArea() {
+    return m_currentCameraType != CameraType::FujiWifi && isPickLiveViewZoom();
+  }
   bool isZooming();
   bool isLiveViewZoomReadyToPick();
   void makeZoomPoint(TPointD pickPos);
   TRect getZoomRect();
+  // the focus point of a Fujifilm camera, in camera coordinates
+  bool getFujiFocusSquare(TRectD &square, bool &inFocus, bool &failed);
   void toggleZoomPicking();
   void calculateZoomPoint();
   void setZoomPoint();
@@ -266,10 +327,17 @@ public slots:
   void onSceneSwitched();
   void onPlaybackChanged();
   void onCameraChanged(QString);
+  void onFujiStatus(QString status);
+  void onFujiPhoto(QByteArray jpeg, bool preview, int cardCount);
+  void onFujiOriginal(QByteArray jpeg);
+  void onFujiDownloadFinished(QString error);
+  void onFujiFailed(QString message);
 
 signals:
   // camera stuff
   void cameraChanged(QString);
+  void fujiStatusChanged(QString);
+  void fujiPendingChanged();
   void newCameraSelected(int);
   void webcamResolutionsChanged();
   void newWebcamResolutionSelected(int);

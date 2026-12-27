@@ -1,3 +1,123 @@
+## [2026-12-24] — 0.23.1: testi e task degli shot copiati, trim dei pannelli
+### Fixed
+- «Clone and Change» su una copia condivisa svuotava testi, task e uuid dello shot (solo 0.23.0).
+- Incollare uno shot con una dissolvenza univa i testi di altri shot nel primo pannello (solo 0.23.0).
+- Timeline: un pannello molto corto non si vedeva e non si riprendeva col mouse; ora e' una barretta bianca.
+- Un pannello aperto da una chiave non scende sotto 2 o 3 fotogrammi, o smetterebbe di essere un pannello.
+- Annulla di un taglio che accorcia anche la dissolvenza: i pannelli uniti tornano separati, con i loro testi.
+- Un contenuto piu' corto dello shot, con una dissolvenza, non apre piu' un pannello vuoto.
+### Added
+- Prova automatica `paneltrim`.
+- Sottotitoli EN/IT/ES sui sei video piu' vecchi del canale YouTube.
+### Notes
+- Review: `reviews/2026-12-24b_reviewer.md`, `2026-12-24b_license.md`.
+
+## [2026-12-24] — Rilascio 0.23.0 e due tutorial su YouTube
+
+Commit `38385dd18` … `569d6f730` (versione 0.23.0 in `635d04165`), con le due correzioni della CI (`3bd2c9312`, `fed55a2d6`).
+
+### Added
+- **Export degli shot: gli asset del breakdown entrano di base** (`f0a26e958`), con la prova automatica `breakdownexport`.
+- **Tutorial «Export», parte 2** (7:49): pubblicato da Franco su YouTube.
+- **Tutorial «Overview, Part 2»** (6:35: chiavi, tempi, scheletri, ZtoRig, lip sync): pubblicato, https://youtu.be/tNmw_X4V3u0,
+  con sottotitoli, titolo e descrizione in inglese, italiano e spagnolo.
+- Slide sulla pipeline (PowerPoint, 16 pagine), in `ManualiETutorial/` su Drive.
+- Confronto locale delle licenze nel pre-push (`c1195d97a`); kit per i tester della Fuji (`38385dd18`).
+### Modified
+- Export Shots as TNZ: nome vero del file, niente campo Version (`e4eecb96b`).
+### Fixed
+- La finestra delle scene buttava via le modifiche senza chiedere (`69256ce4b`).
+- Fuji: la scena non si cambia mentre arrivano le foto (`c5eb94a8e`); un originale non salvato resta in elenco (`908bcba47`).
+- Kitsu: un upload fermato nomina le clip rimaste (`68ac02212`).
+- **Export degli shot: lo storyboard tiene i suoi livelli** (`569d6f730`). L'export toglieva quelli che c'erano gia' e lasciava quelli
+  interni dei personaggi. Trovato dalla review prima del rilascio.
+### Notes
+- **CI macOS**: Intel corretta; Apple Silicon a volte resta senza macchina per mancanza di posti su GitHub: si rilancia.
+- **Release 0.23.0 pubblicata il 24/12**: Windows e Linux alle 10:44, macOS (Intel e Apple Silicon) alle 15:34, dopo tre rilanci
+  per mancanza di macchine GitHub. Firma verificata sui DMG montati, minimo macOS 15; sorgente di espeak-ng allegato a mano.
+- Note di rilascio definitive: `~/ZtorYc/RELEASE_NOTES_0.23.0.md`.
+- Dal 24/12 i tutorial hanno i sottotitoli anche in spagnolo (Franco).
+
+## [2026-12-23] — Prefisso degli shot a tendina, export «as TNZ»
+### Added
+- Alla creazione dello storyboard il prefisso degli shot e' una tendina `sh`/`sc` (o scritto a mano); un «?» spiega shot e scene.
+  Propone il prefisso gia' usato nel progetto.
+### Modified
+- Il prefisso si sceglie solo alla creazione: nelle opzioni di numerazione e' bloccato (cambiarlo rinominava tutti gli shot, e
+  anche su Kitsu al push dopo).
+- «Export Shots as TNZ» al posto di «Shots / Scenes» (`1b4887fdc`): finestra, menu e pulsanti di Board, Animatic e Monitor.
+### Notes
+- L'interfaccia dice sempre «Shot» (Franco, 23/12): la scelta della parola «Scene» non si fa.
+- Una scena resa storyboard da «Scene Type…» prende il prefisso del progetto (corretto in `1dc72c575`, vedi sotto).
+
+### Fixed (i tre punti della review del 23/12)
+- Prefisso proposto con le sequenze: da `sq01_sh010` esce `sh`, non `sq` (`1dc72c575`).
+- Prefisso, passo e blocco della numerazione non passano piu' da una scena a quella aperta dopo; uno storyboard vecchio senza
+  prefisso riprende quello dei suoi shot (`1dc72c575`).
+- Kitsu: se il controllo di una clip non riceve risposta si aspetta (circa 2 minuti); se resta ignoto, il messaggio finale nomina
+  lo shot (`94bce6aa9`).
+- Provati su copie e su ZTORYC-AI, solo su Mac. SCANOSS non eseguito: il servizio risponde «SUSPENDED» (HTTP 504).
+
+## [2026-12-22] — Stop motion con la Fuji X-E2 via Wi-Fi
+
+Commit `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`.
+
+### Added
+- Cattura con la Fuji X (Wi-Fi): live view, scatto, anteprime durante la ripresa e originali scaricati dopo.
+- Impostazioni dal pannello: tempo, diaframma, compensazione, ISO, simulazione pellicola, bilanciamento del bianco.
+- Fuoco: pulsante Focus, punto spostato cliccando sul live view, blocco, quadratino verde/rosso.
+- Bordo arancione sui fotogrammi che hanno ancora l'anteprima; elenco degli originali salvato accanto alla scena.
+
+### Fixed
+- Fotocamera persa: scritta nel pannello invece di una finestra che poteva aprirsi fuori vista e bloccare l'app.
+- Rifare un fotogramma DSLR non aggiornava il livello.
+
+### Notes
+- Collaudato da Franco sulla X-E2. Il significato dello stato di fuoco (1 riuscito, 2 fallito) e' venuto ascoltando
+  l'app Fuji sulla rete della fotocamera.
+- I due bloccanti della review sono corretti (`4b684e8d7`): foto vecchia dopo una ripresa rifatta (collaudato) e download a cavallo di un cambio scena (non collaudato). Vista una volta un'anteprima uguale alla precedente.
+- Mai compilato su Windows e Linux. Licenze OK, SCANOSS non eseguito (servizio sospeso).
+
+## [2026-12-22] — Ultimi punti della review prima della 0.23
+
+Commit `956414726`. Esce con la 0.23.
+
+### Fixed
+- **Kitsu, upload**: un secondo upload durante il primo non parte piu' (poteva mettere lo stato su un altro shot); un avviso lo dice.
+- **Kitsu che converte in coda**: Ztoryc aspetta l'esito fino a due minuti, cosi' una clip rotta non resta in WFA.
+- **Roll su una copia condivisa**: Cancel non lascia piu' la dissolvenza accorciata; con «Clone and Fit» ⌘Z rimette la copia condivisa.
+
+### Notes
+- Provato dall'app su copie e su ZTORYC-AI. Non provati: i due avvisi a schermo, il tempo massimo con un Kitsu che non risponde.
+
+## [2026-12-22] — Kitsu: clip rifiutata, il task torna com'era
+### Fixed
+- Una clip che Kitsu rifiuta non lascia piu' il task in WFA e non ferma gli altri shot (`0b9c52701`). Il riquadro dice il motivo per
+  ogni shot. Provato dall'app su ZTORYC-AI, anche col server in errore.
+
+## [2026-12-22] — Punti della review prima della 0.23, regole nuove per gli stati di Kitsu
+
+Commit `3623efe7a`, `1dfb302cf`, `b45c6aaa1`, `8ab61c774`, `0d7c9b0ba`, `594455603`, `ca4e33464`. Escono con la 0.23.
+
+### Modified
+- **Kitsu, clip caricata = sempre WFA** (`3623efe7a`, Franco): anche un task Done. Sostituisce «Done resta Done» del 21/12.
+- **Kitsu, stato cambiato da tutte e due le parti: vince il piu' recente** (`b45c6aaa1`, Franco); prima vinceva sempre
+  Kitsu. Vale per shot e asset, nel Sync e nell'invio immediato. Solo i cambi fatti a mano in Ztoryc hanno un'ora: contro
+  quelli automatici, o precedenti a questa versione, vince Kitsu. Il riepilogo del Sync conta i due casi.
+
+### Fixed
+- **Upload**: una clip che Kitsu non riesce a leggere risultava caricata; ora il messaggio nomina gli shot rimasti
+  fuori (`8ab61c774`) e il loro task torna allo stato di prima, senza far partire automazioni (`594455603`, Franco).
+- **«One clip per shot»**: un clip vecchio non passa piu' per nuovo; un file in sola lettura non blocca l'export (`1dfb302cf`).
+- **Shot accorciato sotto mezza dissolvenza** da D:, bordo o roll: la dissolvenza si accorcia, come col Razor (`1dfb302cf`).
+- **Board**: i panel di uno shot cortissimo non si ricontano a ogni modifica; D: senza Animatic avvisa (`1dfb302cf`).
+
+### Notes
+- Provato su ZTORYC-AI: Sync 7 casi, invio immediato 3, cambio salvato con Kitsu che rifiuta e mandato dal Sync dopo, clip
+  troncata. Non provati: il messaggio di D: senza Animatic, la correzione con l'orologio del Mac davvero sfasato.
+- Review: nessun bloccante. Corretto subito P1 (`ca4e33464`: un errore del server non decide piu' un conflitto); gli altri punti in
+  ANIMATIC_TASKS. Licenze: OK, ma SCANOSS non eseguito (servizio sospeso), da rifare.
+
 ## [2026-12-21] — 0.23 chiusa nel codice: durata dei panel, timeline, Kitsu, dissolvenze
 
 Commit da `bf36f2117` a `fbb92169f` (13), dal 19/12 sera. Non ancora rilasciati: escono con la 0.23.

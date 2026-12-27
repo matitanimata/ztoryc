@@ -21,6 +21,10 @@
 #include "toonz/sceneproperties.h"
 #include "toonz/toonzscene.h"
 #include "toonz/tscenehandle.h"
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "toonz/stage.h"
 #include "toonz/txsheethandle.h"
 #include "toonz/txshlevelhandle.h"
@@ -36,13 +40,14 @@
 #include <QScreen>
 #include <QDialog>
 #include <QFile>
+#include <QSaveFile>
 #include <QString>
 #include <QTimer>
 #include <QXmlStreamWriter>
 #include <QXmlStreamReader>
 #include <QDomDocument>
 
-// Connected camera
+TEnv::IntVar StopMotionFujiPreviews("StopMotionFujiPreviews", 1);
 TEnv::IntVar StopMotionOpacity("StopMotionOpacity", 204);
 TEnv::IntVar StopMotionAlwaysLiveView("StopMotionAlwaysLiveView", 0);
 TEnv::IntVar StopMotionPlaceOnXSheet("StopMotionPlaceOnXSheet", 1);
@@ -58,6 +63,13 @@ TEnv::StringVar StopMotionCameraName("CamCapCameraName", "");
 TEnv::StringVar StopMotionCameraResolution("CamCapCameraResolution", "");
 
 namespace {
+
+// The X-E2 has 7 x 7 focus points; measured on its screen. Seven steps between
+// points cover this much of the picture, and the square is this high.
+const int FujiFocusPoints    = 7;
+const double FujiFocusWidth  = 0.847;
+const double FujiFocusHeight = 0.819;
+const double FujiFocusSquare = 0.125;
 
 //-----------------------------------------------------------------------------
 
@@ -243,12 +255,101 @@ bool FlexibleNameCreator::setCurrent(std::wstring name) {
 
 //-----------------------------------------------------------------------------
 
+namespace {
+
+// The Fuji camera hands over JPEG files in memory.
+TRaster32P decodeJpg(QByteArray jpeg) {
+  if (!jpeg.startsWith("\xff\xd8")) return TRaster32P();
+  JpgConverter converter;
+  converter.setDataPtr(reinterpret_cast<unsigned char *>(jpeg.data()),
+                       jpeg.size());
+  converter.convertFromJpg();
+  return converter.getImage();
+}
+
+TRaster32P resized(const TRaster32P &source, int width, int height) {
+  TRaster32P result(width, height);
+  source->lock();
+  result->lock();
+  cv::Mat in(source->getLy(), source->getLx(), CV_8UC4, source->getRawData(),
+             source->getWrap() * 4);
+  cv::Mat out(height, width, CV_8UC4, result->getRawData(),
+              result->getWrap() * 4);
+  cv::resize(in, out, out.size(), 0, 0, cv::INTER_AREA);
+  result->unlock();
+  source->unlock();
+  return result;
+}
+
+// Cuts the black bands that the camera adds above and below the live view.
+TRaster32P cropToAspect(const TRaster32P &frame, double aspect) {
+  int height = tround(frame->getLx() / aspect);
+  if (height >= frame->getLy()) return frame;
+  int top = (frame->getLy() - height) / 2;
+  TRaster32P result(frame->getLx(), height);
+  result->copy(frame->extract(0, top, frame->getLx() - 1, top + height - 1));
+  return result;
+}
+
+}  // namespace
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::setFujiCalibration(const cv::Mat &camera,
+                                    const cv::Mat &distortion,
+                                    const cv::Mat &newCamera,
+                                    const cv::Size &size) {
+  camera.convertTo(m_fujiCamera, CV_64F);
+  distortion.copyTo(m_fujiDistortion);
+  newCamera.convertTo(m_fujiNewCamera, CV_64F);
+  m_fujiCalibSize = size;
+  m_fujiMapSize   = cv::Size();
+}
+
+//-----------------------------------------------------------------------------
+
+bool StopMotion::fujiUndistort(TRaster32P &image) {
+  if (!image || m_fujiCamera.empty() || m_fujiCalibSize.area() <= 0)
+    return false;
+  cv::Size size(image->getLx(), image->getLy());
+  if (size != m_fujiMapSize) {
+    // focal lengths and centre are in pixels, the distortion is not
+    cv::Mat camera    = m_fujiCamera.clone();
+    cv::Mat newCamera = m_fujiNewCamera.clone();
+    double sx         = (double)size.width / m_fujiCalibSize.width;
+    double sy         = (double)size.height / m_fujiCalibSize.height;
+    for (cv::Mat matrix : {camera, newCamera}) {
+      matrix.row(0) *= sx;
+      matrix.row(1) *= sy;
+    }
+    cv::initUndistortRectifyMap(camera, m_fujiDistortion,
+                                cv::Mat::eye(3, 3, CV_64F), newCamera, size,
+                                CV_32FC1, m_fujiMapX, m_fujiMapY);
+    m_fujiMapSize = size;
+  }
+  TRaster32P result(size.width, size.height);
+  image->lock();
+  result->lock();
+  cv::Mat in(size, CV_8UC4, image->getRawData(), image->getWrap() * 4);
+  cv::Mat out(size, CV_8UC4, result->getRawData(), result->getWrap() * 4);
+  cv::remap(in, out, m_fujiMapX, m_fujiMapY, cv::INTER_LINEAR);
+  result->unlock();
+  image->unlock();
+  image = result;
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+
+static StopMotion *l_created = nullptr;  // see isFujiBusy()
+
 StopMotion::StopMotion() {
   m_opacity = StopMotionOpacity;
 
   m_webcam    = new Webcam();
   m_canon     = Canon::instance();
   m_gphotocam = GPhotoCam::instance();
+  m_fuji      = new FujiWifiCamera(this);
   m_serial    = new StopMotionSerial();
   m_light     = new StopMotionLight();
 
@@ -291,6 +392,9 @@ StopMotion::StopMotion() {
 
   ret = ret && connect(sceneHandle, SIGNAL(sceneSwitched()), this,
                        SLOT(onSceneSwitched()));
+  // a scene saved under another name takes its list of originals with it
+  connect(sceneHandle, &TSceneHandle::nameSceneChanged, this,
+          [this]() { saveFujiPending(); });
   ret = ret && connect(frameHandle, SIGNAL(isPlayingStatusChanged()), this,
                        SLOT(onPlaybackChanged()));
   ret = ret && connect(m_intervalTimer, SIGNAL(timeout()), this,
@@ -306,6 +410,16 @@ StopMotion::StopMotion() {
                        SLOT(onCameraChanged(QString)));
   ret = ret && connect(m_gphotocam, SIGNAL(gphotoCameraChanged(QString)), this,
                        SLOT(onCameraChanged(QString)));
+  ret = ret && connect(m_fuji, &FujiWifiCamera::statusChanged, this,
+                       &StopMotion::onFujiStatus);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::photoReady, this,
+                       &StopMotion::onFujiPhoto);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::originalReady, this,
+                       &StopMotion::onFujiOriginal);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::downloadFinished, this,
+                       &StopMotion::onFujiDownloadFinished);
+  ret = ret && connect(m_fuji, &FujiWifiCamera::failed, this,
+                       &StopMotion::onFujiFailed);
 
   assert(ret);
 
@@ -316,11 +430,19 @@ StopMotion::StopMotion() {
   // m_levelName.toStdWString())
   //                 .getParentDir()
   //                 .getQString();
+  l_created = this;
+}
+
+//-----------------------------------------------------------------
+
+bool StopMotion::isFujiBusy() {
+  return l_created && l_created->m_fuji->isBusy();
 }
 
 //-----------------------------------------------------------------
 
 StopMotion::~StopMotion() {
+  l_created = nullptr;
   disconnectAllCameras();
 #ifdef WITH_CANON
   m_canon->closeAll();
@@ -333,6 +455,10 @@ StopMotion::~StopMotion() {
 //-----------------------------------------------------------------------------
 
 void StopMotion::onSceneSwitched() {
+  ++m_fujiSceneCount;
+  m_fujiPreviewFiles.clear();
+  loadFujiPending();
+  emit fujiPendingChanged();
   disconnectAllCameras();
 
   TApp *app         = TApp::instance();
@@ -449,6 +575,8 @@ void StopMotion::disconnectAllCameras() {
   if (m_currentCameraType == CameraType::GPhoto)
     m_gphotocam->resetGphotocam((m_liveViewStatus > LiveViewClosed));
 #endif
+
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->disconnectCamera();
 
   m_currentCameraType      = CameraType::None;
   m_currentCameraTypeIndex = -1;
@@ -1417,6 +1545,14 @@ void StopMotion::onTimeout() {
         success = m_gphotocam->getGPhotocamImage();
       }
 #endif
+      if (m_currentCameraType == CameraType::FujiWifi) {
+        TRaster32P frame = decodeJpg(m_fuji->takeFrame());
+        // nothing new yet: keep showing the previous frame
+        if (!frame) return;
+        m_liveViewImage = cropToAspect(frame, m_fujiAspect);
+        if (calibrateImage) fujiUndistort(m_liveViewImage);
+        success = true;
+      }
       if (m_currentCameraType == CameraType::Web) {
         m_webcam->enableCalibration(calibrateImage);
         success = m_webcam->getWebcamImage(m_liveViewImage);
@@ -1437,7 +1573,7 @@ void StopMotion::onTimeout() {
 
       if ((!getAlwaysLiveView() &&
            !(currentFrame >= m_xSheetFrameNumber - 2)) ||
-          isPickLiveViewZoom()) {
+          isPickingZoomArea()) {
         m_showLineUpImage = false;
       } else {
         m_showLineUpImage = true;
@@ -1483,6 +1619,13 @@ void StopMotion::setLiveViewImage() {
             (double)m_gphotocam->m_proxyImageDimensions.lx / Stage::standardDpi,
             (double)m_gphotocam->m_proxyImageDimensions.ly /
                 Stage::standardDpi);
+      }
+
+      if (m_currentCameraType == CameraType::FujiWifi) {
+        // as wide as the imported photo
+        TDimension res = camera->getRes();
+        size           = TDimensionD((double)res.lx / Stage::standardDpi,
+                           (double)res.lx / m_fujiAspect / Stage::standardDpi);
       }
 
       minimumDpi = std::min(m_liveViewImageDimensions.lx / size.lx,
@@ -1683,6 +1826,11 @@ bool StopMotion::importImage() {
   if (m_currentCameraType != CameraType::Web) {
     TSystem::copyFile(fullResFile, tempFile);
     TSystem::deleteFile(tempFile);
+    // a frame shot again: the original of the earlier shot must not come back
+    // over it. Its entry keeps its place, to count the photos on the card.
+    for (FujiPending &pending : m_fujiPending)
+      if (pending.fullResFile == fullResFile) pending.fullResFile = TFilePath();
+    m_fujiPreviewFiles.clear();
 
     if (TSystem::doesExistFileOrLevel(TFilePath(tempRaw))) {
       TSystem::copyFile(fullResRawFile, tempRaw);
@@ -1696,8 +1844,8 @@ bool StopMotion::importImage() {
       std::map<int, TRaster32P>::iterator it;
       it = m_liveViewImageMap.find(frameNumber);
       if (it != m_liveViewImageMap.end()) {
-        m_liveViewImageMap.find(frameNumber)->second = m_lineUpImage;
-        return true;
+        // retaking a frame: the level still has to take the new picture
+        it->second = m_lineUpImage;
       } else {
         m_liveViewImageMap.insert(
             std::pair<int, TRaster32P>(m_frameNumber, m_lineUpImage));
@@ -1857,6 +2005,11 @@ void StopMotion::captureImage() {
     sessionOpen = m_gphotocam->m_sessionOpen;
 #endif
 
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    if (m_fuji->isBusy()) return;  // photos are still coming
+    sessionOpen = m_fuji->isReady();
+  }
+
   if ((m_currentCameraType != CameraType::Web && !sessionOpen) ||
       m_userCalledPause) {
     DVGui::warning(tr("Please start live view before capturing an image."));
@@ -1965,6 +2118,286 @@ void StopMotion::captureDslrImage() {
 #ifdef WITH_GPHOTO2
   if (m_currentCameraType == CameraType::GPhoto) m_gphotocam->takePicture();
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->shoot();
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiStatus(QString status) {
+  m_fujiError.clear();
+  m_fujiStatus = status;
+  emit fujiStatusChanged(status);
+}
+
+//-----------------------------------------------------------------------------
+
+bool StopMotion::getFujiPreviews() { return StopMotionFujiPreviews != 0; }
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::setFujiPreviews(bool on) {
+  StopMotionFujiPreviews = on ? 1 : 0;
+  m_fuji->setPreviewOnly(on);
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::downloadFujiOriginals() {
+  if (m_currentCameraType != CameraType::FujiWifi || !m_fuji->isReady() ||
+      m_fuji->isBusy() || m_fujiPending.empty())
+    return;
+  m_fujiDownloadScene = m_fujiSceneCount;
+  m_fujiUncorrected   = false;
+  m_fuji->downloadLast((int)m_fujiPending.size(), m_fujiBaseCount);
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiOriginal(QByteArray jpeg) {
+  // a photo still on its way when the scene changed: it stays in that list
+  if (m_fujiDownloadScene != m_fujiSceneCount || m_fujiPending.empty()) return;
+  FujiPending pending = m_fujiPending.front();
+
+  // Written first: a photo that cannot be saved stays in the list, and so do
+  // the ones after it, because the list must be the last ones on the card. The
+  // photo is kept even if its frame is gone.
+  if (!pending.fullResFile.isEmpty()) {
+    QSaveFile file(pending.fullResFile.getQString());
+    if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size() ||
+        !file.commit()) {
+      m_fujiDownloadScene = -1;
+      DVGui::warning(tr("Unable to save the original photo: %1\n"
+                        "It is still on the camera card, with the ones after "
+                        "it: they can be downloaded again.")
+                         .arg(pending.fullResFile.getQString()));
+      return;
+    }
+  }
+  m_fujiPending.erase(m_fujiPending.begin());
+  m_fujiBaseCount++;
+  emit fujiPendingChanged();
+
+  saveFujiPending();
+  if (pending.fullResFile.isEmpty()) return;
+
+  // corrected like its preview was
+  TRaster32P photo = decodeJpg(jpeg);
+  bool corrected   = pending.corrected && fujiUndistort(photo);
+  if (pending.corrected && !corrected) m_fujiUncorrected = true;
+
+  if (corrected) JpgConverter::saveJpg(photo, pending.fullResFile);
+  m_fujiPreviewFiles.remove(pending.fullResFile.getQString());
+
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TXshLevel *level  = scene->getLevelSet()->getLevel(pending.levelName);
+  TXshSimpleLevel *sl = level ? level->getSimpleLevel() : nullptr;
+  if (!sl || !photo || !sl->isFid(pending.fid)) return;
+
+  TDimension res = sl->getProperties()->getImageRes();
+  TRasterImageP ri(resized(photo, res.lx, res.ly));
+  ri->setDpi(Stage::standardDpi, Stage::standardDpi);
+  sl->setFrame(pending.fid, ri);
+  sl->getProperties()->setDirtyFlag(true);
+  IconGenerator::instance()->invalidate(sl, pending.fid);
+  sl->save();
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiDownloadFinished(QString error) {
+  TApp::instance()->getCurrentScene()->notifySceneChanged();
+  TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+  emit fujiPendingChanged();
+  if (!error.isEmpty()) DVGui::warning(error);
+  if (m_fujiUncorrected)
+    DVGui::warning(
+        tr("Some originals were saved without the lens correction: no "
+           "calibration is loaded."));
+}
+
+//-----------------------------------------------------------------------------
+
+TFilePath StopMotion::fujiPendingFile() {
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TFilePath path    = scene->decodeFilePath(scene->getScenePath());
+  return path.getParentDir() + TFilePath(path.getWideName() + L"_fuji.json");
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::saveFujiPending() {
+  if (!m_fujiPendingScene ||
+      m_fujiPendingScene != TApp::instance()->getCurrentScene()->getScene())
+    return;
+  QString path = fujiPendingFile().getQString();
+  if (m_fujiPending.empty()) {
+    QFile::remove(path);
+    return;
+  }
+  QJsonArray shots;
+  for (const FujiPending &pending : m_fujiPending) {
+    QJsonObject shot;
+    shot["level"] = QString::fromStdWString(pending.levelName);
+    shot["frame"] = pending.fid.getNumber();
+    shot["file"]  = pending.fullResFile.getQString();
+    shot["corrected"] = pending.corrected;
+    shots.append(shot);
+  }
+  QJsonObject root;
+  root["photosOnCardBefore"] = m_fujiBaseCount;
+  root["shots"]              = shots;
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly) ||
+      file.write(QJsonDocument(root).toJson()) < 0)
+    DVGui::warning(
+        tr("Unable to save the list of originals to download: %1").arg(path));
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::loadFujiPending() {
+  m_fujiPending.clear();
+  m_fujiBaseCount    = 0;
+  m_fujiPendingScene = TApp::instance()->getCurrentScene()->getScene();
+  QFile file(fujiPendingFile().getQString());
+  if (!file.open(QIODevice::ReadOnly)) return;
+  QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+  m_fujiBaseCount  = root["photosOnCardBefore"].toInt();
+  for (const QJsonValue &value : root["shots"].toArray()) {
+    QJsonObject shot = value.toObject();
+    FujiPending pending;
+    pending.levelName   = shot["level"].toString().toStdWString();
+    pending.fid         = TFrameId(shot["frame"].toInt());
+    pending.fullResFile = TFilePath(shot["file"].toString().toStdWString());
+    pending.corrected   = shot["corrected"].toBool();
+    m_fujiPending.push_back(pending);
+  }
+}
+
+//-----------------------------------------------------------------------------
+
+bool StopMotion::isFujiPreviewFrame(TXshSimpleLevel *sl, const TFrameId &fid) {
+  if (!sl || !sl->getProperties()->isStopMotionLevel() || fid.getNumber() < 1)
+    return false;
+  ToonzScene *scene = sl->getScene();
+  if (!scene) return false;
+  TFilePath level = scene->decodeFilePath(sl->getPath());
+  QString path    = (level.getParentDir() +
+                  TFilePath(sl->getName() + L"_FullRes") +
+                  TFilePath(sl->getName() + L"..jpg"))
+                     .withFrame(fid.getNumber())
+                     .getQString();
+  auto known = m_fujiPreviewFiles.constFind(path);
+  if (known != m_fujiPreviewFiles.constEnd()) return known.value();
+  // the previews of the camera are 640 wide; only the header is read
+  QSize size   = QImageReader(path).size();
+  bool preview = size.isValid() && size.width() <= 640;
+  m_fujiPreviewFiles.insert(path, preview);
+  return preview;
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiPhoto(QByteArray jpeg, bool preview, int cardCount) {
+  if (m_currentCameraType != CameraType::FujiWifi) return;
+
+  // the photo is on the card even if what follows fails: it has to be counted
+  // Photos taken or deleted elsewhere since the last shot listed: the older
+  // ones can no longer be told apart on the card.
+  if (!m_fujiPending.empty() &&
+      cardCount != m_fujiBaseCount + (int)m_fujiPending.size()) {
+    if (getFujiPendingCount() > 0)
+      DVGui::warning(
+          tr("The camera card changed since the last shots. The originals "
+             "still to be downloaded (%1) have to be copied from the card by "
+             "hand.")
+              .arg(getFujiPendingCount()));
+    m_fujiPending.clear();
+  }
+  if (preview) {
+    if (m_fujiPending.empty()) m_fujiBaseCount = cardCount;
+    m_fujiPending.push_back(FujiPending());
+  } else if (!m_fujiPending.empty())
+    // a full download between previews: its place in the list, nothing to do
+    m_fujiPending.push_back(FujiPending());
+  emit fujiPendingChanged();
+
+  TRaster32P photo = decodeJpg(jpeg);
+  QFile file(m_tempFile);
+  if (!photo || !file.open(QIODevice::WriteOnly) ||
+      file.write(jpeg) != jpeg.size()) {
+    m_isTestShot = false;
+    m_light->hideOverlays();
+    if (m_liveViewStatus > LiveViewClosed) m_timer->start(40);
+    emit captureComplete();
+    DVGui::warning(
+        tr("The photo is on the camera card, but it could not be imported."));
+    return;
+  }
+  file.close();
+
+  // like the other cameras, the level is as wide as the scene camera
+  if (preview)
+    photo = cropToAspect(photo, m_fujiAspect);
+  else
+    m_fujiAspect = (double)photo->getLx() / photo->getLy();
+  bool corrected = m_calibration.isValid && m_calibration.isEnabled &&
+                   fujiUndistort(photo);
+  // the full photo is saved from the temporary file: the corrected one
+  if (corrected && (!preview || m_isTestShot))
+    JpgConverter::saveJpg(photo, TFilePath(m_tempFile));
+  int width    = TApp::instance()
+                  ->getCurrentScene()
+                  ->getScene()
+                  ->getCurrentCamera()
+                  ->getRes()
+                  .lx;
+  m_newImage = resized(photo, width, tround(width / m_fujiAspect));
+
+  if (preview && !m_isTestShot) {
+    int frameNumber = m_frameNumber;
+    if (importImage() && m_sl) {
+      FujiPending &pending = m_fujiPending.back();
+      pending.levelName    = m_sl->getName();
+      pending.fid          = TFrameId(frameNumber);
+      pending.corrected    = corrected;
+      pending.fullResFile =
+          TApp::instance()
+              ->getCurrentScene()
+              ->getScene()
+              ->decodeFilePath(
+                  TFilePath(m_filePath) +
+                  TFilePath(m_levelName.toStdWString() + L"_FullRes") +
+                  TFilePath(m_levelName.toStdWString() + L"..jpg"))
+              .withFrame(frameNumber);
+      // the file has just changed
+      m_fujiPreviewFiles.remove(pending.fullResFile.getQString());
+    }
+    emit captureComplete();
+  } else
+    directDslrImage();
+  m_fujiPendingScene = TApp::instance()->getCurrentScene()->getScene();
+  saveFujiPending();
+  // the timer was stopped for the capture; with a review time it is restarted
+  // at the end of the review
+  if (m_liveViewStatus > LiveViewClosed && !m_reviewTimer->isActive())
+    m_timer->start(40);
+}
+
+//-----------------------------------------------------------------------------
+
+void StopMotion::onFujiFailed(QString message) {
+  if (m_currentCameraType != CameraType::FujiWifi) return;
+  m_isTestShot = false;
+  m_light->hideOverlays();
+  disconnectAllCameras();
+  emit captureComplete();
+  emit liveViewChanged(false);
+  onCameraChanged("");
+  // in the panel, not in a window: that one could open out of sight and leave
+  // the whole application waiting for it
+  m_fujiError = message;
+  emit fujiStatusChanged(message);
 }
 
 //-----------------------------------------------------------------------------
@@ -2035,6 +2468,10 @@ void StopMotion::takeTestShot() {
   if (m_currentCameraType == CameraType::GPhoto)
     sessionOpen = m_gphotocam->m_sessionOpen;
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    if (m_fuji->isBusy()) return;  // photos are still coming
+    sessionOpen = m_fuji->isReady();
+  }
 
   if ((m_currentCameraType != CameraType::Web && !sessionOpen) ||
       m_userCalledPause) {
@@ -2074,6 +2511,7 @@ void StopMotion::takeTestShot() {
 #ifdef WITH_CANON
     if (m_currentCameraType == CameraType::CanonDSLR) m_canon->takePicture();
 #endif
+    if (m_currentCameraType == CameraType::FujiWifi) m_fuji->shoot();
   }
 }
 
@@ -3283,6 +3721,10 @@ void StopMotion::refreshCameraList() {
     camera    = m_gphotocam->m_cameraName;
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi && m_fuji->isRunning()) {
+    hasCamera = true;
+    camera    = FujiWifiCamera::cameraName();
+  }
   if (!hasCamera) disconnectAllCameras();
   emit(updateCameraList(camera));
 }
@@ -3329,6 +3771,7 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
     m_gphotocam->releaseCamera();
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) m_fuji->disconnectCamera();
 
   m_currentCameraType      = cameraType;
   m_currentCameraTypeIndex = cameraIndex;
@@ -3403,6 +3846,12 @@ void StopMotion::changeCameras(int comboIndex, CameraType cameraType,
     emit(changeCameraIndex(comboIndex));
   }
 #endif
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    m_fuji->setPreviewOnly(getFujiPreviews());
+    m_fuji->connectCamera();
+    setTEnvCameraName(FujiWifiCamera::cameraName().toStdString());
+    emit(changeCameraIndex(comboIndex));
+  }
   if (m_useNumpadShortcuts) toggleNumpadShortcuts(true);
   m_liveViewDpi             = TPointD(0.0, 0.0);
   m_liveViewImageDimensions = TDimension(0, 0);
@@ -3487,7 +3936,8 @@ bool StopMotion::toggleLiveView() {
       return false;
     }
 #endif
-    if (m_currentCameraType == CameraType::Web)
+    if (m_currentCameraType == CameraType::Web ||
+        m_currentCameraType == CameraType::FujiWifi)
       m_liveViewStatus = LiveViewStarting;
 
     loadLineUpImage();
@@ -3569,6 +4019,8 @@ void StopMotion::setTEnvCameraResolution(std::string resolution) {
 //-----------------------------------------------------------------
 
 bool StopMotion::isPickLiveViewZoom() {
+  if (m_currentCameraType == CameraType::FujiWifi)
+    return m_fuji->isPickingFocus();
 #ifdef WITH_CANON
   if (m_currentCameraType == CameraType::CanonDSLR)
     return m_canon->m_pickLiveViewZoom;
@@ -3612,6 +4064,21 @@ bool StopMotion::isLiveViewZoomReadyToPick() {
 //-----------------------------------------------------------------
 
 void StopMotion::makeZoomPoint(TPointD pickPos) {
+  if (m_currentCameraType == CameraType::FujiWifi) {
+    TDimensionD area = fujiFocusArea();
+    if (area.lx <= 0) return;
+    auto cell = [](double at, double length) {
+      return tcrop((int)std::floor(at / length * FujiFocusPoints) + 1, 1,
+                   FujiFocusPoints);
+    };
+    // columns from the left, rows from the top
+    int column = cell(pickPos.x + area.lx / 2, area.lx);
+    int row    = cell(area.ly / 2 - pickPos.y, area.ly);
+    quint32 point = m_fuji->settings().focusPoint;
+    if (!point) return;
+    m_fuji->pickPoint((point & 0xFFFF0000) | (column << 8) | row);
+    return;
+  }
 #ifdef WITH_CANON
   if (m_currentCameraType == CameraType::CanonDSLR) {
     m_canon->makeZoomPoint(pickPos);
@@ -3624,6 +4091,40 @@ void StopMotion::makeZoomPoint(TPointD pickPos) {
     m_gphotocam->setZoomPoint();
   }
 #endif
+}
+
+//-----------------------------------------------------------------
+
+TDimensionD StopMotion::fujiFocusArea() {
+  if (m_liveViewDpi.x <= 0 || m_liveViewDpi.y <= 0) return TDimensionD();
+  return TDimensionD(m_liveViewImageDimensions.lx * Stage::inch /
+                         m_liveViewDpi.x * FujiFocusWidth,
+                     m_liveViewImageDimensions.ly * Stage::inch /
+                         m_liveViewDpi.y * FujiFocusHeight);
+}
+
+//-----------------------------------------------------------------
+
+bool StopMotion::getFujiFocusSquare(TRectD &square, bool &inFocus,
+                                    bool &failed) {
+  if (m_currentCameraType != CameraType::FujiWifi) return false;
+  FujiWifiCamera::Settings settings = m_fuji->settings();
+  TDimensionD area                  = fujiFocusArea();
+  quint32 point =
+      settings.pickedPoint ? settings.pickedPoint : settings.focusPoint;
+  if (!point || area.lx <= 0) return false;
+  int column = (point >> 8) & 0xFF;
+  int row    = point & 0xFF;
+  double lx = area.lx / FujiFocusPoints, ly = area.ly / FujiFocusPoints;
+  double x    = -area.lx / 2 + (column - 0.5) * lx;
+  double y    = area.ly / 2 - (row - 0.5) * ly;
+  double half = area.ly / FujiFocusHeight * FujiFocusSquare / 2;
+  square      = TRectD(x - half, y - half, x + half, y + half);
+  // a point just moved there has not been focused on yet
+  bool known = !settings.pickedPoint && !settings.focusPending;
+  failed  = known && (settings.focusFailed || settings.focusState == 2);
+  inFocus = known && !failed && settings.focusState == 1;
+  return true;
 }
 
 //-----------------------------------------------------------------

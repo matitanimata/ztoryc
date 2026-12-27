@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSettings>
+#include <QLocale>
+#include <QDateTime>
 #include <QTimer>
 #include <QUrl>
 #include <QFile>
@@ -1282,7 +1284,23 @@ void KitsuClient::taskApplyNext() {
     }
     // Kitsu moved on since the last sync, or has a status Ztoryc does not
     // know: its status is kept (the pull that follows brings it in).
-    if (!isPipelineStatusId(remoteId) || toZtoryStatus(remoteId) != t.expected) {
+    if ((!isPipelineStatusId(remoteId) && !t.overCustom) ||
+        toZtoryStatus(remoteId) != t.expected) {
+      // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+      if (t.byHandAt.isValid()) {
+        const TaskStatus server = toZtoryStatus(remoteId);
+        isLocalNewer(taskId, t.byHandAt, [this, server](bool newer) {
+          // Compared: once is enough.
+          m_taskQueue[m_taskApplyIdx].byHandAt = QDateTime();
+          if (newer) {
+            ++m_localWins;
+            m_taskQueue[m_taskApplyIdx].expected   = server;
+            m_taskQueue[m_taskApplyIdx].overCustom = true;
+          }
+          taskApplyNext();
+        }, [this](const QString &msg) { taskFail(msg); });
+        return;  // resume in the reply callback
+      }
       ++m_taskUnchanged;
       ++m_taskApplyIdx;
       continue;
@@ -1510,6 +1528,7 @@ QVector<KitsuAssetTaskPush> KitsuClient::buildAssetTasksFromModel() {
       p.taskType  = tt;
       p.status    = a.tasks.value(tt).status;
       p.assignees = a.tasks.value(tt).assignees;
+      p.byHandAt  = a.tasks.value(tt).byHandAt;
       // As for shots: only what changed in Ztoryc, only over the base.
       p.createOnly = !ZtoryTaskFlow::changedSinceSync(
           ZtoryTaskFlow::Entity::Asset, a.uuid, tt);
@@ -2058,7 +2077,23 @@ void KitsuClient::atApplyNext() {
     // know: its status is kept.
     const QString remoteId = m_atStatusByKey.value(assetId + "/" + ttId);
     if (remoteId != statusId &&
-        (!isPipelineStatusId(remoteId) || toZtoryStatus(remoteId) != t.expected)) {
+        ((!isPipelineStatusId(remoteId) && !t.overCustom) ||
+         toZtoryStatus(remoteId) != t.expected)) {
+      // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+      if (t.byHandAt.isValid()) {
+        const TaskStatus server = toZtoryStatus(remoteId);
+        isLocalNewer(taskId, t.byHandAt, [this, server](bool newer) {
+          // Compared: once is enough.
+          m_atQueue[m_atApplyIdx].byHandAt = QDateTime();
+          if (newer) {
+            ++m_localWins;
+            m_atQueue[m_atApplyIdx].expected   = server;
+            m_atQueue[m_atApplyIdx].overCustom = true;
+          }
+          atApplyNext();
+        }, [this](const QString &msg) { atFail(msg); });
+        return;  // resume in the reply callback
+      }
       ++m_atUnchanged;
       ++m_atApplyIdx;
       continue;
@@ -2568,6 +2603,58 @@ void KitsuClient::assignRun() {
   });
 }
 
+// A reply that never comes would leave the queue busy forever, silently.
+static void armTimeout(QNetworkReply *r) {
+  QTimer::singleShot(15000, r, [r]() {
+    if (r->isRunning()) r->abort();
+  });
+}
+
+// Ztoryc: for a file going up, a limit on SILENCE instead of on the whole
+// request. The fixed 15 s was fine for a PNG; a shot's movie to a remote
+// Kitsu takes longer, and was cut off half way (2026-11-24). Aborted only
+// when no byte moves for `ms`: 2 minutes, so a connection that drops for a
+// while and comes back (Wi-Fi, a phone hotspot) is not cut off (Franco,
+// 2026-11-25).
+static void armIdleTimeout(QNetworkReply *r, int ms = 120000) {
+  QTimer *t = new QTimer(r);
+  t->setSingleShot(true);
+  t->setInterval(ms);
+  QObject::connect(t, &QTimer::timeout, r, [r]() {
+    if (r->isRunning()) r->abort();
+  });
+  // Once the whole file is up, Kitsu converts the movie before answering:
+  // minutes of silence that are not a stall. A 30 s limit there cancelled an
+  // upload that had arrived, and skipped setting it as the cover (Franco,
+  // 2026-11-25). The wait for the answer gets 10 minutes.
+  QObject::connect(r, &QNetworkReply::uploadProgress, t,
+                   [t](qint64 sent, qint64 total) {
+                     if (total > 0 && sent >= total) t->setInterval(600000);
+                     t->start();
+                   });
+  QObject::connect(r, &QNetworkReply::downloadProgress, t,
+                   [t](qint64, qint64) { t->start(); });
+  t->start();
+}
+
+// The upload's answer was lost on the way, not necessarily the upload:
+// Kitsu transcodes the movie before answering, and the proxy in front of it
+// gave up first (504 on sh290, 2026-12-08 — the preview was there, ready).
+static bool answerLostNotUpload(QNetworkReply *r) {
+  const int http =
+      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (http == 502 || http == 503 || http == 504 || http == 524) return true;
+  switch (r->error()) {
+  case QNetworkReply::OperationCanceledError:  // our own time limit
+  case QNetworkReply::TimeoutError:
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::ProxyTimeoutError:
+    return true;
+  default:
+    return false;
+  }
+}
+
 //----------------------------------------------------------------------------
 // Preview upload (Phase 4) — Ztoryc -> Kitsu, sequential async.
 // Per entry the Zou contract is three POSTs (verified live):
@@ -2577,10 +2664,19 @@ void KitsuClient::assignRun() {
 //----------------------------------------------------------------------------
 
 void KitsuClient::uplFail(const QString &message) {
+  uplMirrorStatus();  // the clip that stopped it, if its comment is there
+  m_uplBusy = false;
   // The clips already through keep their mirrored status: save it.
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
-  emit previewsUploaded(false, m_uplDone, message);
+  // the clips already left behind would otherwise never be named
+  QString text = message;
+  if (!m_uplNotSent.isEmpty())
+    text += "\n" + tr("Not uploaded:\n%1").arg(m_uplNotSent.join("\n"));
+  if (!m_uplNotChecked.isEmpty())
+    text += "\n" + tr("Kitsu has not confirmed these yet, have a look at them "
+                      "there:\n%1").arg(m_uplNotChecked.join("\n"));
+  emit previewsUploaded(false, m_uplDone, text);
 }
 
 QVector<KitsuPreviewUpload> KitsuClient::buildUploadsFromFolder(
@@ -2703,6 +2799,7 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
       if (it != ps.tasks.constEnd()) {
         tp.status    = it.value().status;
         tp.assignees = it.value().assignees;
+        tp.byHandAt  = it.value().byHandAt;
         // Only what changed in Ztoryc since the last sync is sent; the rest
         // is Kitsu's to say (the push used to undo a supervisor's Done).
         tp.createOnly = !ZtoryTaskFlow::changedSinceSync(
@@ -2719,22 +2816,27 @@ QVector<KitsuShotPush> KitsuClient::buildShotPushFromProject(
 
 void KitsuClient::uploadPreviews(const QString &projectId,
                                  const QVector<KitsuPreviewUpload> &uploads) {
+  // One at a time: the queue and its index are shared, and a second upload
+  // would put the first one's status on the wrong shot.  Silent here (the
+  // signal would close the first one's box): who calls asks isUploading().
+  if (m_uplBusy) return;
+  m_uplNotSent.clear();
+  m_uplNotChecked.clear();
   if (!isLoggedIn()) { emit previewsUploaded(false, 0, tr("Not logged in.")); return; }
   if (projectId.isEmpty() || uploads.isEmpty()) {
     emit previewsUploaded(true, 0, tr("No previews to upload."));
     return;
   }
+  m_uplBusy      = true;
   m_uplProjectId = projectId;
   m_uplQueue     = uploads;
   m_uploadBase.clear();  // resolved by uplProbeLocalThenRun() below
   m_ttIdByName.clear();
   m_uplTaskIdByKey.clear();
-  m_uplStatusByKey.clear();
-  m_uplKeptDone.clear();
-  m_uplSkipped.clear();
   m_uplStatusDirty = false;
   m_uplTtCreate.clear();
   m_uplTtIdx = m_uplIndex = m_uplDone = 0;
+  m_uplCommentId.clear();
 
   // Reverse status map (Ztoryc TaskStatus -> Kitsu status id), same six pipeline
   // short names used by the task push, so Wfa/Done/etc. resolve correctly.
@@ -2778,6 +2880,7 @@ void KitsuClient::uplProbeLocalThenRun() {
 void KitsuClient::uplLoadTaskTypes() {
   emit shotsPushProgress(tr("Loading task types…"));
   QNetworkReply *r = m_nam->get(authGet("/api/data/task-types", uploadBase()));
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
@@ -2791,6 +2894,7 @@ void KitsuClient::uplLoadTasks() {
   emit shotsPushProgress(tr("Reading existing tasks…"));
   QNetworkReply *r = m_nam->get(
       authGet("/api/data/projects/" + m_uplProjectId + "/tasks", uploadBase()));
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
@@ -2800,13 +2904,9 @@ void KitsuClient::uplLoadTasks() {
       const QString key = o.value("entity_id").toString() + "/" +
                           o.value("task_type_id").toString();
       m_uplTaskIdByKey.insert(key, o.value("id").toString());
-      m_uplStatusByKey.insert(key, o.value("task_status_id").toString());
     }
     m_uplTtIdx = 0;
-    // The automations decide whether a Done task can take a comment at all
-    // (see uplProcessNext).
-    revLoadAutomations([this]() { uplEnsureTasks(); },
-                       [this](const QString &msg) { uplFail(msg); });
+    uplEnsureTasks();
   });
 }
 
@@ -2829,6 +2929,7 @@ void KitsuClient::uplEnsureTasks() {
     QNetworkReply *r = authPost("/api/data/tasks",
                                 newTaskBody(m_uplProjectId, u.kitsuShotId, ttId),
                                 uploadBase());
+    armIdleTimeout(r);
     connect(r, &QNetworkReply::finished, this, [this, r, key]() {
       r->deleteLater();
       const QByteArray b = r->readAll();
@@ -2849,31 +2950,17 @@ void KitsuClient::uplProcessNext() {
     const QString ttId     = resolveTaskTypeId(u.taskType);
     const QString key      = u.kitsuShotId + "/" + ttId;
     const QString taskId   = m_uplTaskIdByKey.value(key);
-    QString       statusId = statusIdFor(u.status);
-    // A task already Done (or Approved) on Kitsu stays as it is: a new
-    // preview is not a new review (Franco, 2026-12-19). The comment carries
-    // the task's own status. Kitsu runs its automations at every comment,
-    // changed status or not: if one starts from this type and status, the
-    // clip is not uploaded rather than run it again.
-    const QString serverStatus = m_uplStatusByKey.value(key);
-    const bool keepDone =
-        !serverStatus.isEmpty() && toZtoryStatus(serverStatus) == TaskStatus::Done;
-    if (keepDone && m_revAutomations.contains(ttId + "|" + serverStatus)) {
-      m_uplSkipped << u.shot;
-      // Not uploaded: Ztoryc shows what Kitsu has, Done.
-      if (mirrorUploadStatus(u, TaskStatus::Done)) m_uplStatusDirty = true;
-      ++m_uplIndex;
-      continue;
-    }
-    if (keepDone) statusId = serverStatus;
+    const QString statusId = statusIdFor(u.status);
+    // Always WFA, a Done task too: a new clip asks for a new review
+    // (Franco, 2026-12-22). A special case is put back by hand.
     // Skip anything we can't resolve, or whose file is gone.
     if (u.kitsuShotId.isEmpty() || ttId.isEmpty() || taskId.isEmpty() ||
         statusId.isEmpty() || u.filePath.isEmpty() ||
         !QFileInfo::exists(u.filePath)) {
+      m_uplNotSent << u.shot + tr(" (no task on Kitsu, or no movie)");
       ++m_uplIndex;
       continue;
     }
-    if (keepDone) m_uplKeptDone.push_back(u);
     emit shotsPushProgress(tr("Uploading preview %1/%2 (%3)…")
                                .arg(m_uplIndex + 1)
                                .arg(m_uplQueue.size())
@@ -2882,17 +2969,18 @@ void KitsuClient::uplProcessNext() {
     uplPostComment(taskId, statusId, u.filePath, u.shot);
     return;  // resume in the callback chain
   }
+  m_uplBusy = false;
   if (m_uplStatusDirty) ZtoryModel::instance()->saveAndNotifyTasks();
   m_uplStatusDirty = false;
-  QString msg = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
-  if (!m_uplKeptDone.isEmpty())
-    msg += " " + tr("%1 task(s) already Done kept their status.")
-                     .arg(m_uplKeptDone.size());
-  if (!m_uplSkipped.isEmpty())
-    msg += " " + tr("Not uploaded, because the task is Done and a Kitsu "
-                    "automation starts from there: %1.")
-                     .arg(m_uplSkipped.join(", "));
-  emit previewsUploaded(true, m_uplDone, msg);
+  QString text = tr("Done — %1 previews uploaded to Kitsu.").arg(m_uplDone);
+  if (!m_uplNotSent.isEmpty())
+    text = tr("%1 previews uploaded to Kitsu.\nNot uploaded:\n%2")
+               .arg(m_uplDone)
+               .arg(m_uplNotSent.join("\n"));
+  if (!m_uplNotChecked.isEmpty())
+    text += "\n" + tr("Kitsu has not confirmed these yet, have a look at them "
+                      "there:\n%1").arg(m_uplNotChecked.join("\n"));
+  emit previewsUploaded(true, m_uplDone, text);
 }
 
 void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
@@ -2903,19 +2991,25 @@ void KitsuClient::uplPostComment(const QString &taskId, const QString &statusId,
   QNetworkReply *r =
       authPost("/api/actions/tasks/" + taskId + "/comment",
                QJsonDocument(body).toJson(QJsonDocument::Compact), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this,
-          [this, r, taskId, statusId, filePath, shot]() {
+          [this, r, taskId, filePath, shot]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
     if (r->error() != QNetworkReply::NoError) { uplFail(errorMessage(r, b)); return; }
     const QString cid = QJsonDocument::fromJson(b).object().value("id").toString();
     if (cid.isEmpty()) { uplFail(tr("Kitsu did not return a comment id.")); return; }
-    // The comment set the task's status on Kitsu: Ztoryc takes the same one
-    // now, not before the upload, so the two always agree (Franco,
-    // 2026-12-21) — also when a later clip fails or is skipped.
-    if (m_uplIndex < m_uplQueue.size() &&
-        mirrorUploadStatus(m_uplQueue[m_uplIndex], toZtoryStatus(statusId)))
-      m_uplStatusDirty = true;
+    // Ztoryc takes the status once the clip is known to be good, or the upload
+    // stops: see uplMirrorStatus.
+    m_uplTaskId    = taskId;
+    m_uplCommentId = cid;
+    if (m_uplIndex < m_uplQueue.size()) {
+      const KitsuPreviewUpload &u = m_uplQueue[m_uplIndex];
+      ZtoryModel *m      = ZtoryModel::instance();
+      const int shotEnt  = static_cast<int>(ZtoryTaskFlow::Entity::Shot);
+      m_uplLocalStatus   = m->taskStatusOf(shotEnt, u.uuid, u.taskType);
+      m_uplLocalByHandAt = m->taskByHandAt(shotEnt, u.uuid, u.taskType);
+    }
     uplAddPreview(taskId, cid, filePath, shot);
   });
 }
@@ -2925,10 +3019,14 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
   QNetworkReply *r = authPost(
       "/api/actions/tasks/" + taskId + "/comments/" + commentId + "/add-preview",
       QByteArray("{}"), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r, filePath]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
-    if (r->error() != QNetworkReply::NoError) { uplFail(errorMessage(r, b)); return; }
+    if (r->error() != QNetworkReply::NoError) {
+      uplTakeBack(errorMessage(r, b), !refusedByKitsu(r));
+      return;
+    }
     const QJsonObject o = QJsonDocument::fromJson(b).object();
     // add-preview returns the created preview-file dict; id under "id", with
     // "preview_file_id" as a fallback for older Zou builds.
@@ -2938,8 +3036,6 @@ void KitsuClient::uplAddPreview(const QString &taskId, const QString &commentId,
     uplUploadFile(pid, filePath);
   });
 }
-
-static bool answerLostNotUpload(QNetworkReply *r);  // below
 
 QNetworkReply *KitsuClient::postPreviewFile(const QString &previewFileId,
                                             const QString &filePath,
@@ -2975,29 +3071,112 @@ void KitsuClient::uplUploadFile(const QString &previewFileId,
                                 const QString &filePath) {
   QNetworkReply *r = postPreviewFile(previewFileId, filePath, uploadBase());
   if (!r) {
-    uplFail(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()));
+    uplTakeBack(tr("Cannot open %1").arg(QFileInfo(filePath).fileName()), false);
     return;
   }
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this,
           [this, r, previewFileId]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
     if (r->error() != QNetworkReply::NoError) {
-      if (!answerLostNotUpload(r)) { uplFail(errorMessage(r, b)); return; }
+      if (!answerLostNotUpload(r)) {
+        uplTakeBack(errorMessage(r, b), !refusedByKitsu(r));
+        return;
+      }
       const QString lost = errorMessage(r, b);
       waitPreviewReady(previewFileId, uploadBase(),
                        [this, previewFileId, lost](bool ok, const QString &why) {
-        if (!ok) { uplFail(lost + " — " + why); return; }
-        ++m_uplDone;
-        uplSetMainPreview(previewFileId);
+        uplCheckClip(previewFileId, ok ? QString() : lost + " — " + why);
       });
       return;
     }
+    uplCheckClip(previewFileId, QString());
+  });
+}
+
+// Accepted is not readable: Kitsu answers yes to a truncated movie too, then
+// marks the preview «broken» (found on 2026-12-22). A server that converts in
+// a queue says «processing» first: waited for two minutes, then taken at its
+// word, or a slow queue would hold up every clip after this one — and the final
+// message says it was not confirmed. No answer is not a yes: it waits as well.
+void KitsuClient::uplCheckClip(const QString &previewFileId,
+                               const QString &failure, bool waited) {
+  QNetworkReply *r = m_nam->get(
+      authGet("/api/data/preview-files/" + previewFileId, uploadBase()));
+  armTimeout(r);
+  connect(r, &QNetworkReply::finished, this, [this, r, previewFileId, failure, waited]() {
+    r->deleteLater();
+    const QString status = QJsonDocument::fromJson(r->readAll())
+                               .object().value("status").toString();
+    if (status == QLatin1String("broken")) {
+      uplTakeBack(tr("the movie cannot be read"), false);
+      return;
+    }
+    if (!failure.isEmpty()) { uplFail(failure); return; }
+    const bool unknown = r->error() != QNetworkReply::NoError ||
+                         status == QLatin1String("processing");
+    if (unknown && !waited) {
+      waitPreviewReady(previewFileId, uploadBase(),
+                       [this, previewFileId](bool, const QString &) {
+        uplCheckClip(previewFileId, QString(), /*waited=*/true);
+      }, /*looks=*/12);  // one every 10 s
+      return;
+    }
+    if (unknown && m_uplIndex < m_uplQueue.size())
+      m_uplNotChecked << m_uplQueue[m_uplIndex].shot;
+    uplMirrorStatus();
     ++m_uplDone;
     // Promote this preview to the shot's cover thumbnail so the grid shows the
     // latest uploaded phase at a glance.
     uplSetMainPreview(previewFileId);
   });
+}
+
+// A clip that is broken, or that Kitsu did not take, leaves nothing to review:
+// the task goes back to the status it had (Franco, 2026-12-22). Our comment is
+// deleted, not followed by another one: Kitsu takes the status of the comment
+// before, the broken preview goes with it, and no automation starts (they
+// start on comments).
+// `stop`: the trouble is not this clip (login, server), the others wait too.
+void KitsuClient::uplTakeBack(const QString &why, bool stop) {
+  QNetworkReply *r = m_nam->deleteResource(authGet(
+      "/api/data/tasks/" + m_uplTaskId + "/comments/" + m_uplCommentId,
+      uploadBase()));
+  armTimeout(r);
+  connect(r, &QNetworkReply::finished, this, [this, r, why, stop]() {
+    r->deleteLater();
+    QString shot =
+        m_uplIndex < m_uplQueue.size() ? m_uplQueue[m_uplIndex].shot : QString();
+    if (r->error() == QNetworkReply::NoError)
+      m_uplCommentId.clear();  // as if never sent: Ztoryc's status stays too
+    if (stop) { uplFail(why); return; }  // mirrors, if the comment is still there
+    // One line per shot, for who draws: without errorMessage's request path.
+    shot += " (" + why.section("  --  ", 0, 0);
+    if (!m_uplCommentId.isEmpty()) {
+      shot += tr("; its task stays in review");
+      uplMirrorStatus();
+    }
+    m_uplNotSent << shot + ")";
+    ++m_uplIndex;
+    uplProcessNext();
+  });
+}
+
+// The upload's comment set the task's status on Kitsu: Ztoryc takes the same
+// one, so the two always agree (Franco, 2026-12-21) — also when the upload
+// stops after it. Not if the task was changed here meanwhile: that change is
+// the most recent, and goes to Kitsu on its own.
+void KitsuClient::uplMirrorStatus() {
+  if (m_uplCommentId.isEmpty() || m_uplIndex >= m_uplQueue.size()) return;
+  m_uplCommentId.clear();
+  const KitsuPreviewUpload &u = m_uplQueue[m_uplIndex];
+  ZtoryModel *m  = ZtoryModel::instance();
+  const int shot = static_cast<int>(ZtoryTaskFlow::Entity::Shot);
+  if (m->taskStatusOf(shot, u.uuid, u.taskType) != m_uplLocalStatus ||
+      m->taskByHandAt(shot, u.uuid, u.taskType) != m_uplLocalByHandAt)
+    return;
+  if (mirrorUploadStatus(u, u.status)) m_uplStatusDirty = true;
 }
 
 void KitsuClient::uplSetMainPreview(const QString &previewFileId) {
@@ -3006,6 +3185,7 @@ void KitsuClient::uplSetMainPreview(const QString &previewFileId) {
   QNetworkReply *r = authPut(
       "/api/actions/preview-files/" + previewFileId + "/set-main-preview",
       QJsonDocument(body).toJson(QJsonDocument::Compact), uploadBase());
+  armIdleTimeout(r);
   connect(r, &QNetworkReply::finished, this, [this, r]() {
     r->deleteLater();
     // Best-effort: the clip is already uploaded, so a failed thumbnail set must
@@ -3092,6 +3272,7 @@ void KitsuClient::onTaskTransition(int entity, const QString &uuid,
   t.taskType      = taskType;
   t.from          = static_cast<TaskStatus>(from);
   t.to            = static_cast<TaskStatus>(to);
+  t.byHandAt      = m->taskByHandAt(entity, uuid, taskType);
   pushTransition(t);
 }
 
@@ -3104,37 +3285,14 @@ void KitsuClient::pushTransition(const KitsuTransition &t) {
   QMetaObject::invokeMethod(this, [this]() { trNext(); }, Qt::QueuedConnection);
 }
 
-static void armTimeout(QNetworkReply *r);  // below
-
-// The upload's answer was lost on the way, not necessarily the upload:
-// Kitsu transcodes the movie before answering, and the proxy in front of it
-// gave up first (504 on sh290, 2026-12-08 — the preview was there, ready).
-static bool answerLostNotUpload(QNetworkReply *r) {
-  const int http =
-      r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (http == 502 || http == 503 || http == 504 || http == 524) return true;
-  switch (r->error()) {
-  case QNetworkReply::OperationCanceledError:  // our own time limit
-  case QNetworkReply::TimeoutError:
-  case QNetworkReply::RemoteHostClosedError:
-  case QNetworkReply::ProxyTimeoutError:
-    return true;
-  default:
-    return false;
-  }
-}
-
 void KitsuClient::waitPreviewReady(
     const QString &previewFileId, const QString &base,
-    std::function<void(bool, const QString &)> done, int attempt) {
-  // static constexpr: MSVC refuses to use a plain local const inside the
-  // lambda without capturing it (C3493); clang and gcc accept it.
-  static constexpr int kTries = 60;  // 10 minutes at one look every 10 s
+    std::function<void(bool, const QString &)> done, int looks) {
   QNetworkReply *r =
       m_nam->get(authGet("/api/data/preview-files/" + previewFileId, base));
   armTimeout(r);
   connect(r, &QNetworkReply::finished, this,
-          [this, r, previewFileId, base, done, attempt]() {
+          [this, r, previewFileId, base, done, looks]() {
     r->deleteLater();
     const QByteArray b = r->readAll();
     const QString status =
@@ -3146,48 +3304,14 @@ void KitsuClient::waitPreviewReady(
       done(false, tr("Kitsu could not process the movie (preview broken)."));
       return;
     }
-    if (attempt + 1 >= kTries) {
+    if (looks <= 1) {
       done(false, tr("Kitsu did not finish processing the movie in 10 minutes."));
       return;
     }
-    QTimer::singleShot(10000, this, [this, previewFileId, base, done, attempt]() {
-      waitPreviewReady(previewFileId, base, done, attempt + 1);
+    QTimer::singleShot(10000, this, [this, previewFileId, base, done, looks]() {
+      waitPreviewReady(previewFileId, base, done, looks - 1);
     });
   });
-}
-
-// A reply that never comes would leave the queue busy forever, silently.
-static void armTimeout(QNetworkReply *r) {
-  QTimer::singleShot(15000, r, [r]() {
-    if (r->isRunning()) r->abort();
-  });
-}
-
-// Ztoryc: for a file going up, a limit on SILENCE instead of on the whole
-// request. The fixed 15 s was fine for a PNG; a shot's movie to a remote
-// Kitsu takes longer, and was cut off half way (2026-11-24). Aborted only
-// when no byte moves for `ms`: 2 minutes, so a connection that drops for a
-// while and comes back (Wi-Fi, a phone hotspot) is not cut off (Franco,
-// 2026-11-25).
-static void armIdleTimeout(QNetworkReply *r, int ms = 120000) {
-  QTimer *t = new QTimer(r);
-  t->setSingleShot(true);
-  t->setInterval(ms);
-  QObject::connect(t, &QTimer::timeout, r, [r]() {
-    if (r->isRunning()) r->abort();
-  });
-  // Once the whole file is up, Kitsu converts the movie before answering:
-  // minutes of silence that are not a stall. A 30 s limit there cancelled an
-  // upload that had arrived, and skipped setting it as the cover (Franco,
-  // 2026-11-25). The wait for the answer gets 10 minutes.
-  QObject::connect(r, &QNetworkReply::uploadProgress, t,
-                   [t](qint64 sent, qint64 total) {
-                     if (total > 0 && sent >= total) t->setInterval(600000);
-                     t->start();
-                   });
-  QObject::connect(r, &QNetworkReply::downloadProgress, t,
-                   [t](qint64, qint64) { t->start(); });
-  t->start();
 }
 
 void KitsuClient::trNext() {
@@ -3341,33 +3465,110 @@ void KitsuClient::trCheckTask() {
       trFinish(TrAlreadyThere, cur, QString());
       return;
     }
-    if (cur != t.from) {
+    const QString taskId = task.value("id").toString();
+    if (cur == t.from) {
+      trPost(taskId, cur);
+      return;
+    }
+    auto kitsuKept = [this, t, cur]() {
       trFinish(TrConflict, cur,
                tr("«%1» was changed on Kitsu meanwhile: Kitsu's status kept.")
                    .arg(t.taskType));
+    };
+    if (!t.byHandAt.isValid()) {
+      kitsuKept();
       return;
     }
-    const QString statusId = m_trStatusIdByZ.value(static_cast<int>(t.to));
-    if (statusId.isEmpty()) {
-      trFinish(TrFailed, cur, tr("Kitsu has no matching status."));
+    // Changed on both sides: the most recent wins (Franco, 2026-12-22).
+    isLocalNewer(taskId, t.byHandAt,
+                 [this, taskId, cur, kitsuKept](bool newer) {
+                   if (newer)
+                     trPost(taskId, cur);
+                   else
+                     kitsuKept();
+                 },
+                 [this, cur](const QString &msg) { trFinish(TrFailed, cur, msg); });
+  });
+}
+
+// Writes the first change of the queue on its task; `cur`: Kitsu's status now.
+void KitsuClient::trPost(const QString &taskId, TaskStatus cur) {
+  const QString statusId =
+      m_trStatusIdByZ.value(static_cast<int>(m_trQueue.first().to));
+  if (statusId.isEmpty()) {
+    trFinish(TrFailed, cur, tr("Kitsu has no matching status."));
+    return;
+  }
+  QJsonObject body;
+  body["task_status_id"] = statusId;
+  body["comment"]        = "Status from Ztoryc";
+  QNetworkReply *p = authPost("/api/actions/tasks/" + taskId + "/comment",
+                              QJsonDocument(body).toJson(QJsonDocument::Compact));
+  armTimeout(p);
+  connect(p, &QNetworkReply::finished, this, [this, p, cur]() {
+    p->deleteLater();
+    const QByteArray pb = p->readAll();
+    if (p->error() != QNetworkReply::NoError) {
+      trFinish(TrFailed, cur, errorMessage(p, pb));
       return;
     }
-    QJsonObject body;
-    body["task_status_id"] = statusId;
-    body["comment"]        = "Status from Ztoryc";
-    QNetworkReply *p =
-        authPost("/api/actions/tasks/" + task.value("id").toString() +
-                     "/comment",
-                 QJsonDocument(body).toJson(QJsonDocument::Compact));
-    armTimeout(p);
-    connect(p, &QNetworkReply::finished, this, [this, p, cur]() {
-      p->deleteLater();
-      const QByteArray pb = p->readAll();
-      if (p->error() != QNetworkReply::NoError) {
-        trFinish(TrFailed, cur, errorMessage(p, pb));
+    trFinish(TrPushed, cur, QString());
+  });
+}
+
+void KitsuClient::isLocalNewer(const QString &taskId, const QDateTime &localAt,
+                               std::function<void(bool)> done,
+                               std::function<void(const QString &)> fail) {
+  // Kitsu's times are UTC with no zone written.
+  auto utc = [](const QJsonValue &v) {
+    QDateTime t = QDateTime::fromString(v.toString(), Qt::ISODate);
+    t.setTimeSpec(Qt::UTC);
+    return t;
+  };
+  // Refused (permissions, task gone): not newer. No answer, or a server in
+  // trouble: fail, or a status set by hand would be lost to it.
+  QNetworkReply *r = m_nam->get(authGet("/api/data/tasks/" + taskId));
+  armTimeout(r);
+  connect(r, &QNetworkReply::finished, this,
+          [this, r, taskId, localAt, done, fail, utc]() {
+    r->deleteLater();
+    const QByteArray b = r->readAll();
+    if (r->error() != QNetworkReply::NoError) {
+      if (refusedByKitsu(r)) done(false); else fail(errorMessage(r, b));
+      return;
+    }
+    const QJsonObject task = QJsonDocument::fromJson(b).object();
+    // This computer's clock against the server's, which wrote Kitsu's times.
+    QDateTime serverNow = QLocale::c().toDateTime(
+        QString::fromLatin1(r->rawHeader("Date")), "ddd, dd MMM yyyy hh:mm:ss 'GMT'");
+    serverNow.setTimeSpec(Qt::UTC);
+    const qint64 ahead =
+        serverNow.isValid() ? QDateTime::currentDateTimeUtc().secsTo(serverNow) : 0;
+    // A second or two is the round trip and the header's rounding.
+    const QDateTime local = qAbs(ahead) > 2 ? localAt.addSecs(ahead) : localAt;
+    QNetworkReply *c =
+        m_nam->get(authGet("/api/data/tasks/" + taskId + "/comments"));
+    armTimeout(c);
+    connect(c, &QNetworkReply::finished, this,
+            [this, c, task, local, done, fail, utc]() {
+      c->deleteLater();
+      const QByteArray cb = c->readAll();
+      if (c->error() != QNetworkReply::NoError) {
+        if (refusedByKitsu(c)) done(false); else fail(errorMessage(c, cb));
         return;
       }
-      trFinish(TrPushed, cur, QString());
+      // Newest first. A comment may repeat the status (a new preview, a note):
+      // the change is the oldest of the last run with today's status.
+      const QString now = task.value("task_status_id").toString();
+      QDateTime changed;
+      for (const QJsonValue &v : QJsonDocument::fromJson(cb).array()) {
+        const QJsonObject o = v.toObject();
+        if (o.value("task_status_id").toString() != now) break;
+        changed = utc(o.value("created_at"));
+      }
+      // Changed without a comment (an automation): the task's last update.
+      if (!changed.isValid()) changed = utc(task.value("updated_at"));
+      done(changed.isValid() && local > changed);
     });
   });
 }
@@ -3399,7 +3600,15 @@ void KitsuClient::trFinish(TransitionResult r, TaskStatus server,
   // Kitsu wins: the local status takes the server's, as a pull would.
   if (r == TrConflict) {
     ZtoryTaskFlow::markSynced(ent, t.uuid, t.taskType, server);
-    ZtoryTaskFlow::applyFromServer(ent, t.uuid, t.taskType, server);
+    // Unless a later change made by hand on this task waits behind: it is
+    // compared with Kitsu's on its own turn.
+    bool laterByHand = false;
+    for (const KitsuTransition &q : m_trQueue)
+      laterByHand = laterByHand ||
+                    (q.uuid == t.uuid && q.entity == t.entity &&
+                     q.taskType == t.taskType && q.byHandAt.isValid());
+    if (!laterByHand)
+      ZtoryTaskFlow::applyFromServer(ent, t.uuid, t.taskType, server);
   }
   // What this change CAUSED in Ztoryc (a Done readies the next task) was
   // queued right behind it. If the change did not reach Kitsu, sending those

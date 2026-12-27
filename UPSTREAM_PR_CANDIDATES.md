@@ -445,6 +445,26 @@ not portable.
   build to confirm no level-naming regression — the underscore frame format is
   the part to exercise.)*
 
+#### 🆕 Found 2026-12-22 (2) — stop motion: retaking a frame does not update the level
+
+`toonz/sources/stopmotion/stopmotion.cpp`, `StopMotion::importImage`, DSLR branch: when the frame number already
+has a live view image in `m_liveViewImageMap`, the function returns `true` right after replacing that map entry,
+so `sl->setFrame` and `save` never run and the level keeps the old picture. Fix: replace the map entry and fall
+through. Diagnosed from the code (same lines in Tahoma2D), **not reproduced on stock**. Fixed in Ztoryc with the Fuji preview commit of 2026-12-22 (retake not yet tested on the camera).
+
+#### 🆕 Found 2026-12-22
+
+- **`JpgConverter::m_stream` is never initialised** (`toonz/sources/stopmotion/jpgconverter.h:33`). A converter built on
+  the stack may hand a random pointer to the Canon SDK branch of `convertFromJpg` when built `WITH_CANON=ON`. Fix:
+  `EdsStreamRef m_stream = nullptr;`. **Diagnosed from the code only**, not reproduced; not fixed yet.
+- **tahoma2d/libgphoto2: a Fuji camera over Wi-Fi never connects.** `camlibs/ptp2/fujiptpip.c`,
+  `ptp_fujiptpip_connect` ends its loop with `while(connect_tries < 2)`, so it sends the init request again after
+  the camera has accepted it; the X-E2 ignores the second one and the read times out. Upstream gphoto/libgphoto2
+  already reads `while ((ret != PTP_RC_OK) && (connect_tries < 2))`: take that line. Seen on a real X-E2 (log),
+  library not rebuilt; dropping the
+  second request with a local proxy let the X-E2 open the session. The next command (enter remote mode) then times
+  out, so this fix alone is **not enough** to drive the camera.
+
 #### 🆕 Found 2026-10-25
 
 - ❓ **macOS: the render progress window goes behind the main window** — `toonz/rendercommand.cpp`, `RenderListener` and `MultimediaProgressBar`. On macOS they are made non-modal (a modal dialog blocks the `BlockingQueuedConnection`s, says the code) with plain `Qt::Dialog` flags, so the first click on the main window covers them and the render looks stuck. `DVGui::Dialog` already uses `Qt::Tool` on macOS for this reason. Fix: `Qt::Tool` under `#ifdef MACOSX` for both. *(Seen on Ztoryc; same lines in stock.)*

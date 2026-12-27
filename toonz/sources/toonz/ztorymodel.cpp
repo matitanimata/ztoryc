@@ -94,6 +94,13 @@ static QString stripSuffix(const QString &label, const QString &prefix) {
   return prefix + rest;
 }
 
+// The prefix of a label, without its sequence: "sq01_sh010A" -> "sh",
+// "Cut_010" -> "Cut_".  Empty if there is none.
+static QString prefixOf(const QString &label) {
+  static const QRegularExpression re("^(?:.*\\d_)?(\\D+)\\d+[A-Za-z]*$");
+  return re.match(label.trimmed()).captured(1);
+}
+
 // Collect all current shotLabels from a shots vector.
 static QStringList allLabels(const std::vector<ShotData> &shots) {
   QStringList res;
@@ -196,6 +203,8 @@ ZtoryModel::ZtoryModel() : m_fps(24) {
   if (TApp::instance() && TApp::instance()->getCurrentScene())
     connect(TApp::instance()->getCurrentScene(), &TSceneHandle::sceneSwitched,
             this, &ZtoryModel::onSceneSwitchedAdvanceShot);
+  if (TApp::instance() && TApp::instance()->getCurrentScene())
+    resetNumberingForNewScene();  // the scene already open
   // A new scene (or Revert Scene): its .ztoryc must be read again.  Connected
   // here, in the model's constructor, so it runs before the Boards reload.
   if (TApp::instance() && TApp::instance()->getCurrentScene())
@@ -209,6 +218,7 @@ ZtoryModel::ZtoryModel() : m_fps(24) {
               if (TApp::instance()->getCurrentScene()->getScene() !=
                   m_shotDataSceneObj)
                 m_shotDataLoadedFor.clear();
+              resetNumberingForNewScene();
               // No Board in this workflow's rooms (e.g. Cutout): the model
               // reads the file itself, after the scene switch has settled.
               QTimer::singleShot(0, this,
@@ -1453,7 +1463,9 @@ bool ZtoryModel::setTaskSynced(int entity, const QString &uuid,
   QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
   if (!tasks) return false;
   TaskState &ts = (*tasks)[taskType];
-  if (ts.hasSynced && ts.synced == synced) return false;  // nothing moved
+  const bool settled = ts.status == synced && ts.byHandAt.isValid();
+  if (settled) ts.byHandAt = QDateTime();  // both sides agree
+  if (ts.hasSynced && ts.synced == synced) return settled;  // nothing moved
   ts.hasSynced = true;
   ts.synced    = synced;
   return true;
@@ -1470,11 +1482,19 @@ bool ZtoryModel::taskSyncedOf(int entity, const QString &uuid,
   return true;
 }
 
+QDateTime ZtoryModel::taskByHandAt(int entity, const QString &uuid,
+                                   const QString &taskType) const {
+  const QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
+  return tasks ? tasks->value(taskType).byHandAt : QDateTime();
+}
+
 bool ZtoryModel::writeTaskStatus(int entity, const QString &uuid,
-                                 const QString &taskType, TaskStatus status) {
+                                 const QString &taskType, TaskStatus status,
+                                 const QDateTime &byHandAt) {
   QMap<QString, TaskState> *tasks = tasksOf(entity, uuid);
   if (!tasks) return false;
-  (*tasks)[taskType].status = status;
+  (*tasks)[taskType].status   = status;
+  (*tasks)[taskType].byHandAt = byHandAt;
   // A project-shot write is mirrored into the open scene's shot.
   if (entity == 0)
     for (ShotData &sd : m_shots)
@@ -1785,6 +1805,22 @@ void ZtoryModel::saveProjectDb() {
   if (reload && m_dbReloadTimer) m_dbReloadTimer->start(0);
 }
 
+// «byHand="WFA 2026-12-22T10:30:00Z"»: the status goes with its time. Two
+// windows saving the same task are merged attribute by attribute, and the time
+// of one must not end up on the status of the other.
+static void writeByHandAt(QXmlStreamWriter &xml, const TaskState &ts) {
+  if (ts.byHandAt.isValid())
+    xml.writeAttribute("byHand", ZtoryModel::taskStatusLabel(ts.status) + " " +
+                                     ts.byHandAt.toUTC().toString(Qt::ISODate));
+}
+
+static QDateTime readByHandAt(const QXmlStreamAttributes &a, TaskStatus status) {
+  const QString text   = a.value("byHand").toString();
+  const QString prefix = ZtoryModel::taskStatusLabel(status) + " ";
+  if (!text.startsWith(prefix)) return QDateTime();
+  return QDateTime::fromString(text.mid(prefix.size()), Qt::ISODate);
+}
+
 QByteArray ZtoryModel::serializeProjectDb() const {
   QByteArray bytes;
   QXmlStreamWriter xml(&bytes);
@@ -1900,6 +1936,7 @@ QByteArray ZtoryModel::serializeProjectDb() const {
       xml.writeAttribute("status", taskStatusLabel(it.value().status));
       if (it.value().hasSynced)
         xml.writeAttribute("synced", taskStatusLabel(it.value().synced));
+      writeByHandAt(xml, it.value());
       if (!it.value().assignees.isEmpty())
         xml.writeAttribute("assignee", it.value().assignees.join(", "));
       xml.writeEndElement();
@@ -1943,6 +1980,7 @@ QByteArray ZtoryModel::serializeProjectDb() const {
       xml.writeAttribute("status", taskStatusLabel(it.value().status));
       if (it.value().hasSynced)
         xml.writeAttribute("synced", taskStatusLabel(it.value().synced));
+      writeByHandAt(xml, it.value());
       if (!it.value().assignees.isEmpty())
         xml.writeAttribute("assignee", it.value().assignees.join(", "));
       xml.writeEndElement();
@@ -2248,6 +2286,7 @@ void ZtoryModel::loadProjectDbFromDevice(QIODevice &file) {
             ts.hasSynced = true;
             ts.synced    = taskStatusFromLabel(a.value("synced").toString());
           }
+          ts.byHandAt = readByHandAt(a, ts.status);
           for (const QString &p : a.value("assignee").toString().split(',', Qt::SkipEmptyParts)) {
             QString t = p.trimmed();
             if (!t.isEmpty()) ts.assignees << t;
@@ -2292,6 +2331,7 @@ void ZtoryModel::loadProjectDbFromDevice(QIODevice &file) {
             ts.hasSynced = true;
             ts.synced    = taskStatusFromLabel(a.value("synced").toString());
           }
+          ts.byHandAt = readByHandAt(a, ts.status);
           for (const QString &p : a.value("assignee").toString().split(',', Qt::SkipEmptyParts)) {
             QString t = p.trimmed();
             if (!t.isEmpty()) ts.assignees << t;
@@ -3466,6 +3506,36 @@ void ZtoryModel::setNumberingConfig(const NumberingConfig &cfg) {
   // Don't call save() here — caller decides when to persist
 }
 
+// Read from the file and not through the model's list: loadProjectDb() here
+// would replace the data of the open scene.
+QString ZtoryModel::projectShotPrefix() const {
+  QFile f(projectDbPath());
+  if (f.open(QIODevice::ReadOnly)) {
+    QXmlStreamReader xml(&f);
+    while (!xml.atEnd()) {
+      if (xml.readNext() != QXmlStreamReader::StartElement ||
+          xml.name() != QLatin1String("shot"))
+        continue;
+      const QString px =
+          ZtoryNumbering::prefixOf(xml.attributes().value("label").toString());
+      if (!px.isEmpty()) return px;
+    }
+  }
+  return QStringLiteral("sh");
+}
+
+// The numbering belongs to the scene: kept from the previous one, a storyboard
+// whose file does not say it (declared with Scene Type…, or never saved) took
+// that scene's prefix and lock — and the prefix cannot be changed afterwards.
+// Only for a NEW ToonzScene: entering a shot also emits sceneSwitched.
+void ZtoryModel::resetNumberingForNewScene() {
+  const void *scene = TApp::instance()->getCurrentScene()->getScene();
+  if (scene == m_numberingSceneObj) return;
+  m_numberingSceneObj          = scene;
+  m_numberingConfig            = NumberingConfig();
+  m_numberingConfig.shotPrefix = projectShotPrefix();
+}
+
 void ZtoryModel::assignKeepNumbers(int insertAt) {
   int total = (int)m_shots.size();
   if (total == 0) return;
@@ -3613,16 +3683,27 @@ void ZtoryModel::readShotDocument(const QByteArray &bytes,
   bool useShotRemap = false;
   {
     QVector<QPair<int, QString>> entries;  // (file index, level)
-    bool allNamed = true;
+    bool allNamed = true, hasPrefix = false;
+    QString ownPrefix;
     QXmlStreamReader pre(bytes);
     while (!pre.atEnd()) {
-      if (pre.readNext() == QXmlStreamReader::StartElement &&
-          pre.name() == QLatin1String("shot")) {
+      if (pre.readNext() != QXmlStreamReader::StartElement) continue;
+      if (pre.name() == QLatin1String("numbering"))
+        hasPrefix = pre.attributes().hasAttribute("shotPrefix");
+      if (pre.name() == QLatin1String("shot")) {
+        if (ownPrefix.isEmpty())
+          ownPrefix = ZtoryNumbering::prefixOf(
+              pre.attributes().value("label").toString());
         const QString lvl = pre.attributes().value("level").toString();
         if (lvl.isEmpty()) allNamed = false;
         entries.push_back({pre.attributes().value("index").toInt(), lvl});
       }
     }
+    // A storyboard saved before the prefix was: the one of its own shots, or
+    // the default of that time.
+    if (!hasPrefix && !entries.isEmpty())
+      m_numberingConfig.shotPrefix =
+          ownPrefix.isEmpty() ? NumberingConfig().shotPrefix : ownPrefix;
     if (allNamed && !entries.isEmpty()) {
       ToonzScene *scn = TApp::instance()->getCurrentScene()->getScene();
       TXsheet *top    = scn ? scn->getChildStack()->getTopXsheet() : nullptr;
@@ -4382,6 +4463,13 @@ void ZtoryModel::recordShotIdentity(int si) {
   m_shotIds[si].column = cl ? top->getColumn(col) : nullptr;
   m_shotIds[si].level  = cl;
   m_shotIds[si].col    = cl ? col : -1;
+}
+
+void ZtoryModel::shotSubSceneReplaced(int col) {
+  const int si = shotIndexForCol(col);
+  if (si < 0) return;
+  recordShotIdentity(si);
+  emit shotSubSceneChanged(col, m_shotIds[si].level);
 }
 
 ZtoryShotList::Ptr ZtoryModel::shotPtrForColumn(int col) const {

@@ -87,6 +87,9 @@ degli status).
 
 ## 🛑 SOSPESI PER DECISIONE DI FRANCO — non riproporli
 
+- **La parola «Scene» al posto di «Shot» nell'interfaccia** — NON si fa (Franco, 23/12): «scene» da noi ha gia' le categorie
+  storyboard, shot, character e plain. Resta solo il **prefisso** `sh`/`sc` (o uno scritto a mano), scelto alla creazione dello
+  storyboard e poi fisso, con un «?» che spiega i due termini. Il file si chiama «TNZ» (`1b4887fdc`).
 - **Dissolvenze indipendenti dalla sottoscena (giunta nel `.ztoryc`)** — NON si fanno (Franco, 21/12):
   «nella sottoscena e' giusto avere la segnalazione dei frame extra; se riusciamo a gestirle restano cosi'».
   Il formato delle dissolvenze non cambia per la 1.0; i difetti si correggono operazione per operazione.
@@ -247,14 +250,109 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
-### ⏸️ RIMANDATO (Franco, 27/12) — test Nikon D3400 su Windows (stop motion)
+### 🚧 PRIMA DELLA 0.23 — dalla review del 23/12 (`reviews/2026-12-23_reviewer.md`), nessun bloccante
+- [ ] Minori: validatore del prefisso scritto a mano; scelta riscritta se la finestra ricompare; roll con «Clone and Fit», la
+  dissolvenza dello shot clonato non si accorcia (da collaudare); limite di 10 minuti sulle POST piccole.
+- [ ] Debito: `ZtoryStartupDialog` forse mai creato; tre formattazioni diverse del nome shot.
+
+### 🚧 RILASCIO 0.23 — cosa manca (24/12)
+Tutti i pacchetti sono online dal 24/12 (macOS dalle 15:34, run 51550207521 al quarto tentativo; firma sul DMG montato
+`exit=0` su Intel e Apple Silicon, minimo macOS 15, note definitive applicate). Il resto e' in archivio.
+- [ ] YouTube: i link nelle descrizioni non sono cliccabili finche' il canale non fa la verifica una tantum (Franco o Rodney).
+- [ ] YouTube: controllare che i capitoli di «Overview, Part 2» compaiano (alla pubblicazione non c'erano ancora).
+
+### 🆕 Aperti il 24/12 — copie, trim dei pannelli (chiusi nella 0.23.1: vedi archivio), minori
+- [ ] Minore, da prima: l'uuid di uno shot incollato nasce al salvataggio; annullando un'azione fatta prima di quel salvataggio
+  ne riceve uno nuovo (se era gia' andato su Kitsu, il legame si perde).
+- [ ] Da capire: roll fra due copie, lo shot di destra si allunga (155) ma il suo ultimo pannello resta a 84 invece di 88.
+- [ ] `changePanelDuration`: l'indice `panel` e' riusato dopo l'accorciamento della dissolvenza (review C2).
+- [ ] Riconteggio rimandato del Board: se il Board non corrisponde alla scena salta fino alla modifica dopo (review C3).
+- [ ] Timeline, shot largo meno di ~12 pixel: il bordo dello shot copre quello dell'ultimo pannello; ingrandendo si prende.
+- [ ] Shot in animazione piena (pannelli a griglia, es. sh010 di Messina): trascinando il bordo di un pannello lo shot si
+  accorcia ma i bordi tornano sulla griglia. E' la regola del 18/08, ma a vedersi confonde: decidere con Franco.
+
+### 🆕 Aperti il 23-24/12 — dalla review prima della 0.23 (`reviews/2026-12-23_reviewer_pre023.md`), minori
+- [ ] `captureDslrImage` con un Test Shot ancora in arrivo; la correzione della lente usa la calibrazione caricata in quel momento,
+  non quella dello scatto; il messaggio dice «photos» anche per una sola.
+- [ ] Scene Type… (`ztorysceneclass.cpp:578`) scollega la fotocamera senza avviso.
+- [ ] `fuji_report.py:355-374` e `:456`; il README del kit non cita il saluto alla fotocamera e i valori esadecimali.
+- [ ] Uscire da Ztoryc con la Fuji collegata: non verificato.
+- [ ] Casella degli asset all'export (`f0a26e958`): non provati la scelta ricordata, gli shot senza breakdown e un vero
+  export con «Shots to New Project…».
+
+### 🆕 CI — il sorgente di espeak-ng dipende dal solo job macOS (24/12)
+- [ ] Il sorgente GPLv3 di espeak-ng lo allega solo `macOS_build.yml:528-557`. Se Windows e Linux escono prima (0.23.0), i loro pacchetti
+  restano senza. Nella 0.23.0 l'ho allegato a mano (stesso file della 0.22.0). Spostarlo in tutti e tre i workflow, o nella checklist.
+
+### 🆕 Visti il 24/12 registrando il tutorial «Overview, Part 2» (build 0.23.0), minori
+- [ ] Global Key con «Plastic»: il pulsante chiave del viewer mette anche la chiave della trasformazione (`UndoSetKeyFrame`,
+  `stageobjectutil.cpp:287` e `:363`, guarda solo se la scelta e' diversa da zero); `setGlobalKeyframe` (`:160`) la rispetta.
+- [ ] Function Editor: «Fit Selection» dopo una selezione a riquadro, senza curva corrente, porta la vista all'origine e la curva sparisce.
+- [ ] ZtoRig, Poses: dopo ⌘Z su «Record Pose as Action…» la riga resta e la × non fa niente (`ZtoRigPanel::onRemove`, `ztorigpanel.cpp:2195`).
+  Si aggiorna cambiando colonna. Correzione probabile: `rebuild()` anche su annulla e ripeti.
+- [ ] Commento superato in `ztoriglibrary.cpp:1600`: dice che le novita' della library entrano da sole in ogni scena; dall'11/12
+  in uno shot si chiede.
+- [ ] ZtoRig, Mouths: con le bocche in una sotto-scena (`sub_1` di GUFO_v2) le miniature sono illeggibili. Causa non cercata.
+
+### 🆕 Dalla review del 24/12 (`reviews/2026-12-24_reviewer.md`), dopo la 0.23
+- [ ] «Open Project» cambia progetto prima di chiedere di salvare (`startuppopup.cpp:2044`, `projectpopup.cpp:458`, `:799`).
+- [ ] Minori: scena vuota all'avvio (`startuppopup.cpp:2118`); Fuji con disco pieno o anteprima aperta altrove (`stopmotion.cpp:2165-2188`,
+  `jpgconverter.cpp:118`); copie in `+extras/<shot>` sostituite prima della domanda sul `.tnz` (`ztoryassetimport.cpp`).
+
+### 🆕 Dal controllo licenze del 24/12 (`reviews/2026-12-24_license.md`), dopo la 0.23
+- [ ] Testi di licenza mancanti in `stuff/doc/LICENSE/` per librerie incluse nel pacchetto macOS: `libgfortran`, `libquadmath`,
+  `libgcc_s`, `libglib`, `libintl` (da verificare sul DMG).
+- [ ] `ci-scripts/osx/tahoma-buildffmpeg.sh`: manca un `\` dopo `--extra-libs`, le opzioni `--enable-*` seguenti sono ignorate.
+  Cambia la build di ffmpeg: con una tornata di CI, non a ridosso di un rilascio. Forse anche per Tahoma2D.
+
+### 🆕 Visti registrando il tutorial export (23/12) — da guardare, nessuno blocca
+- [ ] Save Scene Version chiede se la versione nuova entra nel tracker: domanda poco chiara.
+- [ ] La barra di stato resta su «Scene: NibAndDot_SB» quando il titolo dice SB1/SB2/SB_v2, e su «749 Frames» dopo un ripple.
+- [ ] Le scene degli shot risultano modificate appena aperte.
+- [ ] Export Layout ricorda la cartella di un altro progetto.
+- [ ] Dopo lo sblocco dello storyboard la versione nuova si apre in Ztoryc X col viewer non adattato.
+- [ ] Gli asset importati all'export hanno un solo fotogramma di esposizione.
+- [ ] Sync con Kitsu: la domanda diceva «upload 0 asset previews», poi ne ha caricate 4.
+
+### 🎥 Stop motion Fuji X-E2 — aperti al 22/12 (report `reviews/2026-12-22_reviewer_fuji.md`)
+
+> Fatto e collaudato il 22/12 (`5652298bd` … `02edcd545`): live view, scatto, anteprime e originali, tempo/diaframma/ISO,
+> fuoco col quadratino, bordo arancione, elenco salvato, avviso di camera persa.
+
+- [ ] **Anteprima stantia** (vista il 22/12): le anteprime di due scatti consecutivi (B.0023, B.0024) erano lo stesso
+  file, gli originali diversi. La camera puo' rimandare la foto precedente: da riprodurre muovendo il soggetto.
+- [ ] Il primo clic su «Download originals» dopo una ripresa rifatta non ha scaricato; il secondo si' (causa ignota).
+- [ ] **Calibrazione lente per la Fuji** (22/12 notte): scritta e compilata, **non provata e non committata**
+  (`stopmotion.cpp/.h`, `stopmotioncontroller.cpp`). Poi CHANGELOG, anche per `9ae18ab17` (trasparenza con Move point).
+  **23/12: provata da Franco sul 18-55 a 18 («qualcosa fa»)**; da confrontare sulla foto scattata, perche' i JPEG
+  Fuji sono in parte gia' corretti. Aggiunto il nome del profilo in uso e il file Fuji senza nome del computer
+  (era l'indirizzo IP). Committata e pushata (`eb8cc34ac`). **Da collaudare:** la correzione sulla foto intera e sugli originali.
+  Il 23/12 una ricompilazione ha cancellato i file (`rsync --delete` di stuff nel bundle): ripristinati, escluso
+  in `toonz/CMakeLists.txt`. **Da risolvere coi profili:** stanno dentro l'app, quindi un aggiornamento li perde.
+  23/12: Test Shot con la Fuji (provato) e conteggio di «Download originals» senza le prove (`af299a0cd`; il conteggio
+  e' da guardare).
+- [ ] **Cercare tester con altre fotocamere** (Franco, 23/12): script `tools/fuji_wifi_probe/fuji_report.py` (+zip),
+  provato sulla X-E2 con tutti i passi riusciti. Manca: pubblicare il post (bozza data in chat) e leggere i resoconti.
+- [ ] **Profili di calibrazione per obiettivo** (e focale), da scegliere in un menu — dopo il collaudo (Franco, 22/12).
+- [ ] **Istogramma e avviso di zone bruciate** per la Fuji, dal live view (indicativi) — dopo la calibrazione
+  (Franco, 23/12, dal confronto con le room di Dragonframe). Oggi l'istogramma e' collegato solo alle webcam.
+  DMX e motion control: lasciati da parte finche' non c'e' l'hardware per provarli.
+  **23/12: fatto, visto da Franco, commit `d7f2f66d7`**. Con la
+  calibrazione accesa gli eventuali bordi neri della correzione contano nel «Black %».
+- [ ] Consigliati 3-12 della review (foto identificate solo dal numero, elenco che puo' perdersi, scatto fallito che
+  scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
+- [ ] Provare su **Windows e Linux**: compila (CI del 23/12), mai provata con una fotocamera.
+- [ ] Prova lunga con la **finta batteria** (ordinata il 22/12).
+- [ ] Mano vicinissima: a volte verde ma sfocata — confrontare con l'app Fuji.
+- [ ] ~~SCANOSS sui file della giornata~~ (confronto locale del 23/12: niente); commento sull'identificativo del saluto (e' quello di libfuji).
+
+### ⏸️ RIMANDATO (Franco, 27/12) — test Nikon D3400 su Windows (stop motion, gphoto2)
 
 Non ancora provata. Si fa in futuro, con Zadig (driver WinUSB) a mano. Da sapere:
 senza Zadig Ztoryc la vede? Con WinUSB funzionano live view e scatto? Ripristinato
 il driver, ricompare in Esplora file? Solo se il test riesce: nel pannello Stop
 Motion un interruttore Windows ⇄ WinUSB, limitato alle Nikon (libwdi: licenza da
-controllare). La build macOS locale ha libgphoto2 spento: su Mac si prova con la
-release.
+controllare).
 
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
@@ -340,7 +438,7 @@ Da spostare in archivio alla chiusura. Prova automatica: `ZTORYC_SCENETEST=match
   rifiuto vero NON e' stato provato.
 - [ ] **Chiave delle miniature con l'indirizzo del livello** (`shotThumbKey`): un indirizzo riusato ridarebbe la miniatura vecchia.
 - [ ] Debito: spezzare `detectAndUpdatePanels`, `mergeShotColumns`, `onRazorRequested` e `runDissolveOpsTest`; `thumbMemory()` e' globale fuori da `ZtoryModel`.
-- [ ] SCANOSS sospeso il 18/12 (504): quando torna, scansionare tutto `v0.21.0..v0.22.0` (30 file di codice, `reviews/2026-12-18c_license.md`).
+- [x] **Superata dal confronto locale (23/12)**, passato su tutto il codice di Ztoryc: nessuna copia. Prima: SCANOSS sospeso il 18/12 (504): quando torna, scansionare tutto `v0.21.0..v0.22.0` (30 file di codice, `reviews/2026-12-18c_license.md`).
 
 ### 🆕 Aperti il 13/12 sera — camera nell'Export Layout (dalla review di `ac12e09e5`)
 
@@ -2437,46 +2535,29 @@ bocca sul viso), che riempie in automatico il `DESTINAZIONE` dello script.
 
 ## 🗂️ Kitsu / produzione
 
-### 🆕 2026-12-21 — dalla review di chiusura, da fare PRIMA del rilascio 0.23 (`reviews/2026-12-21_reviewer.md`)
+### 🆕 2026-12-23 — ShotReviewer: le note su Kitsu passano da Ztoryc (deciso da Franco, dopo la 0.23)
 
-Nessun bloccante. Questi sono «da correggere presto»; dettagli e righe nel report.
-- [ ] Kitsu: se la lettura delle automazioni fallisce, l'upload si ferma per tutti (`kitsuclient.cpp:2804`) — proseguire.
-- [x] Kitsu: shot saltati (Done + automazione) e upload caduti a meta' restano WFA in locale (`kitsuclient.cpp:2884`,
-  `mirrorUploadedWfa`). **Regola di Franco (21/12): lo stato in Ztoryc e su Kitsu devono SEMPRE coincidere.**
-  ✅ CORRETTO 21/12 sera (`fb3a4c368`): lo stato locale si scrive per ogni clip quando Kitsu accetta il commento
-  (`mirrorUploadStatus`), gli shot saltati prendono Done, un upload caduto lascia gli altri com'erano. PROVATO su ZTORYC-AI:
-  senza automazioni (Done resta Done, Retake/WIP/Todo -> WFA) e con «Storyboard Done -> Layout Ready» (sh010 e sh050 saltati,
-  sh010 locale messo apposta a WIP torna Done); Kitsu e production.ztrack coincidono. Non provato: upload caduto a meta'.
-- [ ] «One clip per shot»: un clip vecchio rimasto nella cartella conta come esportato se il render fallisce
-  (`storyboardpanel.cpp:10399`).
-- [ ] Timeline: `panelSpans` di tutti gli shot a ogni ridisegno (`ztoryanimatic.cpp:2937`) — saltare i blocchi fuori schermo.
-- [ ] Prove Kitsu: imporre il progetto ZTORYC-AI (`ztorytestmode.cpp:1300`, `:1345`).
-- [ ] Collaudo: scena A, scena B, altro progetto, chiudere l'app (colonne tenute vive da `ShotIdentity::column`).
-- [ ] Collaudo: dissolvenze e panel da 1 frame, il ricalcolo dei panel non deve girare a vuoto (`storyboardpanel.cpp:5876`).
-- [ ] D: senza pannello Animatic nel layout torna indietro senza dire niente (`storyboardpanel.cpp:7089`).
+ShotReviewer (repo privato `matitanimata/ShotReviewer`, locale `tahoma2d-workspace/OpenReviewer`) resta chiuso alla rete.
+- [ ] In Ztoryc «Import review…»: legge il `.review` o l'mp4 con le note, mostra l'elenco, manda a Kitsu disegni e **un solo
+  commento per shot** (ogni commento fa partire le automazioni), con il nome dell'autore e i fotogrammi.
+- [ ] Lo stato dello shot NON cambia; casella **«Set to Retake»** da spuntare (Franco, 23/12).
+- [ ] La clip si riconosce dal `fingerprint` ricordato all'upload; se non coincide, si sceglie lo shot a mano.
+- [ ] Revisione dell'animatic intero: ogni nota va allo shot giusto secondo le durate.
+- [ ] Reimport senza doppioni: id stabile per ogni segno (Zou salta gli id gia' presenti).
+- Kitsu: tratto `PSStroke`, testo `i-text`; disegni solo da manager, supervisor, clienti. `frame` = nostro + 1, `time` = frame *
+  durata **arrotondata a 4 decimali** (1/24 -> 0,0417), come fa Kitsu: col valore esatto i tempi si scostano lungo la clip.
+- ✅ Prova del 23/12 su ZTORYC-AI sh010, vista in Kitsu: fotogrammi e posizioni giusti, secondo invio senza doppioni. Convertitore
+  da portare in C++: `reference/test_projects/_script/review2kitsu.py`. Nella finestra piccola Kitsu mostra i tratti piu' spessi.
+
+### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
+
+- [ ] Non provati: messaggio di D: senza pannello Animatic; ora di Kitsu con l'orologio del Mac sfasato;
+  i nuovi testi dei riquadri di upload e i due avvisi di «upload gia' in corso», mai visti a schermo; il tempo massimo
+  di attesa con un Kitsu che smette di rispondere.
+- [ ] Dalla review del 22/12 restano due casi rari: export per shot col render «multimedia» (aspetta fino al timeout,
+  `rendercommand.cpp:1024`); due cambi di stato in coda sullo stesso task quando il secondo invio fallisce.
 - Debito (piccolo): costante per `1 << 24`, helper unico per le durate dei panel, `recountShotOnAllBoards`; grosso:
   `ztoryanimatic.cpp` oltre 10.000 righe -> modulo `ztorypanelops.cpp`; `ztorytestmode.cpp` dietro un'opzione CMake.
-
-### 🆕 Aperti il 19/12 — per la 0.23 (Franco, dal caso filorosso)
-
-- [x] **✅ FATTO 21/12, `7d2aa0d81`, PROVATO su ZTORYC-AI** (`ZTORYC_SCENETEST=kitsusync`). **Decisioni di
-  Franco (21/12): si prende il primo panel CHE HA un'Action; di base la descrizione e' quella di Ztoryc e
-  la segue, ma se viene modificata su Kitsu resta quella di Kitsu, e non torna mai nell'Action del panel**
-  (base `descriptionSynced` = l'ultima mandata; Kitsu diverso da vuoto e dalla base = cambiato li'). Un testo
-  gia' su Kitsu prima del primo Sync, diverso dall'Action, resta anche lui. Un'Action vuota non manda niente. La descrizione sta nel tracker (`description` del
-  `<shot>`, scritta a ogni pubblicazione dello storyboard) e dal Board aperto quando lo shot e' li'.
-  **Il Sync manda l'Action come descrizione dello shot su Kitsu.** Oggi il push degli shot non
-  tocca `description` (`kitsuclient.cpp`, `buildShotPushFromProject`): su filorosso erano rimaste le
-  frasi del dossier di agosto. Regola: l'Action del **primo panel**.
-  - Da decidere con Franco: se il primo panel e' vuoto si prende il primo con un'Action? (fatto cosi'
-    a mano per sh020); e se la descrizione e' stata scritta o cambiata su Kitsu, chi vince? Un'Action
-    vuota non deve cancellare un testo scritto su Kitsu.
-- [x] **✅ FATTO 21/12, `3ab17190b`, PROVATO su ZTORYC-AI** (`kitsuclient.cpp` `uplProcessNext`, `mirrorUploadedWfa`; prova `ZTORYC_SCENETEST=kitsuupload`, copia `reference/test_projects/kitsu_keepdone_2112`): Done resta Done, Retake/WIP/Todo -> WFA, con automazione da Done lo shot non si carica) — **Caricare un'anteprima non riporta a WFA un task gia' Done.** Lo stato e' fisso:
-  `buildUploadsFromFiles` mette `TaskStatus::Wfa` (`kitsuclient.cpp:2619`) e `mirrorUploadedWfa`
-  (`kitsuclient.cpp:3128`) lo scrive anche in Ztoryc. Vale per «Upload shot previews →» e per
-  «Upload clips to Kitsu after export». Se il task e' Done si tiene lo stato del server, come fa gia'
-  `keepServerStatus` nelle anteprime di review; attenzione alle automazioni, che scattano sui commenti.
-  Aggiornare i due tooltip, che dicono «setting it to WFA».
 
 ### 🆕 2026-10-06 — Cut + Paste di uno shot e i dati del production.ztrack (P2, review 0.16.2 D1)
 

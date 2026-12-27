@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QPixmap>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QString>
@@ -117,6 +118,10 @@ struct TaskState {
   // see ZtoryTaskFlow::mergeFromServer (2026-09-27).
   bool        hasSynced = false;
   TaskStatus  synced    = TaskStatus::Todo;
+  // When `status` was set BY HAND in Ztoryc and not yet matched by Kitsu (UTC).
+  // Changed on both sides, the most recent wins (Franco, 2026-12-22); a status
+  // set by the app itself has no time, and loses to Kitsu's.
+  QDateTime   byHandAt;
 };
 
 // A named production technique = ordered list of task-type names.
@@ -474,6 +479,12 @@ class ZtoryModel : public QObject {
   };
   std::vector<ShotIdentity>         m_shotIds;
   void recordShotIdentity(int si);  // from m_shots[si].xsheetColumn
+public:
+  // The shot in main column `col` now shows another sub-scene (it was cloned
+  // away from its Copies) and is still the same shot.  Call it before anything
+  // compares the shots with the scene.
+  void shotSubSceneReplaced(int col);
+private:
   // Shots the .ztoryc has not filled yet (created by reconcileWithXsheet for a
   // column the model did not know).  The file is read ONCE per scene opening:
   // after that the shared objects are the truth, and a Board that reads the
@@ -556,6 +567,8 @@ class ZtoryModel : public QObject {
   QString                           m_currentShotSceneUuid;
   std::set<int>                     m_sharedSelection;
   NumberingConfig                   m_numberingConfig;
+  const void                       *m_numberingSceneObj = nullptr;  // its ToonzScene
+  void resetNumberingForNewScene();
   bool                              m_autoRenumber = true;  // global numbering mode
   ZtoryBurnInConfig                 m_burnIn;
 
@@ -1073,8 +1086,11 @@ public:
   // A project-shot write is mirrored into the open scene's shot.
   TaskStatus taskStatusOf(int entity, const QString &uuid,
                           const QString &taskType, bool *found = nullptr) const;
+  // byHandAt: see TaskState; none = not a change made by hand.
   bool writeTaskStatus(int entity, const QString &uuid, const QString &taskType,
-                       TaskStatus status);
+                       TaskStatus status, const QDateTime &byHandAt = QDateTime());
+  QDateTime taskByHandAt(int entity, const QString &uuid,
+                         const QString &taskType) const;
   // The base of one task (see TaskState::synced). Raw, like writeTaskStatus.
   bool setTaskSynced(int entity, const QString &uuid, const QString &taskType,
                      TaskStatus synced);
@@ -1242,6 +1258,8 @@ public:
   void    assignKeepNumbers(int insertAt);  // letter-suffix for Keep-# mode (legacy)
 
   void setNumberingConfig(const NumberingConfig &cfg);
+  // The prefix the project's shots already use (production.ztrack), or "sh".
+  QString projectShotPrefix() const;
   NumberingConfig       &numberingConfig()       { return m_numberingConfig; }
   const NumberingConfig &numberingConfig() const { return m_numberingConfig; }
 
@@ -1444,6 +1462,8 @@ private slots:
   void reloadProjectDbIfChangedOnDisk();
 
 signals:
+  // See shotSubSceneReplaced(): each Board updates what it knows the shot by.
+  void shotSubSceneChanged(int col, TXshChildLevel *level);
   // Overlay display settings changed (light visibility/colour, camera-move
   // label toggle — all persisted in QSettings by the emitter). Board and
   // Shot Board listen to mirror button states and re-bake their previews,

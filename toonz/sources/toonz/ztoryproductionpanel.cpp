@@ -493,9 +493,10 @@ ZtoryProductionPanel::ZtoryProductionPanel(QWidget *parent) : TPanel(parent) {
                                                 : "color:#FF3860;");
             m_kitsuSyncLabel->setText(msg);
           });
-  connect(kc, &KitsuClient::previewsUploaded, this, [this](bool ok, int, const QString &msg) {
+  connect(kc, &KitsuClient::previewsUploaded, this, [this, kc](bool ok, int, const QString &msg) {
     if (m_kitsuSyncLabel) {
-      m_kitsuSyncLabel->setStyleSheet(ok ? "color:#22D160;" : "color:#FF3860;");
+      const bool allSent = ok && kc->uploadsNotSent() == 0;
+      m_kitsuSyncLabel->setStyleSheet(allSent ? "color:#22D160;" : "color:#FF3860;");
       m_kitsuSyncLabel->setText(msg);
     }
   });
@@ -1265,8 +1266,7 @@ QWidget *ZtoryProductionPanel::buildProjectTab() {
   m_kitsuUploadBtn = new QPushButton(QObject::tr("Upload shot previews →"), m_kitsuGroup);
   m_kitsuUploadBtn->setToolTip(QObject::tr(
       "Pick a folder of per-shot clips and upload each to its shot's task\n"
-      "(matched by shot name + {TASK} code), setting it to WFA;\n"
-      "a task already Done keeps its status."));
+      "(matched by shot name + {TASK} code), setting it to WFA."));
   // Ztoryc: ONE Sync button instead of Push/Pull for shots and assets
   // (Franco, 2026-09-27). The old four stay as objects — updateKitsuButtons
   // and the handlers still use them — but are not shown.
@@ -1566,6 +1566,11 @@ void ZtoryProductionPanel::onKitsuSync() {
 void ZtoryProductionPanel::onKitsuUpload() {
   ZtoryModel *m = ZtoryModel::instance();
   if (!m->isKitsuLinked()) return;
+  if (KitsuClient::instance()->isUploading()) {
+    DVGui::warning(tr("An upload to Kitsu is still running. Wait for it to end, "
+                      "then send the other clips."));
+    return;
+  }
   if (!ZtoryKitsuSync::confirmProjectFolder()) return;
   // Files, one or more — a render already made (Franco, 2026-11-25); the
   // shot and the task come from the name, as before. It opens on the

@@ -22,6 +22,7 @@
 
 #include "ztorymodel.h"  // TaskStatus
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QVector>
@@ -32,6 +33,7 @@
 #include <QPair>
 
 #include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -179,6 +181,9 @@ struct KitsuTaskPush {
   TaskStatus  expected = TaskStatus::Todo;
   QString     uuid;  // the project shot's, to move its base once written
   int         order = 0;  // 1-based position in the shot's workflow
+  QDateTime   byHandAt;   // TaskState::byHandAt; cleared once compared
+  // Newer than a status of Kitsu's that Ztoryc does not know: write over it.
+  bool        overCustom = false;
 };
 
 // One asset-task whose status we push up to Kitsu. The asset is resolved by
@@ -195,16 +200,20 @@ struct KitsuAssetTaskPush {
   bool        createOnly = false;
   TaskStatus  expected   = TaskStatus::Todo;
   QString     uuid;  // the asset's, to move its base once written
+  QDateTime   byHandAt;  // as in KitsuTaskPush
+  bool        overCustom = false;
 };
 
 // Ztoryc: ONE status change to send to Kitsu, safely (2026-09-26): it is
-// written only if Kitsu still has `from`. kitsuEntityId is the shot's or the
+// written only if Kitsu still has `from`, or changed it earlier than Ztoryc
+// did by hand. kitsuEntityId is the shot's or the
 // asset's Kitsu id.
 struct KitsuTransition {
   int        entity = 0;  // 0 shot, 1 asset (as ZtoryTaskFlow::Entity)
   int        origin = 0;  // ZtoryTaskFlow::Origin: 1 = caused by the app
   QString    uuid, kitsuEntityId, taskType;
   TaskStatus from = TaskStatus::Todo, to = TaskStatus::Todo;
+  QDateTime  byHandAt;  // as in KitsuTaskPush
 };
 
 // One shot-task status pulled DOWN from Kitsu (review sync). taskType is the
@@ -260,13 +269,18 @@ public:
   // Queued and sent one at a time, with a state of their own: they cannot
   // disturb a full push, pull or upload running at the same moment. A change
   // is written only if the task on Kitsu still has the status it started
-  // from; if Kitsu has moved on, Kitsu wins (see transitionPushed).
+  // from; if Kitsu has moved on, the most recent wins (see transitionPushed).
   enum TransitionResult { TrPushed, TrAlreadyThere, TrConflict, TrNoTask,
                           TrFailed };
   void pushTransition(const KitsuTransition &t);
   // Push every status change made in Ztoryc as it happens. Off by default
   // (Franco, 2026-09-26); remembered in the settings.
   bool autoPushStatus() const { return m_autoPushStatus; }
+  void setAutoPushForTest(bool on) { m_autoPushStatus = on; }  // not saved
+  // Clips of the last upload that Kitsu did not take; the others are there.
+  int uploadsNotSent() const { return m_uplNotSent.size(); }
+  // Statuses changed on both sides where Ztoryc's was the most recent.
+  int takeLocalWins() { return std::exchange(m_localWins, 0); }
   void setAutoPushStatus(bool on);
   // Uploads `filePath` as a preview on the entity's task (0 shot, 1 asset),
   // in a comment that sets `status` — the character's WFA with its preview
@@ -432,8 +446,10 @@ public:
   // Upload per-shot preview movies (Phase 4). For each entry: post a comment
   // that sets the task status, attach a preview to it, then upload the movie
   // file (multipart). Requires task statuses already fetched. -> previewsUploaded().
+  // Does nothing while another upload is running: ask isUploading() first.
   void uploadPreviews(const QString &projectId,
                       const QVector<KitsuPreviewUpload> &uploads);
+  bool isUploading() const { return m_uplBusy; }
 
   // Match the movie files in `dir` to the project shots (by shot label) and to a
   // task (by the {TASK} short code in the file name, limited to the shot's
@@ -441,7 +457,7 @@ public:
   // by the Connect dialog and the post-export auto-upload. outUnmatched/outNoId
   // report files with no matching shot / matched shots not yet pushed to Kitsu.
   // Ztoryc: the local mirror of one clip upload, written once Kitsu has taken
-  // the status (WFA, or Done kept). A raw write, not a transition (it must not
+  // the status. A raw write, not a transition (it must not
   // be pushed back). True = changed; the caller saves.
   static bool mirrorUploadStatus(const KitsuPreviewUpload &u, TaskStatus status);
   static QVector<KitsuPreviewUpload> buildUploadsFromFolder(const QString &dir,
@@ -868,8 +884,16 @@ private:
   // Kitsu says broken or never says ready.
   void waitPreviewReady(const QString &previewFileId, const QString &base,
                         std::function<void(bool, const QString &)> done,
-                        int attempt = 0);
+                        int looks = 60);
   void trCheckTask();
+  void trPost(const QString &taskId, TaskStatus cur);
+  // A task changed on both sides: was the change made in Ztoryc at `localAt`
+  // later than the one that gave it its status on Kitsu? If Kitsu refuses to
+  // say, no. `fail` only when Kitsu cannot be reached.
+  void isLocalNewer(const QString &taskId, const QDateTime &localAt,
+                    std::function<void(bool)> done,
+                    std::function<void(const QString &)> fail);
+  int m_localWins = 0;  // since the last takeLocalWins()
   void trFinish(TransitionResult r, TaskStatus server, const QString &msg);
   void onTaskTransition(int entity, const QString &uuid,
                         const QString &taskType, int from, int to, int origin);
@@ -882,6 +906,12 @@ private:
   void uplAddPreview(const QString &taskId, const QString &commentId,
                      const QString &filePath, const QString &shot);
   void uplUploadFile(const QString &previewFileId, const QString &filePath);
+  // `failure`: why the upload is thought lost; the batch stops there, unless
+  // the clip turns out to be broken.
+  void uplCheckClip(const QString &previewFileId, const QString &failure,
+                    bool waited = false);
+  void uplTakeBack(const QString &why, bool stop);
+  void uplMirrorStatus();
   void uplSetMainPreview(const QString &previewFileId);  // -> shot thumbnail
   void uplFail(const QString &message);
 
@@ -889,14 +919,19 @@ private:
   QString m_uploadBase;  // resolved per run: local URL if reachable, else empty
   QVector<KitsuPreviewUpload> m_uplQueue;
   QHash<QString, QString> m_uplTaskIdByKey;  // "entityId/ttId" -> task id
-  QHash<QString, QString> m_uplStatusByKey;  // "entityId/ttId" -> its status id on Kitsu
-  QVector<KitsuPreviewUpload> m_uplKeptDone;  // uploaded, task left Done
-  QStringList                 m_uplSkipped;   // not uploaded: Done + automation
+  bool m_uplBusy = false;
   bool m_uplStatusDirty = false;  // local statuses mirrored, not saved yet
   QVector<QString>        m_uplTtCreate;     // distinct task-type ids to ensure
   int m_uplTtIdx = 0;
   int m_uplIndex = 0;
   int m_uplDone  = 0;
+  // The clip going up: its comment on Kitsu until Ztoryc has the same status,
+  // and the status the task had here when the comment was made.
+  QString    m_uplTaskId, m_uplCommentId;
+  TaskStatus m_uplLocalStatus = TaskStatus::Todo;
+  QDateTime  m_uplLocalByHandAt;
+  QStringList m_uplNotChecked;  // shots whose clip Kitsu never confirmed
+  QStringList m_uplNotSent;  // shots whose clip did not arrive, or is broken
 
   QNetworkAccessManager *m_nam = nullptr;
 

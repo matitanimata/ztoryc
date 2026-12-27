@@ -25,6 +25,8 @@
 #include "ztoryshotops.h"
 #include "ztorypsdwriter.h"
 
+extern bool ztoryOutputRenderStarted();  // rendercommand.cpp
+
 // Tnz6 includes
 #include "tapp.h"
 #include "menubarcommandids.h"
@@ -358,7 +360,7 @@ bool renderRange(ToonzScene *scene, int r0, int r1, int ownCol, TXsheet *sub,
     CommandManager::instance()->execute(MI_Render);
     for (TXshColumn *column : hidden) column->setPreviewVisible(true);
     timeout.start(10 * 60 * 1000);
-    loop.exec();
+    if (ztoryOutputRenderStarted()) loop.exec();
     QObject::disconnect(conn);
     // The flags come back only here: the column's fx asks whether it is a mask
     // while it computes, in the render, after MI_Render has returned

@@ -1,4 +1,5 @@
 #include "stopmotioncontroller.h"
+#include "fujisettingswidget.h"
 #include "webcam.h"
 #include "cameracapturelevelcontrol.h"
 
@@ -74,6 +75,7 @@
 #include <QSerialPort>
 #include <QDomDocument>
 #include <QHostInfo>
+#include <QScopeGuard>
 #include <QDesktopServices>
 #include <QEvent> 
 #include <QWheelEvent> 
@@ -863,6 +865,14 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
   QPushButton *refreshCamListButton = new QPushButton(tr("Refresh"), this);
   refreshCamListButton->setFixedHeight(28);
   refreshCamListButton->setStyleSheet("padding: 0 2;");
+  m_fujiPreviewCB      = new QCheckBox(tr("Previews while shooting"), this);
+  m_fujiDownloadButton = new QPushButton(this);
+  m_fujiPreviewCB->setToolTip(
+      tr("Each shot brings in a small preview, so live view comes back "
+         "sooner. Download the originals before closing the scene."));
+  m_fujiPreviewCB->setChecked(m_stopMotion->getFujiPreviews());
+  m_fujiPreviewCB->hide();
+  m_fujiDownloadButton->hide();
   QGroupBox *fileFrame = new QGroupBox(tr("File"), this);
   m_levelNameEdit      = new LevelNameLineEdit(this);
 
@@ -1033,6 +1043,8 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
         camLay->addWidget(m_resolutionCombo, 1, 1, 1, 2, Qt::AlignLeft);
         camLay->setColumnStretch(2, 30);
         camLay->addWidget(m_cameraStatusLabel, 2, 1, 1, 2, Qt::AlignLeft);
+        camLay->addWidget(m_fujiPreviewCB, 3, 1, 1, 2, Qt::AlignLeft);
+        camLay->addWidget(m_fujiDownloadButton, 4, 1, 1, 2, Qt::AlignLeft);
       }
       controlLayout->addLayout(camLay, 0);
 
@@ -1302,6 +1314,11 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
     innerSettingsLayout->addWidget(m_dslrFrame);
     m_dslrFrame->hide();
 
+    m_fujiSettings =
+        new FujiSettingsWidget(m_stopMotion->getFujiCamera(), this);
+    innerSettingsLayout->addWidget(m_fujiSettings);
+    m_fujiSettings->hide();
+
     QVBoxLayout *webcamSettingsLayout = new QVBoxLayout;
     webcamSettingsLayout->setSpacing(0);
     webcamSettingsLayout->setContentsMargins(5, 5, 5, 5);
@@ -1461,6 +1478,7 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
     m_calibrationUI.loadBtn   = new QPushButton(tr("Load"), this);
     m_calibrationUI.exportBtn = new QPushButton(tr("Export"), this);
     m_calibrationUI.label     = new QLabel(this);
+    m_calibrationUI.profile   = new QLabel(this);
     m_calibrationUI.groupBox->setCheckable(true);
     m_calibrationUI.groupBox->setChecked(CamCapDoCalibration);
     QAction *calibrationHelp =
@@ -1491,6 +1509,7 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
       lay->addWidget(m_calibrationUI.label, 0);
       lay->addWidget(m_calibrationUI.cancelBtn, 1);
       calibLay->addLayout(lay, 1, 0, 1, 3);
+      calibLay->addWidget(m_calibrationUI.profile, 2, 0, 1, 3);
     }
     calibLay->setColumnStretch(0, 1);
     m_calibrationUI.groupBox->setLayout(calibLay);
@@ -1970,6 +1989,14 @@ StopMotionController::StopMotionController(QWidget *parent) : QWidget(parent) {
                        SLOT(onCaptureStarted()));
   ret = ret && connect(m_stopMotion, SIGNAL(captureComplete()), this,
                        SLOT(onCaptureComplete()));
+  ret = ret && connect(m_stopMotion, &StopMotion::fujiStatusChanged, this,
+                       [this](const QString &) { refreshMode(); });
+  ret = ret && connect(m_stopMotion, &StopMotion::fujiPendingChanged, this,
+                       [this]() { refreshMode(); });
+  ret = ret && connect(m_fujiPreviewCB, &QCheckBox::toggled, this,
+                       [this](bool on) { m_stopMotion->setFujiPreviews(on); });
+  ret = ret && connect(m_fujiDownloadButton, &QPushButton::clicked, this,
+                       [this]() { m_stopMotion->downloadFujiOriginals(); });
 
   // EOS Connections
   ret = ret &&
@@ -2671,6 +2698,9 @@ void StopMotionController::refreshCameraList(QString activeCamera) {
 #ifdef WITH_GPHOTO2
   count += m_stopMotion->m_gphotocam->getCameraCount();
 #endif
+  bool fuji = m_stopMotion->m_currentCameraType == CameraType::FujiWifi ||
+              FujiWifiCamera::mayBeReachable();
+  if (fuji) count++;
 
   if (count < 1) {
     m_cameraListCombo->addItem(tr("No camera detected."));
@@ -2712,6 +2742,12 @@ void StopMotionController::refreshCameraList(QString activeCamera) {
           std::max(maxTextLength, fontMetrics().horizontalAdvance(name));
     }
 #endif
+    if (fuji) {  // always last
+      QString name = FujiWifiCamera::cameraName();
+      m_cameraListCombo->addItem(name, QString("fujiwifi"));
+      maxTextLength =
+          std::max(maxTextLength, fontMetrics().horizontalAdvance(name));
+    }
 
     m_cameraListCombo->setMaximumWidth(maxTextLength + 40);
     m_cameraListCombo->setEnabled(true);
@@ -2746,6 +2782,7 @@ void StopMotionController::refreshOptionsLists() {
   m_exposureCombo->clear();
 
   if (m_stopMotion->m_currentCameraType == CameraType::Web ||
+      m_stopMotion->m_currentCameraType == CameraType::FujiWifi ||
       m_stopMotion->m_currentCameraType == CameraType::None) {
     m_shutterSpeedSlider->setDisabled(true);
     m_isoSlider->setDisabled(true);
@@ -2777,6 +2814,32 @@ void StopMotionController::refreshMode() {
   QString mode    = "-";
   QString battery = "-";
 
+  bool fuji   = m_stopMotion->m_currentCameraType == CameraType::FujiWifi;
+  int pending = m_stopMotion->getFujiPendingCount();
+  m_fujiPreviewCB->setVisible(fuji);
+  // the camera has its own controls in place of the DSLR ones
+  m_fujiSettings->setVisible(fuji);
+  if (fuji) m_dslrFrame->hide();
+  m_fujiDownloadButton->setVisible(fuji && pending > 0);
+  m_fujiDownloadButton->setText(tr("Download originals (%1)").arg(pending));
+
+  bool lost = m_stopMotion->m_currentCameraType == CameraType::None &&
+              !m_stopMotion->m_fujiError.isEmpty();
+  m_cameraStatusLabel->setStyleSheet(lost ? "color: #ff5050;" : "");
+  m_cameraStatusLabel->setWordWrap(lost);
+  m_cameraStatusLabel->setMinimumSize(0, 0);
+  m_cameraStatusLabel->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+  if (lost) {
+    m_cameraModeLabel->setText("");
+    m_cameraStatusLabel->setText(m_stopMotion->m_fujiError);
+    // the grid does not make room for wrapped text by itself: size it here
+    const int width = 300;
+    m_cameraStatusLabel->setFixedSize(
+        width, m_cameraStatusLabel->heightForWidth(width));
+    m_cameraStatusLabel->show();
+    return;
+  }
+
   if (m_stopMotion->m_currentCameraType == CameraType::None ||
       m_stopMotion->m_currentCameraType == CameraType::Web) {
     m_cameraModeLabel->setText("");
@@ -2785,6 +2848,12 @@ void StopMotionController::refreshMode() {
   }
 
   m_cameraStatusLabel->show();
+
+  if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi) {
+    m_cameraModeLabel->setText("");
+    m_cameraStatusLabel->setText(m_stopMotion->m_fujiStatus);
+    return;
+  }
 
 #ifdef WITH_CANON
   if (m_stopMotion->m_currentCameraType == CameraType::CanonDSLR) {
@@ -3299,7 +3368,8 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
   gphotoCount = m_stopMotion->m_gphotocam->getCameraCount();
 #endif
 
-  int cameraCount = webCount + canonCount + gphotoCount;
+  int fujiCount = m_cameraListCombo->findData(QString("fujiwifi")) >= 0 ? 1 : 0;
+  int cameraCount = webCount + canonCount + gphotoCount + fujiCount;
 
   if (cameraCount != m_cameraListCombo->count() - 1) return;
 
@@ -3307,7 +3377,9 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
   CameraType selectedCameraType = CameraType::None;
   if (comboIndex > 0) {
     int adjComboIndex = comboIndex - 1;  // Adjust for "Select camera" option
-    if (adjComboIndex < webCount) {
+    if (fujiCount && comboIndex == cameraCount) {
+      selectedCameraType = CameraType::FujiWifi;
+    } else if (adjComboIndex < webCount) {
       selectedCameraType  = CameraType::Web;
       // Use stable deviceName UUID to find the correct camera index
       // even if Qt re-enumerates cameras in different order after refresh
@@ -3344,7 +3416,8 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
       if (m_calibrationUI.groupBox->isChecked() && comboIndex > 0) {
         m_stopMotion->m_calibration.isValid = false;
         m_calibrationUI.exportBtn->setEnabled(false);
-        if (m_stopMotion->m_currentCameraType == CameraType::Web)
+        if (m_stopMotion->m_currentCameraType == CameraType::Web ||
+            m_stopMotion->m_currentCameraType == CameraType::FujiWifi)
           resetCalibSettingsFromFile();
       }
     });
@@ -3358,7 +3431,8 @@ void StopMotionController::onCameraListComboActivated(int comboIndex) {
   if (m_calibrationUI.groupBox->isChecked() && comboIndex > 0) {
     m_stopMotion->m_calibration.isValid = false;
     m_calibrationUI.exportBtn->setEnabled(false);
-    if (m_stopMotion->m_currentCameraType == CameraType::Web)
+    if (m_stopMotion->m_currentCameraType == CameraType::Web ||
+        m_stopMotion->m_currentCameraType == CameraType::FujiWifi)
       resetCalibSettingsFromFile();
   }
 }
@@ -3420,7 +3494,8 @@ void StopMotionController::onUpdateStopMotionControls() {
     m_resolutionLabel->hide();
     if (m_captureFilterSettingsBtn) m_captureFilterSettingsBtn->hide();
     m_cameraStatusLabel->show();
-    m_dslrFrame->show();
+    m_dslrFrame->setVisible(m_stopMotion->m_currentCameraType !=
+                            CameraType::FujiWifi);
     m_webcamFrame->hide();
     m_commonFrame->show();
     m_noCameraFrame->hide();
@@ -3489,7 +3564,8 @@ void StopMotionController::onResolutionComboActivated(const QString &itemText) {
 
   m_stopMotion->m_calibration.isValid = false;
   m_calibrationUI.exportBtn->setEnabled(false);
-  if (m_stopMotion->m_currentCameraType == CameraType::Web)
+  if (m_stopMotion->m_currentCameraType == CameraType::Web ||
+      m_stopMotion->m_currentCameraType == CameraType::FujiWifi)
     resetCalibSettingsFromFile();
 }
 
@@ -4897,6 +4973,8 @@ void StopMotionController::onCalibNewBtnClicked() {
 //-----------------------------------------------------------------------------
 
 void StopMotionController::resetCalibSettingsFromFile() {
+  // whichever way out, say what is in use now
+  auto showProfile = qScopeGuard([this]() { updateCalibProfileLabel(); });
   if (m_calibrationUI.capBtn->isVisible()) {
     // swap UIs
     m_calibrationUI.label->hide();
@@ -4918,8 +4996,13 @@ void StopMotionController::resetCalibSettingsFromFile() {
       fs["identifier"] >> identifierStr;
       if (identifierStr != "OpenToonzCameraCalibrationSettings") return;
       cv::Size resolution;
-      int camWidth, camHeight;
-      if (m_stopMotion->m_currentCameraType == CameraType::Web) {
+      int camWidth = 0, camHeight = 0;
+      if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi) {
+        // scaled to each image: any resolution will do
+        fs["resolution"] >> resolution;
+        camWidth  = resolution.width;
+        camHeight = resolution.height;
+      } else if (m_stopMotion->m_currentCameraType == CameraType::Web) {
         camWidth  = m_stopMotion->m_webcam->getWebcamWidth();
         camHeight = m_stopMotion->m_webcam->getWebcamHeight();
       } else if (m_stopMotion->m_currentCameraType == CameraType::CanonDSLR) {
@@ -4938,6 +5021,10 @@ void StopMotionController::resetCalibSettingsFromFile() {
       fs["distCoeffs"] >> distCoeffs;
       fs["new_intrinsic"] >> new_intrinsic;
       fs.release();
+
+      if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi)
+        m_stopMotion->setFujiCalibration(intrinsic, distCoeffs, new_intrinsic,
+                                         resolution);
 
       cv::Mat mapX, mapY;
       cv::Mat mapR = cv::Mat::eye(3, 3, CV_64F);
@@ -5030,8 +5117,13 @@ void StopMotionController::captureCalibrationRefImage(cv::Mat &image) {
       cv::initUndistortRectifyMap(intrinsic, distCoeffs, mapR, new_intrinsic,
                                   image.size(), CV_32FC1, mapX, mapY);
 
-      int camWidth, camHeight;
-      if (m_stopMotion->m_currentCameraType == CameraType::Web) {
+      int camWidth = 0, camHeight = 0;
+      if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi) {
+        m_stopMotion->setFujiCalibration(intrinsic, distCoeffs, new_intrinsic,
+                                         image.size());
+        camWidth  = image.cols;
+        camHeight = image.rows;
+      } else if (m_stopMotion->m_currentCameraType == CameraType::Web) {
         m_stopMotion->m_webcam->setCalibration(mapX, mapY);
         camWidth  = m_stopMotion->m_webcam->getWebcamWidth();
         camHeight = m_stopMotion->m_webcam->getWebcamHeight();
@@ -5063,6 +5155,7 @@ void StopMotionController::captureCalibrationRefImage(cv::Mat &image) {
 
       m_stopMotion->m_calibration.isValid = true;
       m_calibrationUI.exportBtn->setEnabled(true);
+      updateCalibProfileLabel();
     }
   }
 }
@@ -5072,9 +5165,15 @@ void StopMotionController::captureCalibrationRefImage(cv::Mat &image) {
 QString StopMotionController::getCurrentCalibFilePath() {
   QString cameraName = m_cameraListCombo->currentText();
   if (cameraName.isEmpty()) return QString();
-  QString resolution = m_resolutionCombo->currentText();
-  QString hostName   = QHostInfo::localHostName();
-  QString fileName   = hostName + "_" + cameraName + "_" + resolution + ".xml";
+  QString resolution =
+      m_stopMotion->m_currentCameraType == CameraType::FujiWifi
+          ? "liveview"
+          : m_resolutionCombo->currentText();
+  QString fileName   = cameraName + "_" + resolution + ".xml";
+  // on the Wi-Fi of a Fuji camera the host name is the address it was given,
+  // which changes: the calibration would get lost
+  if (m_stopMotion->m_currentCameraType != CameraType::FujiWifi)
+    fileName = QHostInfo::localHostName() + "_" + fileName;
   TFilePath folderPath = ToonzFolder::getLibraryFolder() +
                          "camera calibration" + TFilePath(fileName);
   return folderPath.getQString();
@@ -5110,7 +5209,8 @@ void StopMotionController::onCalibLoadBtnClicked() {
     }
     QSize currentResolution(camWidth, camHeight);
     fs["resolution"] >> resolution;
-    if (currentResolution != QSize(resolution.width, resolution.height))
+    if (m_stopMotion->m_currentCameraType != CameraType::FujiWifi &&
+        currentResolution != QSize(resolution.width, resolution.height))
       throw TException(fp.toStdWString() + L": Resolution does not match");
   } catch (const TException &se) {
     DVGui::warning(QString::fromStdWString(se.getMessage()));
@@ -5160,6 +5260,34 @@ void StopMotionController::onCalibExportBtnClicked() {
   } catch (...) {
     DVGui::error(tr("Couldn't save %1").arg(fp));
   }
+  updateCalibProfileLabel();
+}
+
+//-----------------------------------------------------------------------------
+
+// The calibration in use is always the camera's own file. Its name as a profile
+// is the one of the exported file with the same content, if there is one.
+void StopMotionController::updateCalibProfileLabel() {
+  if (!m_stopMotion->m_calibration.isValid) {
+    m_calibrationUI.profile->setText(tr("Profile: none for this camera"));
+    return;
+  }
+  QString name = tr("not exported yet");
+  QFile current(getCurrentCalibFilePath());
+  if (current.open(QIODevice::ReadOnly)) {
+    QByteArray content = current.readAll();
+    QFileInfo own(current);
+    for (const QFileInfo &other :
+         own.dir().entryInfoList(QStringList("*.xml"), QDir::Files)) {
+      QFile file(other.filePath());
+      if (other.fileName() != own.fileName() && other.size() == own.size() &&
+          file.open(QIODevice::ReadOnly) && file.readAll() == content) {
+        name = other.completeBaseName();
+        break;
+      }
+    }
+  }
+  m_calibrationUI.profile->setText(tr("Profile: %1").arg(name));
 }
 
 //-----------------------------------------------------------------------------
@@ -5184,7 +5312,14 @@ void StopMotionController::onCalibImageCaptured() {
     camImage = m_stopMotion->m_canon->getcanonImage();
   else if (m_stopMotion->m_currentCameraType == CameraType::GPhoto)
     camImage = m_stopMotion->m_gphotocam->getGPhotoImage();
-  else
+  else if (m_stopMotion->m_currentCameraType == CameraType::FujiWifi) {
+    TRaster32P frame = m_stopMotion->m_liveViewImage;
+    frame->lock();
+    camImage = cv::Mat(frame->getLy(), frame->getLx(), CV_8UC4,
+                       frame->getRawData(), frame->getWrap() * 4)
+                   .clone();
+    frame->unlock();
+  } else
     return;
 
   captureCalibrationRefImage(camImage);

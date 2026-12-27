@@ -102,3 +102,26 @@ contro `AE_REFERENCE_NOTES.md`. Esito **OK**:
 - da AnimeEffects sono state prese scelte di interfaccia (pennelli separati per dipingere e
   cancellare l'influenza, posa separata dal rigging), dichiarate nel CHANGELOG;
 - IK: CCD/FABRIK sono algoritmi pubblicati; DragonBones non e' GPL.
+
+## Audit 2 — 2026-12-23, confronto locale al posto di SCANOSS
+
+Il servizio gratuito di SCANOSS (osskb.org) e' stato sospeso dalla fondazione che lo gestisce, che avverte anche di
+risultati incompleti o sbagliati nel periodo precedente. Dal 27/11 le review lo segnano quasi sempre come non eseguito.
+Al suo posto: `tools/license_check` (metodo e limiti in testa a `license_check.py`), 29 progetti in `repos.txt`.
+
+**Quanto trova** (`selftest.py`, 301 funzioni GPL prese a caso e piantate in un nostro file):
+
+| Lunghezza | Copia identica | Riformattata | Tutti i nomi cambiati |
+|---|---|---|---|
+| 6-10 righe | 62% | 57% | 8% |
+| 11-20 righe | 94% | 94% | 59% |
+| 21-40 righe | 100% | 100% | 77% |
+| 41-100 righe | 100% | 100% | 87% |
+
+**Esito su tutto il codice aggiunto da Ztoryc** (581 file, da `0e46e8128` a `94bce6aa9`): nessuna copia. Tre segnalazioni
+lette a mano, tutte costrutti comuni:
+- `mainwindow.cpp:238` — fila di `line.find(...) == npos` (Inkscape `themes.cpp`);
+- `ztorigmouths.cpp:531` — inizio di un gestore del mouse Qt (kdenlive `bin.cpp`);
+- `ztorypsdwriter.cpp:10` — scrittura di interi big-endian con `qToBigEndian` (kdenlive `wavfilewriter.cpp`, little-endian).
+
+**Resta scoperto:** i progetti fuori elenco, i pezzi brevi, il codice tradotto da un altro linguaggio.

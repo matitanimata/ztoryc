@@ -6,9 +6,11 @@
 // headers only for them (review 0.17, M10).  Registered with
 // Q_COREAPP_STARTUP_FUNCTION, so nothing calls into this file.
 
+#include "startuppopup.h"
 #include "kitsuclient.h"
 #include "ztorykitsusync.h"
 #include "ztorymodel.h"
+#include "ztorytaskflow.h"
 #include "toonz/preferences.h"
 #include "ztorycharacter.h"
 #include "ztoryshotops.h"
@@ -22,7 +24,13 @@
 #include "toonz/txshfoldercolumn.h"
 #include "toonz/tcolumnhandle.h"
 #include "toonz/tframehandle.h"
+#include <algorithm>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QSettings>
+#include <QPainter>
+#include <QToolButton>
+#include <QTabWidget>
 #include "tvectorimage.h"
 #include "tstroke.h"
 #include "toonz/palettecontroller.h"
@@ -38,8 +46,12 @@
 #include "toonz/txshleveltypes.h"
 #include "tpalette.h"
 #include "iocommand.h"
+#include "menubarcommandids.h"
+#include "toonzqt/menubarcommand.h"
 #include "tapp.h"
 #include "toonz/toonzscene.h"
+#include "toonz/sceneproperties.h"
+#include "toutputproperties.h"
 #include "toonz/txsheet.h"
 #include "toonz/txshcolumn.h"
 #include "toonz/txshcell.h"
@@ -59,6 +71,8 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMainWindow>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -80,6 +94,7 @@
 #include <QTextStream>
 #include <QCryptographicHash>
 #include <QTimer>
+#include <QToolTip>
 #include <QWidget>
 
 #include <cstdio>  // fprintf
@@ -325,6 +340,66 @@ static void runDissolveOpsTest(ZtoryModel *m) {
     mergeNext(1, plain);
     return;
   }
+  // The question about the copies, answered as a person would.
+  QString answer;
+  QTimer clicker;
+  QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
+    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+    if (!box) return;
+    fprintf(stderr, "[ZTORY] dissolve:    asked '%s' -> %s\n",
+            qPrintable(box->text()), qPrintable(answer));
+    for (QAbstractButton *b : box->buttons())
+      if (b->text().remove('&') == answer ||
+          (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
+        b->click();
+        return;
+      }
+  });
+  // ZTORYC_TEST_ROLLCOPY: a roll that shortens a dissolve of the first shot,
+  // while the second one is a shared copy. Cancel must change nothing.
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_ROLLCOPY")) {
+    TXsheet *top      = TApp::instance()->getCurrentXsheet()->getXsheet();
+    ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+    setDissolve(0, 40);
+    ZtoryShotOps::pasteSharedClip(
+        ZtoryShotOps::makeShotClip(top, {m->shot(2).xsheetColumn},
+                                   ZtoryShotOps::ClipKind::Copy),
+        m->shot(2).xsheetColumn, top, scene);
+    m->resequenceXsheet();
+    settle();
+    const QStringList film = filmFrames();
+    auto state = [&](const char *when) {
+      printDissolveState(when, film);
+      fprintf(stderr, "[ZTORY] dissolve: == %s: shot 2 shares with %d\n", when,
+              (int)ZtoryShotOps::sharedCopiesOf(
+                  TApp::instance()->getCurrentXsheet()->getXsheet(),
+                  m->shot(2).xsheetColumn).size());
+    };
+    auto roll = [&]() {  // the first shot down to 10 frames, dissolve in 20
+      unlock();
+      int start = 0, a = 0, b = 0;
+      span(1, start, a);
+      span(2, start, b);
+      QMetaObject::invokeMethod(animatic, "onRollEdit",
+                                Q_ARG(int, m->shot(1).xsheetColumn), Q_ARG(int, 10),
+                                Q_ARG(int, m->shot(2).xsheetColumn),
+                                Q_ARG(int, b + a - 10));
+      settle();
+    };
+    state("before the roll");
+    qApp->setProperty("ztoryKeepDialogs", true);
+    clicker.start(100);
+    answer = "Cancel";
+    roll();
+    state("roll cancelled");
+    answer = "Clone and Fit";
+    roll();
+    state("roll, cloned");
+    TUndoManager::manager()->undo();
+    settle();
+    state("roll undone");
+    return;
+  }
   // ZTORYC_TEST_COPYDISSOLVE: a shared copy of shot 0, pasted before shot 2,
   // then a dissolve on the copy only. Does the original change with it?
   if (qEnvironmentVariableIsSet("ZTORYC_TEST_COPYDISSOLVE")) {
@@ -345,22 +420,7 @@ static void runDissolveOpsTest(ZtoryModel *m) {
                          m->shot(0).xsheetColumn).size());
     };
     shared("before");
-    // The question about the copies, answered as a person would.
     qApp->setProperty("ztoryKeepDialogs", true);
-    QString answer;
-    QTimer clicker;
-    QObject::connect(&clicker, &QTimer::timeout, qApp, [&]() {
-      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-      if (!box) return;
-      fprintf(stderr, "[ZTORY] dissolve:    asked '%s' -> %s\n",
-              qPrintable(box->text()), qPrintable(answer));
-      for (QAbstractButton *b : box->buttons())
-        if (b->text().remove('&') == answer ||
-            (answer == "Cancel" && b == box->button(QMessageBox::Cancel))) {
-          b->click();
-          return;
-        }
-    });
     clicker.start(100);
     answer = "Cancel";
     setDissolve(1, 12);  // into the copy: cancelled
@@ -655,6 +715,13 @@ static void runExportSelectedTest(ZtoryModel *m, const QString &folder,
     }
     fprintf(stderr, "[ZTORY] exportselected: dialog not found\n");
   });
+  // ZTORYC_TEST_EXT: the output format, e.g. mp4 (the dialog reads it there).
+  const QString ext = qEnvironmentVariable("ZTORYC_TEST_EXT");
+  if (!ext.isEmpty()) {
+    TOutputProperties *prop = TApp::instance()->getCurrentScene()->getScene()
+                                  ->getProperties()->getOutputProperties();
+    prop->setPath(prop->getPath().withType(ext.toStdString()));
+  }
   board->exportAnimaticCmd();
   fprintf(stderr, "[ZTORY] exportselected: done, frames %d and %d\n",
           m->shot(0).totalDuration(), m->shot(2).totalDuration());
@@ -728,6 +795,181 @@ static void runLayoutMatteTest(ZtoryModel *m, const QString &folder) {
     if (it.value().isValid()) st.setValue(it.key(), it.value());
     else st.remove(it.key());
   st.sync();
+}
+
+// «paneltrim»: every panel edge squeezed with the mouse until one frame is
+// left, in both modes (ripple, roll), then caught again and pulled back, at
+// several zooms.  ZTORYC_TEST_OUT: folder for the pictures of the timeline.
+// ZTORYC_TEST_PPS: «max panels per second» while the test runs.
+static void runPanelTrimTest(ZtoryModel *m) {
+  ZtoryAnimaticTrack *track = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (!track && w->isVisible()) track = qobject_cast<ZtoryAnimaticTrack *>(w);
+  if (!track) {
+    fprintf(stderr, "[ZTORY] paneltrim: WRONG no timeline\n");
+    return;
+  }
+  auto settle = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 50);
+  };
+  const QVariant ppsWas = QSettings().value("Ztoryc/MaxPanelsPerSecond");
+  const QString out     = qEnvironmentVariable("ZTORYC_TEST_OUT");
+  if (qEnvironmentVariableIsSet("ZTORYC_TEST_PPS")) {
+    QSettings().setValue("Ztoryc/MaxPanelsPerSecond",
+                         qEnvironmentVariableIntValue("ZTORYC_TEST_PPS"));
+    QVector<int> cols;
+    for (int i = 0; i < m->shotCount(); i++) cols << m->shot(i).xsheetColumn;
+    emit m->panelRulesChanged(cols);
+    settle(1500);
+  }
+  // Durations and texts of a shot, as the Board has them.
+  auto state = [&](int s) {
+    QStringList l;
+    for (const PanelData &p : m->shot(s).panels)
+      l << QString("%1|%2|%3|%4").arg(p.duration).arg(p.dialog, p.action, p.notes);
+    return l;
+  };
+  auto durs = [&](int s) {
+    QStringList l;
+    for (const PanelData &p : m->shot(s).panels) l << QString::number(p.duration);
+    return l.join('+');
+  };
+  auto blockOf = [&](int s) {
+    for (const auto &b : track->blocks())
+      if (b.col == m->shot(s).xsheetColumn) return b;
+    return ZtoryAnimaticTrack::ShotBlock();
+  };
+  auto mouse = [&](QEvent::Type type, int x) {
+    const QPoint at(x, track->height() / 2);
+    QMouseEvent e(type, at, track->mapToGlobal(at),
+                  type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                  type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                  Qt::NoModifier);
+    QApplication::sendEvent(track, &e);
+  };
+  // The mouse x (label column included) of an edge.
+  const int label = ZtoryAnimaticTrack::labelWidth();
+  auto drag = [&](int s, int span, double ppf, int nudge, int frames) {
+    track->setPixelsPerFrame(ppf);
+    const auto b     = blockOf(s);
+    const auto spans = track->panelSpans(b);
+    if (span >= (int)spans.size()) return;
+    const int x =
+        label + (int)((b.startFrameInMain + spans[span].start) * ppf) + nudge;
+    mouse(QEvent::MouseButtonPress, x);
+    const int dx = (int)std::lround(frames * ppf);
+    mouse(QEvent::MouseMove, x + dx / 2);
+    mouse(QEvent::MouseMove, x + dx);
+    mouse(QEvent::MouseButtonRelease, x + dx);
+    settle(60);
+  };
+  auto picture = [&](int s, double ppf, const QString &name) {
+    if (out.isEmpty()) return;
+    track->setPixelsPerFrame(ppf);
+    const auto b = blockOf(s);
+    const QRect r(label + (int)(b.startFrameInMain * ppf) - 10, 0,
+                  (int)((b.f1 - b.f0 + 1) * ppf) + 20, track->height());
+    QImage img(r.size(), QImage::Format_ARGB32);
+    img.fill(Qt::black);
+    track->render(&img, QPoint(), QRegion(r));
+    img.save(QString("%1/%2_%3.png").arg(out, name).arg(ppf));
+  };
+  track->setSnapEnabled(false);
+  int cases = 0, wrong = 0;
+  // ZTORYC_TEST_SHORT=<shot>:<frames>: that shot trimmed as a whole, below half
+  // of its dissolve, then undone: the panels and texts must all come back.
+  const QString shorter = qEnvironmentVariable("ZTORYC_TEST_SHORT");
+  for (int s = 0; s < m->shotCount() && !shorter.isEmpty(); s++) {
+    if (m->shot(s).label() != shorter.section(':', 0, 0)) continue;
+    const QStringList was = state(s);
+    const int undoWas     = TUndoManager::manager()->getCurrentHistoryIndex();
+    emit track->shotDurationChanged(m->shot(s).xsheetColumn,
+                                    shorter.section(':', 1, 1).toInt() - 1);
+    settle(500);
+    const QStringList cut = state(s);
+    while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+           TUndoManager::manager()->undo())
+      settle(300);
+    // Redo and undo once more: the same result.
+    while (TUndoManager::manager()->redo()) settle(300);
+    const bool again = state(s) == cut;
+    while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+           TUndoManager::manager()->undo())
+      settle(300);
+    if (!again) fprintf(stderr, "[ZTORY] paneltrim: WRONG redo\n");
+    fprintf(stderr, "[ZTORY] paneltrim: %s shot %s: %s -> %s -> undo %s\n",
+            state(s) == was ? "ok   " : "WRONG", qPrintable(shorter),
+            qPrintable(was.join(" / ")), qPrintable(cut.join(" / ")),
+            qPrintable(state(s).join(" / ")));
+    fflush(stderr);
+  }
+  // ZTORYC_TEST_SHOTS: only these labels, separated by commas.
+  const QStringList only = qEnvironmentVariable("ZTORYC_TEST_SHOTS")
+                               .split(',', Qt::SkipEmptyParts);
+  for (int s = 0; s < m->shotCount(); s++) {
+    const int count = (int)m->shot(s).panels.size();
+    if (count < 2) continue;
+    if (!only.isEmpty() && !only.contains(m->shot(s).label())) continue;
+    if (!ZtoryShotOps::sharedCopiesOf(
+             TApp::instance()->getCurrentXsheet()->getXsheet(),
+             m->shot(s).xsheetColumn).empty())
+      continue;
+    for (int p = 0; p + 1 < std::min(count, 6); p++)
+      for (int roll = 0; roll < 2; roll++)
+        for (double ppf : {1.0, 3.0}) {
+          const QStringList was = state(s);
+          const QString dursWas = durs(s);
+          const int dur         = m->shot(s).panels[p].duration;
+          const int least = ZtoryPanelExclude::minPanelFrames(
+              m->shot(s).xsheetColumn, m->shot(s).panels[p].startFrame, !roll);
+          if (dur <= least) continue;
+          // The next edge is just as near to the mouse: nothing to judge.
+          if (m->shot(s).panels[p + 1].duration * ppf < 4) continue;
+          cases++;
+          QStringList bad;
+          track->setTool(roll ? ZtoryAnimaticTrack::TrimTool
+                              : ZtoryAnimaticTrack::SelectTool);
+          const int undoWas = TUndoManager::manager()->getCurrentHistoryIndex();
+          drag(s, p + 1, 8.0, 0, -dur - 20);
+          const QStringList thin = state(s);
+          const QString dursThin = durs(s);
+          if (thin.size() != was.size())
+            bad << "PANELS " + QString::number(thin.size());
+          else if (m->shot(s).panels[p].duration != least)
+            bad << QString("not %1 frames").arg(least);
+          for (int i = 0; i < std::min(thin.size(), was.size()); i++)
+            if (thin[i].section('|', 1) != was[i].section('|', 1)) {
+              bad << "TEXTS";
+              break;
+            }
+          if (ppf == 1.0)
+            for (double z : {0.5, 1.0, 2.0, 3.0, 8.0})
+              picture(s, z, QString("%1_p%2_%3").arg(m->shot(s).label()).arg(p + 1)
+                                .arg(roll ? "roll" : "ripple"));
+          // Caught again from the right of its end, as one does by eye.
+          drag(s, p + 1, ppf, 2, dur - least);
+          if (state(s) != was) bad << "not pulled back: " + durs(s);
+          while (TUndoManager::manager()->getCurrentHistoryIndex() > undoWas &&
+                 TUndoManager::manager()->undo())
+            settle(60);
+          if (state(s) != was) bad << "undo: " + durs(s);
+          if (!bad.isEmpty()) wrong++;
+          fprintf(stderr, "[ZTORY] paneltrim: %s %s p%d %s zoom %g: %s -> %s %s\n",
+                  bad.isEmpty() ? "ok   " : "WRONG", qPrintable(m->shot(s).label()),
+                  p + 1, roll ? "roll" : "ripple", ppf,
+                  qPrintable(dursWas.left(60)), qPrintable(dursThin.left(60)),
+                  qPrintable(bad.join(", ")));
+          fflush(stderr);
+        }
+  }
+  if (ppsWas.isValid())
+    QSettings().setValue("Ztoryc/MaxPanelsPerSecond", ppsWas);
+  else
+    QSettings().remove("Ztoryc/MaxPanelsPerSecond");
+  QSettings().sync();
+  fprintf(stderr, "[ZTORY] paneltrim: %d cases, %d wrong\n", cases, wrong);
 }
 
 // «panelduration»: the Board's D: field, through the field itself. A panel in
@@ -1297,7 +1539,20 @@ static void runPanelSectionsTest(ZtoryModel *m, const QString &folder) {
 // project: ZTORYC-AI). ZTORYC_KITSU_TOKEN is a session token,
 // ZTORYC_UPLOAD_FILES the clips, separated by ';'. Prints the local task
 // statuses before and after; the script reads Kitsu's.
+// Both Kitsu tests write on the server: they run only on the project named in
+// ZTORYC_KITSU_TEST_PROJECT (its Kitsu id), never on whatever scene is open.
+static bool kitsuTestProjectOk(ZtoryModel *m) {
+  const QString want = qEnvironmentVariable("ZTORYC_KITSU_TEST_PROJECT");
+  if (!want.isEmpty() && m->kitsuProjectId() == want) return true;
+  fprintf(stderr, "[ZTORY] kitsu test: REFUSED, this scene is on project '%s'\n",
+          qPrintable(m->kitsuProjectId()));
+  fflush(stderr);
+  _exit(5);
+  return false;
+}
+
 static void runKitsuUploadTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
   auto dump = [m](const char *when) {
     for (const ProjectShot &ps : m->projectShots())
       fprintf(stderr, "[ZTORY] kitsuupload: %s %s Storyboard=%s\n", when,
@@ -1307,6 +1562,12 @@ static void runKitsuUploadTest(ZtoryModel *m) {
   };
   KitsuClient *k = KitsuClient::instance();
   k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  // A proxy that answers with errors, to try a server in trouble.
+  const QString url = qEnvironmentVariable("ZTORYC_KITSU_TEST_URL");
+  if (!url.isEmpty()) {
+    k->setBaseUrl(url);
+    k->setLocalUrl(QString());
+  }
   QObject::connect(k, &KitsuClient::previewsUploaded, qApp,
                    [dump](bool ok, int n, const QString &msg) {
                      fprintf(stderr, "[ZTORY] kitsuupload: finished ok=%d n=%d\n%s\n",
@@ -1328,6 +1589,15 @@ static void runKitsuUploadTest(ZtoryModel *m) {
     dump("before");
     fflush(stderr);
     k->uploadPreviews(m->kitsuProjectId(), uploads);
+    // ZTORYC_TEST_UPLOAD_TWICE: a second one in the middle, in reverse order.
+    if (qEnvironmentVariableIsSet("ZTORYC_TEST_UPLOAD_TWICE"))
+      QTimer::singleShot(1500, qApp, [m, k, uploads]() {
+        QVector<KitsuPreviewUpload> again = uploads;
+        std::reverse(again.begin(), again.end());
+        fprintf(stderr, "[ZTORY] kitsuupload: again while uploading=%d\n",
+                k->isUploading());
+        k->uploadPreviews(m->kitsuProjectId(), again);
+      });
   });
   QTimer::singleShot(600000, qApp, []() {
     fprintf(stderr, "[ZTORY] kitsuupload: TIMEOUT\n");
@@ -1341,6 +1611,7 @@ static void runKitsuUploadTest(ZtoryModel *m) {
 // session token from ZTORYC_KITSU_TOKEN. Prints each project shot's
 // description as the Sync will send it; the script reads Kitsu's.
 static void runKitsuSyncTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
   KitsuClient *k = KitsuClient::instance();
   k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
   QObject::connect(ZtoryKitsuSync::instance(), &ZtoryKitsuSync::finished, qApp,
@@ -1372,6 +1643,644 @@ static void runKitsuSyncTest(ZtoryModel *m) {
     _exit(3);
   });
   k->fetchTaskStatuses();
+}
+
+// «drift»: after an edit the panels of a shot must cover its column again. A
+// shot that never does would have them counted again at every change of the
+// scene (StoryboardPanel::recountDriftedPanels): dissolves, 1-frame panels.
+static void runDriftTest(ZtoryModel *m) {
+  ZtoryAnimaticPanel *animatic = nullptr;
+  for (QWidget *w : QApplication::allWidgets())
+    if (!animatic) animatic = qobject_cast<ZtoryAnimaticPanel *>(w);
+  if (!animatic || m->shotCount() < 3) {
+    fprintf(stderr, "[ZTORY] drift: WRONG no Animatic, or fewer than 3 shots\n");
+    return;
+  }
+  auto check = [m](const char *when) {
+    QStringList rounds, who;
+    for (int round = 0; round < 4; round++) {
+      TApp::instance()->getCurrentXsheet()->notifyXsheetChanged();
+      QElapsedTimer t;
+      t.start();
+      while (t.elapsed() < 150) qApp->processEvents(QEventLoop::AllEvents, 50);
+      TXsheet *top = TApp::instance()->getCurrentScene()->getScene()
+                         ->getChildStack()->getTopXsheet();
+      int off = 0;
+      who.clear();
+      for (int i = 0; i < m->shotCount(); i++) {
+        int start = 0, length = 0;
+        if (!ZtoryShotOps::shotTrueSpan(top, m->shot(i).xsheetColumn, start, length))
+          continue;
+        if (m->shot(i).totalDuration() == length) continue;
+        off++;
+        who << QString("%1 panels=%2 column=%3").arg(m->shot(i).label())
+                   .arg(m->shot(i).totalDuration()).arg(length);
+      }
+      rounds << QString::number(off);
+    }
+    fprintf(stderr, "[ZTORY] drift: %s %s: off per round %s %s\n",
+            who.isEmpty() ? "ok" : "WRONG", when, qPrintable(rounds.join(' ')),
+            qPrintable(who.join("; ")));
+  };
+  auto dissolve = [&](int shot, int frames) {
+    m->shotDocumentState().animaticVideoLocked = false;
+    QMetaObject::invokeMethod(animatic, "onTransitionChanged",
+                              Q_ARG(int, m->shot(shot).xsheetColumn),
+                              Q_ARG(int, m->shot(shot + 1).xsheetColumn),
+                              Q_ARG(int, frames));
+  };
+  check("opened");
+  dissolve(0, 12);
+  check("dissolve 0-1");
+  dissolve(1, 9);
+  check("dissolve 1-2, odd");
+  printDissolveState("two dissolves", filmFrames());
+  for (int p = 0; p < (int)m->shot(1).panels.size(); p++) {
+    animatic->changePanelDuration(m->shot(1).xsheetColumn, p, 1);
+    printDissolveState(qPrintable(QString("panel %1 to 1").arg(p)), filmFrames());
+    // Whole texts: panels that are counted as one must keep all of them.
+    for (const PanelData &pd : m->shot(1).panels)
+      fprintf(stderr, "[ZTORY] drift:    text at %d: %s\n", pd.startFrame,
+              qPrintable(pd.dialog.simplified()));
+    // The shot's first frames as the film shows them: is the drawing there?
+    int start = 0, length = 0;
+    ZtoryShotOps::shotTrueSpan(TApp::instance()->getCurrentXsheet()->getXsheet(),
+                               m->shot(1).xsheetColumn, start, length);
+    const QStringList film = filmFrames();
+    for (int r = 0; r < std::min(length, 4); r++)
+      fprintf(stderr, "[ZTORY] drift:    frame %d: %s\n", r,
+              qPrintable(film.value(start + r)));
+  }
+  check("shot 1 with 1-frame panels, between two dissolves");
+  dissolve(0, 0);
+  dissolve(1, 0);
+  check("dissolves removed");
+  printDissolveState("dissolves removed", filmFrames());
+  for (int k = 0; k < 4; k++) TUndoManager::manager()->undo();
+  check("two undo of the dissolves, two of the panels");
+  printDissolveState("four undo", filmFrames());
+  // The shot's edge, dragged: 2 frames, less than both halves.
+  auto edge = [&](const char *when) {
+    QMetaObject::invokeMethod(animatic, "onShotDurationChanged",
+                              Q_ARG(int, m->shot(1).xsheetColumn), Q_ARG(int, 1));
+    check(when);
+    printDissolveState(when, filmFrames());
+  };
+  edge("edge to 2 frames");
+  TUndoManager::manager()->undo();
+  check("edge, undo");
+  printDissolveState("edge, undo", filmFrames());
+  TUndoManager::manager()->redo();
+  check("edge, redo");
+  printDissolveState("edge, redo", filmFrames());
+  TUndoManager::manager()->undo();
+  int s0 = 0, l0 = 0, l1 = 0;
+  TXsheet *top = TApp::instance()->getCurrentXsheet()->getXsheet();
+  ZtoryShotOps::shotTrueSpan(top, m->shot(0).xsheetColumn, s0, l0);
+  ZtoryShotOps::shotTrueSpan(top, m->shot(1).xsheetColumn, s0, l1);
+  QMetaObject::invokeMethod(animatic, "onRollEdit",
+                            Q_ARG(int, m->shot(0).xsheetColumn), Q_ARG(int, 3),
+                            Q_ARG(int, m->shot(1).xsheetColumn),
+                            Q_ARG(int, l0 + l1 - 3));
+  check("roll, first shot to 3 frames");
+  printDissolveState("roll", filmFrames());
+  TUndoManager::manager()->undo();
+  check("roll, undo");
+  printDissolveState("roll, undo", filmFrames());
+  for (int p = 0; p < (int)m->shot(1).panels.size(); p++)
+    animatic->changePanelDuration(m->shot(1).xsheetColumn, p, 1);
+  check("1-frame panels, no dissolve");
+  dissolve(0, 6);
+  check("dissolve asked on the short shot");
+  TUndoManager::manager()->undo();
+  check("undo");
+  fprintf(stderr, "[ZTORY] drift: finished\n");
+}
+
+// «shotprefix»: a storyboard created from the popup with ZTORYC_TEST_PREFIX,
+// one shot added, saved; then the numbering dialog, where it must be locked.
+static void runShotPrefixTest() {
+  qApp->setProperty("ztoryKeepDialogs", true);
+  ZtoryModel *m  = ZtoryModel::instance();
+  auto *popup    = new StartupPopup(StartupPopup::CreateMode);
+  popup->show();
+  qApp->processEvents();
+  auto *prefix = popup->findChild<QComboBox *>("shotPrefixCB");
+  auto *name   = qobject_cast<QLineEdit *>(popup->focusWidget());
+  QPushButton *create = nullptr;
+  for (QPushButton *b : popup->findChildren<QPushButton *>())
+    if (b->isVisible() && b->text().contains("Create")) create = b;
+  if (!prefix || !name || !create) {
+    fprintf(stderr, "[ZTORY] shotprefix: popup not as expected %d %d %d\n",
+            !!prefix, !!name, !!create);
+    _exit(1);
+  }
+  fprintf(stderr, "[ZTORY] shotprefix: proposed '%s'\n",
+          qPrintable(prefix->currentText()));
+  const QString wanted = qEnvironmentVariable("ZTORYC_TEST_PREFIX");
+  if (!wanted.isEmpty()) prefix->setCurrentText(wanted);
+  for (QComboBox *c : popup->findChildren<QComboBox *>())
+    if (c->itemText(0).startsWith("Simple"))
+      fprintf(stderr, "[ZTORY] shotprefix: examples '%s' '%s'\n",
+              qPrintable(c->itemText(0)), qPrintable(c->itemText(1)));
+  popup->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_create.png");
+  if (auto *help = popup->findChild<QAbstractButton *>("shotPrefixHelp")) {
+    help->click();
+    qApp->processEvents();
+    fprintf(stderr, "[ZTORY] shotprefix: help %d '%s'\n", QToolTip::isVisible(),
+            qPrintable(QToolTip::text().left(40).simplified()));
+    for (QWidget *w : QApplication::topLevelWidgets())
+      if (w->isVisible() && w->inherits("QTipLabel"))
+        w->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_help.png");
+    QToolTip::hideText();
+  }
+  name->setText("prefix_test");
+  // It saves too: the «Connect to the Production Tracker?» box is closed.
+  qApp->setProperty("ztoryKeepDialogs", false);
+  create->click();
+  QTimer::singleShot(4000, qApp, [m]() {
+    StoryboardPanel *board = nullptr;
+    for (QWidget *w : QApplication::allWidgets())
+      if (auto *b = qobject_cast<StoryboardPanel *>(w))
+        if (!board || b->isVisible()) board = b;
+    if (!board) { fprintf(stderr, "[ZTORY] shotprefix: no Board\n"); _exit(1); }
+    QMetaObject::invokeMethod(board, "onAddShot");
+    qApp->processEvents();
+    const bool saved = IoCmd::saveAll();
+    qApp->setProperty("ztoryKeepDialogs", true);
+    for (int i = 0; i < m->shotCount(); i++)
+      fprintf(stderr, "[ZTORY] shotprefix: shot %d '%s'\n", i,
+              qPrintable(m->shot(i).shotLabel));
+    fprintf(stderr, "[ZTORY] shotprefix: saved %d\n", saved);
+    QTimer::singleShot(500, qApp, []() {
+      QWidget *dlg = QApplication::activeModalWidget();
+      if (!dlg) { fprintf(stderr, "[ZTORY] shotprefix: no dialog\n"); _exit(1); }
+      for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+        fprintf(stderr, "[ZTORY] shotprefix: field '%s' enabled %d\n",
+                qPrintable(e->text()), e->isEnabled());
+      dlg->grab().save(qEnvironmentVariable("ZTORYC_TEST_SHOT") + "_config.png");
+      static_cast<QDialog *>(dlg)->accept();
+    });
+    if (auto *b = board->findChild<QAbstractButton *>("numberingConfigBtn"))
+      b->click();
+    else
+      fprintf(stderr, "[ZTORY] shotprefix: no numbering button\n");
+    fprintf(stderr, "[ZTORY] shotprefix: after OK prefix '%s' first '%s'\n",
+            qPrintable(m->numberingConfig().shotPrefix),
+            m->shotCount() ? qPrintable(m->shot(0).shotLabel) : "-");
+    fflush(stderr);
+    _exit(0);
+  });
+}
+
+// ── «exportshots» ────────────────────────────────────────────────────────────
+// Export Shots as TNZ: the name the window shows must be the name of the file.
+static void runExportShotsTest() {
+  static QString shown, folder;
+  qApp->setProperty("ztoryKeepDialogs", true);  // this test answers its own
+  QTimer *answer = new QTimer(qApp);
+  QObject::connect(answer, &QTimer::timeout, qApp, []() {
+    QDialog *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+    if (!dlg) return;
+    if (dlg->windowTitle() == "Export Shots as TNZ" && shown.isEmpty()) {
+      for (QLabel *l : dlg->findChildren<QLabel *>())
+        if (l->text().contains(".tnz")) shown = l->text().section(' ', 0, 0);
+      for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+        if (QFileInfo(e->text()).isDir()) {
+          folder = e->text() + "/exportshots_test";
+          e->setText(folder);
+        }
+      if (folder.isEmpty() || shown.isEmpty()) dlg->reject();
+      else dlg->accept();
+    } else {
+      dlg->accept();
+    }
+  });
+  answer->start(300);
+  CommandManager::instance()->execute(MI_ZtoryExportShots);
+  answer->stop();
+  const QStringList files =
+      folder.isEmpty() ? QStringList()
+                       : QDir(folder).entryList({"*.tnz"}, QDir::Files);
+  fprintf(stderr, "[ZTORY] exportshots: %s shown '%s', files: %s\n",
+          files.value(0) == shown && !shown.isEmpty() ? "ok" : "WRONG",
+          qPrintable(shown), qPrintable(files.join(", ")));
+  fflush(stderr);
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
+// ── «breakdownexport:<shot>» ─────────────────────────────────────────────────
+// Exports ONE shot as TNZ and says whether the assets' box was on by itself and
+// what came into the scene. With ZTORYC_TEST_SHOT=<prefix> it also saves the
+// pictures of the tracker's Assets and Breakdown tabs, of the shot's Breakdown
+// popup and of the export window (tutorials, slides).
+
+// QWidget::render leaves out the children that have a window of their own, and
+// in the panels they all do: drawn here one by one.
+static void drawWidgetTree(QPainter &p, QWidget *w, QPoint at, QRect clip) {
+  clip = clip.intersected(QRect(at, w->size()));
+  if (clip.isEmpty()) return;
+  w->render(&p, at, QRegion(clip.translated(-at)), QWidget::DrawWindowBackground);
+  for (QObject *o : w->children())
+    if (QWidget *c = qobject_cast<QWidget *>(o))
+      if (!c->isHidden() && !c->isWindow())  // also in a room not on screen
+        drawWidgetTree(p, c, at + c->pos(), clip);
+}
+
+static void runBreakdownExportTest(const QString &shotLabel) {
+  static QString folder, label;
+  static bool boxOn = false, seen = false;
+  label = shotLabel;
+  const QString shots = qEnvironmentVariable("ZTORYC_TEST_SHOT");
+  auto wait = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) qApp->processEvents(QEventLoop::AllEvents, 50);
+  };
+  auto say = [](const QString &line) {
+    fprintf(stderr, "[ZTORY] breakdownexport: %s\n", qPrintable(line));
+    fflush(stderr);
+  };
+  auto allOf = [](auto *kind) {
+    QList<decltype(kind)> out;
+    for (QWidget *w : QApplication::allWidgets())
+      if (auto *k = qobject_cast<decltype(kind)>(w)) out << k;
+    return out;
+  };
+  // Twice the size, whatever the screen: these pictures go on slides.
+  auto grab = [](QWidget *w, const QString &path) {
+    QPixmap pm(w->size() * 2);
+    pm.setDevicePixelRatio(2);
+    QPainter p(&pm);
+    drawWidgetTree(p, w, QPoint(), w->rect());
+    p.end();
+    pm.save(path);
+  };
+  qApp->setProperty("ztoryKeepDialogs", true);  // this test answers its own
+  wait(2500);
+  if (!shots.isEmpty()) {
+    // The popup of the shot being exported: the first one that lists all its
+    // assets (the button does not say which shot it speaks for).
+    const QString source = QFileInfo(QString::fromStdWString(
+                               TApp::instance()->getCurrentScene()->getScene()
+                                   ->getScenePath().getWideString()))
+                               .completeBaseName() + ".ztoryc";
+    QStringList names;
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots())
+      if (ps.source == source &&
+          ps.label.compare(label, Qt::CaseInsensitive) == 0)
+        for (const BreakdownEntry &e : ps.breakdown)
+          if (const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid))
+            names << a->name;
+    const QString button = QString("Breakdown (%1)").arg(names.size());
+    bool found = names.isEmpty();
+    for (QToolButton *b : allOf(static_cast<QToolButton *>(nullptr))) {
+      if (found) break;
+      if (b->text() != button) continue;
+      b->click();
+      wait(150);
+      for (QWidget *pop : QApplication::topLevelWidgets()) {
+        if (!pop->isVisible() || pop->windowType() != Qt::Popup) continue;
+        QString text;
+        for (QLabel *l : pop->findChildren<QLabel *>()) text += l->text();
+        found = std::all_of(names.begin(), names.end(),
+                            [&](const QString &n) { return text.contains(n); });
+        if (found) grab(pop, shots + "_popup.png");
+        pop->close();
+      }
+      if (found && b->parentWidget()->parentWidget())
+        grab(b->parentWidget()->parentWidget(), shots + "_panel.png");
+    }
+    CommandManager::instance()->execute(MI_OpenZtoryProduction);
+    wait(1500);
+    for (QTabWidget *tabs : allOf(static_cast<QTabWidget *>(nullptr))) {
+      if (!tabs->isVisible() || tabs->count() < 7 ||
+          tabs->tabText(6) != "Breakdown")
+        continue;
+      for (int i : {1, 3, 6}) {
+        tabs->setCurrentIndex(i);
+        wait(900);
+        grab(tabs, QString("%1_%2.png").arg(shots, tabs->tabText(i).toLower()));
+      }
+      break;
+    }
+  }
+  // ZTORYC_TEST_PRELOAD: the storyboard already uses the assets of the shot (a
+  // background it loaded itself). The export must give the cast and the history
+  // back as they were (review of 2026-12-24).
+  struct NoUndo final : public TUndo {
+    void undo() const override {}
+    void redo() const override {}
+    int getSize() const override { return 1; }
+  };
+  ToonzScene *board  = TApp::instance()->getCurrentScene()->getScene();
+  const bool preload = qEnvironmentVariableIsSet("ZTORYC_TEST_PRELOAD");
+  auto castOf = [](ToonzScene *sc) {
+    std::vector<TXshLevel *> levels;
+    sc->getLevelSet()->listLevels(levels);
+    QStringList names;
+    for (TXshLevel *lv : levels)
+      names << QString::fromStdWString(lv->getName()) + " <" +
+                   QString::fromStdWString(lv->getPath().getWideString()) + ">";
+    names.sort();
+    return names;
+  };
+  QString used;  // the level the storyboard uses
+  if (preload) {
+    for (const ProjectShot &ps : ZtoryModel::instance()->projectShots()) {
+      if (ps.label.compare(label, Qt::CaseInsensitive) != 0) continue;
+      for (const BreakdownEntry &e : ps.breakdown) {
+        const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid);
+        const QString file =
+            a ? ZtoryModel::instance()->resolveAssetFile(*a) : QString();
+        if (file.isEmpty() || file.endsWith(".tnz") || !used.isEmpty()) continue;
+        TXshLevel *xl = board->loadLevel(TFilePath(file.toStdWString()));
+        if (!xl || !xl->getSimpleLevel()) continue;
+        TXsheet *top = board->getTopXsheet();
+        top->setCell(0, top->getColumnCount(),
+                     TXshCell(xl, xl->getSimpleLevel()->getFirstFid()));
+        used = QString::fromStdWString(xl->getName());
+      }
+    }
+    say(QString("%1 the storyboard uses «%2»")
+            .arg(used.isEmpty() ? "WRONG" : "ok", used));
+    for (int i = 0; i < 110; i++) TUndoManager::manager()->add(new NoUndo);
+  }
+  const QStringList castBefore = castOf(board);
+  const int undosBefore        = TUndoManager::manager()->getHistoryCount();
+
+  QTimer *answer = new QTimer(qApp);
+  QObject::connect(answer, &QTimer::timeout, qApp, [shots, grab]() {
+    QDialog *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+    if (!dlg) return;
+    if (dlg->windowTitle() != "Export Shots as TNZ" || seen) {
+      fprintf(stderr, "[ZTORY] breakdownexport: window «%s»\n",
+              qPrintable(dlg->windowTitle()));
+      dlg->accept();
+      return;
+    }
+    seen = true;
+    for (QCheckBox *c : dlg->findChildren<QCheckBox *>())
+      if (c->text().startsWith("Import each shot")) boxOn = c->isChecked();
+    if (qEnvironmentVariableIsSet("ZTORYC_TEST_LIPSYNC"))
+      for (QCheckBox *c : dlg->findChildren<QCheckBox *>())
+        if (c->text().startsWith("Generate lip sync")) c->setChecked(true);
+    for (QRadioButton *b : dlg->findChildren<QRadioButton *>())
+      if (b->text().contains("ange")) b->setChecked(true);
+    for (QComboBox *c : dlg->findChildren<QComboBox *>())
+      for (int i = 0; i < c->count(); i++)
+        if (c->itemText(i).contains(label, Qt::CaseInsensitive))
+          c->setCurrentIndex(i);
+    if (!shots.isEmpty()) grab(dlg, shots + "_export.png");
+    for (QLineEdit *e : dlg->findChildren<QLineEdit *>())
+      if (QFileInfo(e->text()).isDir()) {
+        folder = e->text() + "/breakdownexport_test";
+        e->setText(folder);
+      }
+    if (folder.isEmpty()) dlg->reject();
+    else dlg->accept();
+  });
+  answer->start(300);
+  CommandManager::instance()->execute(MI_ZtoryExportShots);
+  answer->stop();
+  say(QString("%1 the assets' box is on by itself").arg(boxOn ? "ok" : "WRONG"));
+  {
+    const QStringList after = castOf(board);
+    QStringList lost = castBefore, extra = after;
+    for (const QString &n : after) lost.removeOne(n);
+    for (const QString &n : castBefore) extra.removeOne(n);
+    say(QString("%1 levels lost by the storyboard: %2")
+            .arg(lost.isEmpty() ? "ok" : "WRONG", lost.join(", ")));
+    say(QString("%1 levels left in the storyboard: %2")
+            .arg(extra.isEmpty() ? "ok" : "WRONG", extra.join(", ")));
+    // Our own undos fill the history: anything else in it is the import's.
+    QStringList left;
+    const int n = TUndoManager::manager()->getHistoryCount();
+    for (int i = preload ? 1 : undosBefore + 1; i <= n; i++)
+      if (TUndo *u = TUndoManager::manager()->getUndoItem(i))
+        if (!dynamic_cast<NoUndo *>(u)) left << u->getHistoryString();
+    // Entering and leaving the shot: stock writes these two, the first unnamed.
+    const bool onlyVisit =
+        left.size() == 2 && left[1] == QObject::tr("Close Sub-Scene");
+    say(QString("%1 history: %2 before, %3 after, left by the export: %4")
+            .arg((preload ? n == undosBefore : n <= undosBefore + 2) && onlyVisit
+                     ? "ok" : "WRONG")
+            .arg(undosBefore).arg(n).arg(left.join(" | ")));
+  }
+  const QStringList files = folder.isEmpty()
+                                ? QStringList()
+                                : QDir(folder).entryList({"*.tnz"}, QDir::Files);
+  say(QString("%1 one file: %2").arg(files.size() == 1 ? "ok" : "WRONG",
+                                     files.join(", ")));
+  if (files.size() == 1) {
+    QFile tnz(folder + "/" + files[0]);
+    if (tnz.open(QIODevice::ReadOnly)) {
+      const QString text = QString::fromUtf8(tnz.readAll());
+      if (qEnvironmentVariableIsSet("ZTORYC_TEST_LIPSYNC"))
+        say(QString("%1 lip sync columns: %2")
+                .arg(text.contains("</soundTextColumn>") ? "ok" : "MISSING")
+                .arg(text.count("</soundTextColumn>")));
+      for (const ProjectShot &ps : ZtoryModel::instance()->projectShots()) {
+        if (ps.label.compare(label, Qt::CaseInsensitive) != 0 ||
+            ps.source != QFileInfo(QString::fromStdWString(
+                             TApp::instance()->getCurrentScene()->getScene()
+                                 ->getScenePath().getWideString()))
+                                 .completeBaseName() + ".ztoryc")
+          continue;
+        for (const BreakdownEntry &e : ps.breakdown)
+          if (const Asset *a = ZtoryModel::instance()->assetByUuid(e.assetUuid)) {
+            const QString file = QFileInfo(
+                ZtoryModel::instance()->resolveAssetFile(*a)).completeBaseName();
+            say(QString("%1 %2 (%3) from «%4»")
+                    .arg(!file.isEmpty() && text.contains(file) ? "ok" : "MISSING",
+                         a->name, a->type, file));
+          }
+      }
+    }
+  }
+  if (preload && !used.isEmpty()) {
+    const TFilePath path = board->getScenePath();
+    IoCmd::saveScene(path, IoCmd::SILENTLY_OVERWRITE);
+    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+    IoCmd::loadScene(path, false, false);
+    ToonzScene *again = TApp::instance()->getCurrentScene()->getScene();
+    TXshLevel *xl     = again->getLevelSet()->getLevel(used.toStdWString());
+    TXshSimpleLevel *sl = xl ? xl->getSimpleLevel() : nullptr;
+    const bool image = sl && sl->getFrameCount() > 0 &&
+                       sl->getFrame(sl->getFirstFid(), false).getPointer();
+    say(QString("%1 after saving and reopening «%2» has its drawing")
+            .arg(image ? "ok" : "WRONG", used));
+  }
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
+// ── «opendirty» ──────────────────────────────────────────────────────────────
+// The scene window (Cmd+L) must ask before it leaves a modified scene: every box
+// is closed by the watchdog, which means Cancel, so the scene has to stay.
+static void runOpenDirtyTest() {
+  auto wait = [](int ms) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) qApp->processEvents(QEventLoop::AllEvents, 50);
+  };
+  TSceneHandle *handle = TApp::instance()->getCurrentScene();
+  auto report = [](const char *what, bool ok) {
+    fprintf(stderr, "[ZTORY] opendirty: %s %s\n", ok ? "ok" : "WRONG", what);
+    fflush(stderr);
+  };
+  auto clickScene = [&](StartupPopup *popup) {
+    for (QListWidget *list : popup->findChildren<QListWidget *>())
+      for (int i = 0; i < list->count(); i++)
+        if (list->item(i)->data(Qt::UserRole).toString().endsWith(".tnz")) {
+          QMetaObject::invokeMethod(popup, "onExistingSceneClicked",
+                                    Q_ARG(int, i));
+          return true;
+        }
+    return false;
+  };
+  wait(2500);
+  fprintf(stderr, "[ZTORY] opendirty: just opened, dirty %d\n",
+          handle->getDirtyFlag());
+  StartupPopup *popup = new StartupPopup(StartupPopup::LoadMode);
+  popup->show();
+  wait(500);
+  handle->setDirtyFlag(true);
+  ToonzScene *before = handle->getScene();
+  report("a scene to click", clickScene(popup));
+  wait(500);
+  report("modified scene kept", handle->getScene() == before);
+  report("still marked as modified", handle->getDirtyFlag());
+
+  const TFilePath project =
+      TProjectManager::instance()->getCurrentProjectPath();
+  for (QComboBox *box : popup->findChildren<QComboBox *>())
+    if (box->count() > 1 && box->itemText(0) == "sandbox") {
+      const int index = box->currentIndex();
+      box->setCurrentIndex(index == 0 ? 1 : 0);
+      wait(500);
+      report("project box put back", box->currentIndex() == index);
+    }
+  report("project not changed",
+         TProjectManager::instance()->getCurrentProjectPath() == project);
+  report("scene kept", handle->getScene() == before && handle->getDirtyFlag());
+
+  handle->setDirtyFlag(false);
+  report("a scene to click", clickScene(popup));
+  wait(1500);
+  report("unmodified scene replaced", handle->getScene() != before);
+  handle->setDirtyFlag(false);
+  QTimer::singleShot(200, qApp, []() { _exit(0); });
+}
+
+// «sceneswitch»: opens the scenes of ZTORYC_TEST_SCENES (';' between them, of
+// other projects too), then a new scene, then closes the app as ⌘Q does. The
+// model holds the shot columns: none of the previous scene may stay behind.
+static void runSceneSwitchTest(ZtoryModel *m) {
+  auto check = [m](const QString &when) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 2500) qApp->processEvents(QEventLoop::AllEvents, 50);
+    TXsheet *top = TApp::instance()->getCurrentScene()->getScene()
+                       ->getChildStack()->getTopXsheet();
+    int columns = 0, stale = 0;
+    for (int c = 0; c < top->getColumnCount(); c++)
+      if (ZtoryShotOps::columnSubXsheet(top, c)) columns++;
+    for (int i = 0; i < m->shotCount(); i++)
+      if (!m->shotPtrForColumn(m->shot(i).xsheetColumn)) stale++;
+    fprintf(stderr, "[ZTORY] sceneswitch: %s %s: %d shots, %d shot columns, %d stale\n",
+            stale || m->shotCount() > columns ? "WRONG" : "ok", qPrintable(when),
+            m->shotCount(), columns, stale);
+    const NumberingConfig &cfg = m->numberingConfig();
+    fprintf(stderr, "[ZTORY] sceneswitch: numbering '%s' step %d locked %d first '%s'\n",
+            qPrintable(cfg.shotPrefix), cfg.step, cfg.storyboardLocked,
+            m->shotCount() ? qPrintable(m->shot(0).shotLabel) : "-");
+    fflush(stderr);
+  };
+  check("first");
+  const QStringList scenes =
+      qEnvironmentVariable("ZTORYC_TEST_SCENES").split(';', Qt::SkipEmptyParts);
+  for (const QString &path : scenes) {
+    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+    const bool ok = IoCmd::loadScene(TFilePath(path.toStdWString()), false, false);
+    check(QFileInfo(path).fileName() + (ok ? "" : " NOT LOADED"));
+    // As Scene Type… does for a scene nobody classified.
+    if (ok && qEnvironmentVariableIsSet("ZTORYC_TEST_DECLARE") &&
+        !QFile::exists(ZtorySceneClass::sidecarFor(path))) {
+      ZtorySceneClass::declareStoryboard(path, true);
+      m->shotDocumentState().trackerOff = true;
+      TApp::instance()->getCurrentScene()->notifySceneSwitched();
+      check(QFileInfo(path).fileName() + " as a storyboard");
+    }
+  }
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  IoCmd::newScene();
+  check("new scene");
+  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
+  fprintf(stderr, "[ZTORY] sceneswitch: closing\n");
+  fflush(stderr);
+  QTimer::singleShot(30000, qApp, []() {
+    fprintf(stderr, "[ZTORY] sceneswitch: WRONG still open\n");
+    fflush(stderr);
+    _exit(3);
+  });
+  if (QWidget *w = TApp::instance()->getMainWindow()) w->close();
+}
+
+// «kitsupush»: single status changes sent as they are made, on the test project.
+// ZTORYC_TEST_CHANGES: «sh010=WIP:hand;sh020=WIP:app;sh040=DONE:undo», on the
+// Storyboard task.
+static void runKitsuPushTest(ZtoryModel *m) {
+  if (!kitsuTestProjectOk(m)) return;
+  KitsuClient *k = KitsuClient::instance();
+  k->useAccessTokenForTest(qEnvironmentVariable("ZTORYC_KITSU_TOKEN"));
+  k->setAutoPushForTest(true);
+  m->adoptKitsuLinkFolder();  // the copy sends as the original would
+  const QStringList changes =
+      qEnvironmentVariable("ZTORYC_TEST_CHANGES").split(';', Qt::SkipEmptyParts);
+  QObject::connect(k, &KitsuClient::transitionPushed, qApp,
+                   [](int, const QString &, const QString &task, int result, int,
+                      const QString &msg) {
+                     fprintf(stderr, "[ZTORY] kitsupush: %s result=%d %s\n",
+                             qPrintable(task), result, qPrintable(msg));
+                   });
+  for (const QString &change : changes)
+    for (const ProjectShot &ps : m->projectShots())
+      if (ps.label == change.section('=', 0, 0)) {
+        if (change.endsWith(":undo")) {
+          // Done by hand readies the next task; taking both back must leave a
+          // time only on the one that was set by hand.
+          QVector<ZtoryTaskFlow::Change> made;
+          ZtoryTaskFlow::setStatus(ZtoryTaskFlow::Entity::Shot, ps.uuid,
+                                   ZtoryModel::kStoryboardTask, TaskStatus::Done,
+                                   ZtoryTaskFlow::Origin::User, true, &made);
+          ZtoryTaskFlow::revert(made);
+          for (const ZtoryTaskFlow::Change &ch : made)
+            fprintf(stderr, "[ZTORY] kitsupush: undo %s %s back=%d time=%d\n",
+                    qPrintable(ps.label), qPrintable(ch.taskType),
+                    m->taskStatusOf(0, ps.uuid, ch.taskType) == ch.from,
+                    m->taskByHandAt(0, ps.uuid, ch.taskType).isValid());
+          break;
+        }
+        const bool byHand = change.endsWith(":hand");
+        const bool ok     = ZtoryTaskFlow::setStatus(
+            ZtoryTaskFlow::Entity::Shot, ps.uuid, ZtoryModel::kStoryboardTask,
+            ZtoryModel::taskStatusFromLabel(
+                change.section('=', 1, 1).section(':', 0, 0)),
+            byHand ? ZtoryTaskFlow::Origin::User : ZtoryTaskFlow::Origin::App);
+        fprintf(stderr, "[ZTORY] kitsupush: %s set=%d\n", qPrintable(change), ok);
+        break;
+      }
+  QTimer::singleShot(8000, qApp, [m]() {
+    for (const ProjectShot &ps : m->projectShots())
+      fprintf(stderr, "[ZTORY] kitsupush: after %s Storyboard=%s\n",
+              qPrintable(ps.label),
+              qPrintable(ZtoryModel::taskStatusLabel(m->taskStatusOf(
+                  0, ps.uuid, ZtoryModel::kStoryboardTask))));
+    fflush(stderr);
+    _exit(0);
+  });
 }
 
 static void ztoryArmSceneTest() {
@@ -1974,8 +2883,28 @@ static void ztoryArmSceneTest() {
         runKitsuSyncTest(m);  // exits by itself when the Sync ends
         return;
       }
+      if (action == "kitsupush") {
+        runKitsuPushTest(m);  // exits by itself
+        return;
+      }
       if (action == "kitsuupload") {
         runKitsuUploadTest(m);  // exits by itself when the upload ends
+        return;
+      }
+      if (action == "sceneswitch") {
+        runSceneSwitchTest(m);  // closes the app by itself
+        return;
+      }
+      if (action == "drift") {
+        runDriftTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
+        return;
+      }
+      if (action == "paneltrim") {
+        runPanelTrimTest(m);
+        fflush(stderr);
+        QTimer::singleShot(500, qApp, []() { _exit(0); });
         return;
       }
       if (action == "panelduration") {
@@ -2030,6 +2959,22 @@ static void ztoryArmSceneTest() {
           }
         printDissolveState("by hand", filmFrames());
         fflush(stderr);
+        return;
+      }
+      if (action == "exportshots") {
+        runExportShotsTest();
+        return;
+      }
+      if (action.startsWith("breakdownexport:")) {
+        runBreakdownExportTest(action.mid(16));
+        return;
+      }
+      if (action == "opendirty") {
+        runOpenDirtyTest();
+        return;
+      }
+      if (action == "shotprefix") {
+        runShotPrefixTest();
         return;
       }
       if (action == "probe") {  // look only: nothing is written

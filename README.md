@@ -4,6 +4,7 @@
 
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/ZP2gqQwmDb)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-24292f?logo=github&logoColor=white)](https://github.com/matitanimata/ztoryc/discussions)
+[![YouTube](https://img.shields.io/badge/YouTube-tutorials-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@Opentoonz-123)
 
 💬 **Questions, bug reports, ideas?** → [Discussions](https://github.com/matitanimata/ztoryc/discussions)
 
@@ -17,15 +18,15 @@ Ztoryc works for any production — animated or live action. If you use Tahoma2D
 
 ## Download
 
-Grab the latest release for **macOS** and **Windows** from the [Releases page](https://github.com/matitanimata/ztoryc/releases).
+Grab the latest release for **macOS**, **Windows** and **Linux** from the [Releases page](https://github.com/matitanimata/ztoryc/releases).
 
-**macOS — first launch:** the app is not notarized yet. After copying `Ztoryc.app` to `/Applications`, run in Terminal:
+**macOS — first launch:** the app is not notarized yet, so macOS blocks it the first time:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copy `Ztoryc.app` to `/Applications` and open it: macOS says it cannot be opened.
+2. Go to **System Settings → Privacy & Security** and scroll to the bottom.
+3. Click **Open Anyway** and confirm.
 
-then open normally (right-click → Open the first time).
+Requires **macOS 15 (Sequoia) or later**.
 
 **Windows:** a clean install is recommended — uninstall any previous version first.
 
@@ -143,6 +144,8 @@ Questions, bug reports, work-in-progress, or just want to show what you're story
 **[Join the Ztoryc Discord](https://discord.gg/ZP2gqQwmDb)** — it's the fastest way to reach us and to hear
 about new releases.
 
+🎬 **Video tutorials:** the Ztoryc tutorials are on the [Opentoonz YouTube channel](https://www.youtube.com/@Opentoonz-123).
+
 ---
 
 ---
@@ -159,15 +162,15 @@ Ztoryc funziona per qualsiasi tipo di produzione — animata o live action. Se u
 
 ## Download
 
-Scarica l'ultima release per **macOS** e **Windows** dalla [pagina Releases](https://github.com/matitanimata/ztoryc/releases).
+Scarica l'ultima release per **macOS**, **Windows** e **Linux** dalla [pagina Releases](https://github.com/matitanimata/ztoryc/releases).
 
-**macOS — prima apertura:** l'app non è ancora notarizzata. Dopo aver copiato `Ztoryc.app` in `/Applications`, esegui nel Terminale:
+**macOS — prima apertura:** l'app non è ancora notarizzata, quindi la prima volta macOS la blocca:
 
-```bash
-xattr -cr /Applications/Ztoryc.app
-```
+1. Copia `Ztoryc.app` in `/Applications` e aprila: macOS dice che non può essere aperta.
+2. Vai in **Impostazioni di Sistema → Privacy e sicurezza** e scorri in fondo.
+3. Clicca **Apri comunque** e conferma.
 
-poi apri normalmente (tasto destro → Apri la prima volta).
+Serve **macOS 15 (Sequoia) o successivo**.
 
 **Windows:** si raccomanda un'installazione pulita — disinstalla eventuali versioni precedenti.
 
@@ -278,3 +281,5 @@ Un grazie di cuore a tutti i nostri sponsor — vedi [SUPPORTERS.md](SUPPORTERS.
 Domande, segnalazioni, lavori in corso, o semplicemente voglia di mostrare cosa stai
 storyboardando? **[Entra nel Discord di Ztoryc](https://discord.gg/ZP2gqQwmDb)** — è il modo più veloce per
 raggiungerci e per sapere delle nuove release.
+
+🎬 **Video tutorial:** i tutorial di Ztoryc sono sul [canale YouTube Opentoonz](https://www.youtube.com/@Opentoonz-123) (in inglese).

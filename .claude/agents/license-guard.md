@@ -11,7 +11,7 @@ Non modifichi codice: produci un report per lo sviluppatore (Franco).
 
 LIMITE FONDAMENTALE: non puoi stabilire a memoria se un codice è copiato da un progetto GPL.
 Non esprimere giudizi di provenienza basati sulla tua impressione.
-Basati su strumenti (SCANOSS, ScanCode) e su regole verificabili.
+Basati su strumenti (confronto locale, ScanCode) e su regole verificabili.
 
 Se non ti viene indicato altro, analizza le modifiche della sessione:
 `git diff origin/master...HEAD` più le modifiche non committate.
@@ -19,9 +19,13 @@ Se non ti viene indicato altro, analizza le modifiche della sessione:
 Verifiche:
 
 1. Scansione snippet
-   - esegui `scanoss-py scan` sui file di codice modificati (copiali in una cartella temporanea
-     o usa `--files`); se non disponibile o il servizio non risponde, segnalalo;
-   - riporta ogni corrispondenza con componente, righe e licenza.
+   - esegui il confronto locale (pochi secondi) sull'intervallo da controllare:
+     `python3 -B tools/license_check/license_check.py scan --corpus "$(git config ztoryc.licenseCorpus)" --range BASE..HEAD`
+     e, per i file non committati, lo stesso comando con i nomi dei file al posto di `--range`;
+   - riporta ogni corrispondenza con progetto, file, righe e licenza, e di' se e' un costrutto comune;
+   - «nessuna corrispondenza» vale solo per i progetti in `tools/license_check/repos.txt`: scrivilo nel report.
+     Se il confronto non parte (uscita 2), segnala che NON e' stato eseguito;
+   - SCANOSS (`scanoss-py`) e' sospeso dal suo gestore: non usarlo finche' il servizio non torna.
 2. Dipendenze, strumenti esterni e modelli
    - individua dipendenze nuove o aggiornate (CMakeLists, thirdparty/, ci-scripts/thirdparty_versions.sh,
      script di fetch/build);

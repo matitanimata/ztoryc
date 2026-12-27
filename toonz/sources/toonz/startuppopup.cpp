@@ -38,6 +38,7 @@
 #include "toonz/sceneproperties.h"
 #include "toonz/tcamera.h"
 #include "toonz/tscenehandle.h"
+#include "toonz/levelset.h"
 #include "toonz/txsheethandle.h"
 #include "toonz/preferences.h"
 #include "toonz/tproject.h"
@@ -64,6 +65,8 @@
 #include <QDateTime>
 #include <QScrollBar>
 #include <QMouseEvent>
+#include <QToolButton>
+#include <QToolTip>
 #include <QDesktopServices>
 #include <QCloseEvent>
 #include <QCheckBox>
@@ -444,9 +447,49 @@ StartupPopup::StartupPopup(Mode mode)
 
       numLay->addWidget(new QLabel(tr("Shot prefix:")), 1, 0,
                         Qt::AlignRight | Qt::AlignVCenter);
-      m_shotPrefixFld = new QLineEdit("sh", m_numberingBox);
-      m_shotPrefixFld->setMaximumWidth(40);
-      numLay->addWidget(m_shotPrefixFld, 1, 1);
+      m_shotPrefixCB = new QComboBox(m_numberingBox);
+      m_shotPrefixCB->setObjectName("shotPrefixCB");
+      m_shotPrefixCB->setEditable(true);
+      m_shotPrefixCB->setInsertPolicy(QComboBox::NoInsert);
+      m_shotPrefixCB->setCompleter(nullptr);  // it would turn «SH» into «sh»
+      m_shotPrefixCB->addItems({"sh", "sc"});
+      m_shotPrefixCB->setFixedWidth(70);
+      const QString shotOrScene =
+          tr("Shot or scene?\n\n"
+             "Strictly speaking, one camera setup is a shot, and a scene is "
+             "made of several shots:\nthis is why Ztoryc says \"shot\" "
+             "everywhere. In animation, though, a shot is commonly\ncalled a "
+             "scene: if that is what you are used to, choose sc and your shots "
+             "will be\nnamed sc010, sc020... You can also type a prefix of your "
+             "own.\n\n"
+             "It only changes the names, and it cannot be changed once the "
+             "storyboard is created.");
+      m_shotPrefixCB->setToolTip(shotOrScene);
+      auto *prefixHelp = new QToolButton(m_numberingBox);
+      prefixHelp->setObjectName("shotPrefixHelp");
+      prefixHelp->setText("?");
+      prefixHelp->setFixedSize(20, 20);
+      prefixHelp->setStyleSheet(
+          "QToolButton{border:1px solid #888;border-radius:10px;}"
+          "QToolButton:hover{background:#555;}");
+      prefixHelp->setFocusPolicy(Qt::NoFocus);
+      prefixHelp->setToolTip(shotOrScene);
+      // A click shows it at once: not everybody waits for a tooltip.
+      connect(prefixHelp, &QToolButton::clicked, this,
+              [prefixHelp, shotOrScene]() {
+                QToolTip::showText(
+                    prefixHelp->mapToGlobal(QPoint(0, prefixHelp->height())),
+                    shotOrScene, prefixHelp, QRect(), 30000);
+              });
+      auto *prefixLay = new QHBoxLayout();
+      prefixLay->setContentsMargins(0, 0, 0, 0);
+      prefixLay->setSpacing(4);
+      prefixLay->addWidget(m_shotPrefixCB);
+      prefixLay->addWidget(prefixHelp);
+      prefixLay->addStretch(1);
+      numLay->addLayout(prefixLay, 1, 1);
+      connect(m_shotPrefixCB, &QComboBox::currentTextChanged, this,
+              [this]() { updateNumberingExamples(); });
 
       numLay->addWidget(new QLabel(tr("Step:")), 1, 2, Qt::AlignRight);
       m_numberingStepSB = new QSpinBox(m_numberingBox);
@@ -578,10 +621,7 @@ StartupPopup::StartupPopup(Mode mode)
         // Lo shot ha gia' la sua scena: si apre quella, come dalla lista.
         const QString path = m_shotCB->currentData(Qt::UserRole + 1).toString();
         if (path.isEmpty()) return;
-        TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-        IoCmd::loadScene(TFilePath(path.toStdWString()), true, true);
-        applyWorkflowForScene(path);
-        hide();
+        openScene(path, true);
       });
 
       // «activated», non currentIndexChanged: quando «aggiungi» e' l'unica
@@ -722,6 +762,7 @@ StartupPopup::StartupPopup(Mode mode)
 void StartupPopup::showEvent(QShowEvent *) {
   loadPresetList();
   updateProjectCB();
+  proposeShotPrefix();
 
   // Show/hide tab bar and side panels based on mode.
   switch (m_mode) {
@@ -954,6 +995,21 @@ void StartupPopup::refreshRecentScenes() {
 
 //-----------------------------------------------------------------------------
 
+// The blank scene Ztoryc starts with may be marked as modified while holding
+// nothing: only that one is left without asking. These windows used to clear the
+// mark of ANY open scene, and opening another one threw its changes away
+// (review of 2026-12-23).
+static void forgetBlankScene() {
+  TSceneHandle *handle = TApp::instance()->getCurrentScene();
+  ToonzScene *scene    = handle->getScene();
+  if (scene && scene->isUntitled() &&
+      scene->getTopXsheet()->getFrameCount() == 0 &&
+      scene->getLevelSet()->getLevelCount() == 0)
+    handle->setDirtyFlag(false);
+}
+
+//-----------------------------------------------------------------------------
+
 void StartupPopup::updateProjectCB() {
   m_updating = true;
   m_projectPaths.clear();
@@ -1022,6 +1078,14 @@ void StartupPopup::onProjectComboChanged(int index) {
   }
 
   TFilePath projectFp = m_projectPaths[index];
+
+  // Asked BEFORE the project changes: refused afterwards, the open scene was
+  // left inside a project that is not its own.
+  forgetBlankScene();
+  if (!IoCmd::saveSceneIfNeeded(tr("Change Project"))) {
+    QTimer::singleShot(0, this, [this]() { updateProjectCB(); });
+    return;
+  }
 
   pm->setCurrentProjectPath(projectFp);
 
@@ -1136,13 +1200,22 @@ void StartupPopup::onExistingSceneClicked(int index) {
     m_scenesTab->setCurrentIndex(1);
     m_nameFld->setFocus();
   } else {
-    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-    IoCmd::loadScene(TFilePath(path.toStdWString()), true, true);
-    // Il workflow si applica DOPO il caricamento, o le room verrebbero
-    // svuotate a meta' caricamento (dava schermo nero al cambio).
-    applyWorkflowForScene(path);
-    hide();
+    openScene(path, true);
   }
+}
+
+//-----------------------------------------------------------------------------
+
+bool StartupPopup::openScene(const QString &path, bool updateRecentFile) {
+  forgetBlankScene();
+  // refused, or cancelled at "save the changes?": the open scene stays
+  if (!IoCmd::loadScene(TFilePath(path.toStdWString()), updateRecentFile, true))
+    return false;
+  // Il workflow si applica DOPO il caricamento, o le room verrebbero
+  // svuotate a meta' caricamento (dava schermo nero al cambio).
+  applyWorkflowForScene(path);
+  hide();
+  return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -1553,7 +1626,8 @@ void StartupPopup::onCreateButton() {
     int step       = m_numberingStepSB->value();
     int padding    = m_numPaddingSB->value();
     int startNum   = m_startNumberSB->value();
-    QString shotPx = m_shotPrefixFld->text();
+    QString shotPx = m_shotPrefixCB->currentText().trimmed();
+    if (shotPx.isEmpty()) shotPx = "sh";
     bool isSeq     = (m_numberingStyleCB->currentIndex() == 1);
     QString seqPx  = m_seqPrefixFld->text();
 
@@ -1695,6 +1769,28 @@ void StartupPopup::setupProjectChange() {
   if (m_shotCB && m_workflowCB && m_workflowCB->currentIndex() >= 1 &&
       m_workflowCB->currentIndex() <= 3)
     refreshShotChoices();
+  proposeShotPrefix();
+}
+
+//-----------------------------------------------------------------------------
+
+// The examples of the numbering styles, with the prefix chosen below them.
+void StartupPopup::updateNumberingExamples() {
+  QString px = m_shotPrefixCB->currentText().trimmed();
+  if (px.isEmpty()) px = "sh";
+  // The number goes in with the prefix: «%1010» would be placeholder 10.
+  m_numberingStyleCB->setItemText(
+      0, tr("Simple  (%1, %2, %3...)").arg(px + "010", px + "020", px + "030"));
+  m_numberingStyleCB->setItemText(
+      1, tr("Sequence  (sq01_%1, sq01_%2...)").arg(px + "010", px + "020"));
+}
+
+//-----------------------------------------------------------------------------
+
+// A new storyboard starts with the prefix its project already uses, so that the
+// Production Tracker does not mix sh and sc.
+void StartupPopup::proposeShotPrefix() {
+  m_shotPrefixCB->setCurrentText(ZtoryModel::instance()->projectShotPrefix());
 }
 
 //-----------------------------------------------------------------------------
@@ -2020,7 +2116,6 @@ void StartupPopup::onDpiChanged() {
 //-----------------------------------------------------------------------------
 
 void StartupPopup::onLoadSceneButtonPressed() {
-  TApp::instance()->getCurrentScene()->setDirtyFlag(false);
   CommandManager::instance()->execute(MI_LoadScene);
 }
 
@@ -2049,8 +2144,7 @@ void StartupPopup::onRecentSceneClicked(int index) {
     //    TProjectManager::instance()->setCurrentProjectPath(projectFp);
     //  }
     //}
-    TApp::instance()->getCurrentScene()->setDirtyFlag(false);
-    IoCmd::loadScene(TFilePath(path.toStdWString()), false, true);
+    if (!openScene(path, false)) return;
     QString origProjectName = RecentFiles::instance()->getFileProject(index);
     QString projectName     = QString::fromStdString(TApp::instance()
                                                      ->getCurrentScene()
@@ -2071,8 +2165,6 @@ void StartupPopup::onRecentSceneClicked(int index) {
         TProjectManager::instance()->getCurrentProjectPath();
     RecentFiles::instance()->addFilePath(
         projectPath.getParentDir().getQString(), RecentFiles::Project);
-    applyWorkflowForScene(path);
-    hide();
   }
 }
 

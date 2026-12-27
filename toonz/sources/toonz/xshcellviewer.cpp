@@ -11,6 +11,7 @@
 #include "filmstripselection.h"
 #include "filmstripcommand.h"
 #include "xsheetdragtool.h"
+#include "../stopmotion/stopmotion.h"
 #include "iocommand.h"
 #include "castselection.h"
 #include "cellkeyframeselection.h"
@@ -2483,6 +2484,16 @@ void CellArea::drawLevelCell(QPainter &p, int row, int col, bool isReference,
       row == m_viewer->getCurrentRow() &&
       Preferences::instance()->isCurrentTimelineIndicatorEnabled())
     drawCurrentTimeIndicator(p, xy);
+
+  // an orange edge: the frame still holds the preview, not the photo
+  if (!isImplicitCell && !isStopFrame &&
+      StopMotion::instance()->isFujiPreviewFrame(cell.getSimpleLevel(),
+                                                 cell.getFrameId())) {
+    QRect edge = o->isVerticalTimeline()
+                     ? rect.adjusted(rect.width() - 6, 1, -1, -1)
+                     : rect.adjusted(1, rect.height() - 6, -1, -1);
+    p.fillRect(edge, QColor(255, 140, 0));
+  }
 
     bool isStart = row == 0 || prevCell.isEmpty() || prevIsImplicit ||
                    prevCell.m_level.getPointer() != cell.m_level.getPointer() ||

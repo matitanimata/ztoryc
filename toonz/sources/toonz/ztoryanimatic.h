@@ -259,6 +259,7 @@ public:
 
   ZtoryAnimaticTrack(QWidget *parent = nullptr);
   void setPixelsPerFrame(double ppf) { m_ppf = ppf; update(); }
+  static int labelWidth();  // the column before the timeline origin
   void setCurrentFrame(int f) { m_currentFrame = f; update(); }
   void setTool(Tool t) { m_tool = t; updateCursor(); }
   Tool tool() const { return m_tool; }
@@ -357,6 +358,7 @@ private:
   // and its index in the model), its length, the next one's, and the move.
   int m_dragSpan = -1, m_dragPanel = -1, m_dragPanelDelta = 0;
   int m_dragPanelDur = 0, m_dragNextDur = 0, m_dragCutFrame = 0;
+  int m_dragPanelMin = 1, m_dragNextMin = 1;  // or they would stop being panels
   // The panel edge under the mouse: the block index and the span after it.
   bool panelEdgeAt(int mx, int *block, int *span) const;
   // For RippleTrim: saved positions/durations of all blocks
@@ -1024,6 +1026,8 @@ public slots:
   bool resolveSharedShotsForDissolve(TXsheet *xsh, int colA, int colB,
                                      int frames,
                                      std::unique_ptr<TUndoScopedBlock> &cloneUndo);
+  void fitDissolvesToLength(int col, int newLength,
+                            std::unique_ptr<TUndoScopedBlock> *block = nullptr);
   bool askAboutCopies(TXsheet *mainXsh, int col, std::vector<int> *copies);
   // «Fit Last Panel to Out Mark» on these shot columns (Board right-click).
   void fitLastPanelToOut(const std::vector<int> &cols);
@@ -1090,6 +1094,8 @@ private:
   bool m_suppressPanelFit = false;  // Match Subscene Duration
   // Shared sub-scene: ask to clone first. false = cancelled.
   bool resolveSharedShotForFit(TXsheet *mainXsh, int col, bool *fit);
+  bool askSharedShotForFit(TXsheet *mainXsh, int col, bool *fit, bool *clone,
+                           int leaving = -1);
   bool m_audioLinked = true;
   double m_ppf = 8.0;
   // ── Panning state (Space+drag or Middle-mouse drag) ───────────────────────

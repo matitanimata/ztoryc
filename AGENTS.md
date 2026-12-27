@@ -462,8 +462,13 @@ When the user says **"sessione chiusa"**, automatically:
      Franco e fermarsi.
    - I punti bloccanti di `ztoryc-reviewer` si riportano a Franco: decide lui se
      correggere subito o rimandare (e in quel caso si scrive nel report).
-   - Il pre-push (`.githooks/pre-push`) fa comunque la scansione SCANOSS: e' la
-     rete di sicurezza deterministica, non sostituisce la review.
+   - Il pre-push (`.githooks/pre-push`) confronta comunque le righe aggiunte con i
+     progetti elencati in `tools/license_check/repos.txt`: e' la rete di sicurezza
+     deterministica, non sostituisce la review. Una corrispondenza ferma il push.
+     Se stampa che il confronto **non** e' stato eseguito (funziona solo sul Mac,
+     con ZioSam collegato), il push passa lo stesso: va detto a Franco e scritto
+     nel report. SCANOSS e' sospeso (dal 2026-12-23 non ci si conta piu'): l'hook
+     lo chiama ancora, nel caso torni.
    - **Un punto per Franco** (regola del 2026-09-26, binario A del piano di
      studio): dal report di `ztoryc-reviewer` proporgli **un** punto da
      controllare con i suoi occhi — il `file:riga` e la domanda a cui rispondere
@@ -581,8 +586,8 @@ Eseguire **prima di ogni release** (trigger: utente dice "prepara release" o "ch
 Prima di alzare la versione e lanciare i workflow, si eseguono **`ztoryc-reviewer`** e
 **`license-guard`** su **tutti i commit dal rilascio precedente non ancora revisionati**
 (quelli dopo l'ultimo report in `~/ZtorYc/reviews/`). I bloccanti si correggono **prima**
-del rilascio, o Franco decide esplicitamente di rimandarli. Il push protetto da SCANOSS
-non basta: guarda le licenze, non i difetti.
+del rilascio, o Franco decide esplicitamente di rimandarli. Il controllo
+licenze del pre-push non basta: guarda le licenze, non i difetti.
 
 > Aggiunto il 2026-10-04 su indicazione di Franco: la 0.16.0 e' partita con la review di
 > fine sessione ancora da fare; la review, arrivata dopo la pubblicazione, ha trovato un

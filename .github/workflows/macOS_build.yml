@@ -126,7 +126,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/Library/Caches/Homebrew
-          key: ${{ runner.arch }}-${{ runner.os }}-brew-${{ hashFiles('ci-scripts/osx/tahoma-install.sh') }}
+          key: ${{ runner.arch }}-${{ runner.os }}-brew-${{ hashFiles('ci-scripts/osx/tahoma-install.sh', 'ci-scripts/osx/pin-homebrew-intel.sh') }}
           restore-keys: |
             ${{ runner.arch }}-${{ runner.os }}-brew-
       - name: Restore cache
@@ -190,7 +190,14 @@ jobs:
           path: |
             thirdparty/tiff-4.2.0
           key: ${{ runner.arch }}-${{ runner.os }}-tiff-${{ hashFiles('ci-scripts/osx/tahoma-build.sh', 'thirdparty/tiff-4.2.0/configure') }}
+      # Intel: bottles are no longer built for today's formulae (see the script).
+      - name: Pin Homebrew formulae (Intel)
+        if: ${{ matrix.suffix == 'mactel' }}
+        run: ci-scripts/osx/pin-homebrew-intel.sh
+      # Normally 3-6 minutes. Longer means that brew is compiling libraries from
+      # source: better to stop than to hold the machine for hours.
       - name: Install dependencies
+        timeout-minutes: 60
         run: |
           set -euo pipefail
           ci-scripts/osx/tahoma-install.sh
@@ -455,7 +462,7 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ~/Library/Caches/Homebrew
-          key: ${{ runner.arch }}-${{ runner.os }}-brew-${{ hashFiles('ci-scripts/osx/tahoma-install.sh') }}
+          key: ${{ runner.arch }}-${{ runner.os }}-brew-${{ hashFiles('ci-scripts/osx/tahoma-install.sh', 'ci-scripts/osx/pin-homebrew-intel.sh') }}
 
   publish-release:
     needs: macOS

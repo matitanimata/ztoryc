@@ -1,0 +1,32 @@
+# The projects license_check.py compares our code with: host/owner/name, then
+# «permissive» if it is not under GPL, LGPL or AGPL (a file that states its own
+# licence goes by that). Checked against the licence file of each one on 2026-12-23.
+github.com/synfig/synfig
+github.com/KDE/krita
+github.com/pencil2d/pencil
+github.com/blender/blender
+github.com/AnimeEffectsDevs/AnimeEffects
+github.com/MaurycyLiebner/enve
+github.com/friction2d/friction
+github.com/cgwire/zou
+github.com/cgwire/gazu
+github.com/cgwire/kitsu
+github.com/petabyt/fudge
+github.com/petabyt/libfuji permissive
+github.com/petabyt/libpict permissive
+github.com/petabyt/vcam
+github.com/gphoto/libgphoto2
+gitlab.com/inkscape/inkscape
+github.com/OpenShot/openshot-qt
+github.com/OpenShot/libopenshot
+github.com/KDE/kdenlive
+github.com/KDE/glaxnimate
+github.com/mltframework/mlt
+github.com/mltframework/shotcut
+github.com/mypaint/mypaint
+github.com/mypaint/libmypaint permissive
+github.com/darktable-org/darktable
+github.com/LibreSprite/LibreSprite
+github.com/GNOME/gimp
+github.com/DragonBones/DragonBonesCPP permissive
+gitlab.com/entangle/entangle

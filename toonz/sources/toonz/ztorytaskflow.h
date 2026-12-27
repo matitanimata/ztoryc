@@ -30,6 +30,7 @@ struct Change {
   Entity     entity;
   QString    uuid, taskType;
   TaskStatus from, to;
+  bool       byHand = false;  // Origin::User; an undo keeps the difference
 };
 
 // Sets `taskType` of the project shot / asset `uuid` to `to`, if `origin`
@@ -77,7 +78,12 @@ bool readyNextAfter(Entity entity, const QString &uuid, const QString &doneTask)
 //   same             same               nothing
 //   same             changed            take Kitsu's
 //   changed          same               keep Ztoryc's (a push sends it)
-//   changed          changed, differ    CONFLICT: Kitsu wins, reported
+//   changed          changed, differ    CONFLICT: the most recent wins
+//
+// Most recent (Franco, 2026-12-22): only a change made BY HAND in Ztoryc has a
+// time (TaskState::byHandAt); one the app made by itself loses to Kitsu's. The
+// push, which comes first in a Sync, asks Kitsu when its status changed and
+// writes Ztoryc's over it if newer; the pull then takes what is left.
 //
 // With no base yet (a task never synced) a Kitsu «Todo» means nobody worked
 // on it there, so Ztoryc's is kept; any other Kitsu status wins.
@@ -98,7 +104,7 @@ bool changedSinceSync(Entity entity, const QString &uuid,
                       const QString &taskType);
 
 // The status Kitsu is expected to have: the base, or Todo without one. A
-// push writes only if Kitsu still has it.
+// push writes over anything else only if Ztoryc's change is the most recent.
 TaskStatus expectedOnServer(Entity entity, const QString &uuid,
                             const QString &taskType);
 

@@ -203,6 +203,9 @@ protected:
       *m_resolutionLabel, *m_cameraStatusLabel, *m_apertureLabel,
       *m_kelvinValueLabel, *m_isoLabel, *m_shutterSpeedLabel, *m_webcamLabel,
       *m_liveViewCompensationLabel;
+  QCheckBox *m_fujiPreviewCB;
+  QPushButton *m_fujiDownloadButton;
+  QWidget *m_fujiSettings;
   QToolButton *m_previousLevelButton, *m_previousFrameButton,
       *m_previousXSheetFrameButton;
   QSlider *m_apertureSlider, *m_shutterSpeedSlider, *m_isoSlider,
@@ -247,13 +250,14 @@ protected:
   // calibration feature
   struct CalibrationUI {
     QPushButton *capBtn, *newBtn, *loadBtn, *cancelBtn, *exportBtn;
-    QLabel *label;
+    QLabel *label, *profile;
     QGroupBox *groupBox;
   } m_calibrationUI;
 
   void captureCalibrationRefImage(cv::Mat &procImage);
 
   QString getCurrentCalibFilePath();
+  void updateCalibProfileLabel();
 
 public:
   StopMotionController(QWidget *parent = 0);
