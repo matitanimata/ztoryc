@@ -346,6 +346,14 @@ Tutti i pacchetti sono online dal 24/12 (macOS dalle 15:34, run 51550207521 al q
 - [ ] Mano vicinissima: a volte verde ma sfocata — confrontare con l'app Fuji.
 - [ ] ~~SCANOSS sui file della giornata~~ (confronto locale del 23/12: niente); commento sull'identificativo del saluto (e' quello di libfuji).
 
+### ⏸️ RIMANDATO (Franco, 27/12) — test Nikon D3400 su Windows (stop motion, gphoto2)
+
+Non ancora provata. Si fa in futuro, con Zadig (driver WinUSB) a mano. Da sapere:
+senza Zadig Ztoryc la vede? Con WinUSB funzionano live view e scatto? Ripristinato
+il driver, ricompare in Esplora file? Solo se il test riesce: nel pannello Stop
+Motion un interruttore Windows ⇄ WinUSB, limitato alle Nikon (libwdi: licenza da
+controllare).
+
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
 > ⏸️ **QUANDO: ULTIMO PASSO prima del rilascio della 1.0**, a 1.0 pronta (Franco, 20/12). Non proporlo prima:
