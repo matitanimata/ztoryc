@@ -247,6 +247,15 @@ degli status).
 
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
+### ⏸️ RIMANDATO (Franco, 27/12) — test Nikon D3400 su Windows (stop motion)
+
+Non ancora provata. Si fa in futuro, con Zadig (driver WinUSB) a mano. Da sapere:
+senza Zadig Ztoryc la vede? Con WinUSB funzionano live view e scatto? Ripristinato
+il driver, ricompare in Esplora file? Solo se il test riesce: nel pannello Stop
+Motion un interruttore Windows ⇄ WinUSB, limitato alle Nikon (libwdi: licenza da
+controllare). La build macOS locale ha libgphoto2 spento: su Mac si prova con la
+release.
+
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
 > ⏸️ **QUANDO: ULTIMO PASSO prima del rilascio della 1.0**, a 1.0 pronta (Franco, 20/12). Non proporlo prima:
