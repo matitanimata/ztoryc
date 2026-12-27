@@ -48,6 +48,8 @@ jobs:
             C:\tools\opencv
             C:\local\boost_1_87_0
           key: ${{ runner.os }}-deps-${{ hashFiles('ci-scripts/thirdparty_versions.sh', 'ci-scripts/read_thirdparty_version.py', 'ci-scripts/windows/tahoma-install.bat', 'ci-scripts/windows/tahoma-get3rdpartyapps.bat', 'ci-scripts/windows/tahoma-build.bat') }}
+          # Off master the closest cache will do (and is never saved back).
+          restore-keys: ${{ github.ref != 'refs/heads/master' && format('{0}-deps-', runner.os) || '' }}
       - name: Install Dependencies
         run: |
           ci-scripts\windows\tahoma-install.bat
@@ -111,6 +113,8 @@ jobs:
             throw "Could not read the version from toonz/cmake/ZtorycVersion.cmake"
           }
           $semver = "$major.$minor.$patch"
+          # A trial must not look like a release.
+          if ($env:GITHUB_REF -ne "refs/heads/master") { $semver = "qt6-trial-" + $env:GITHUB_SHA.Substring(0, 9) }
           $exe = "Ztoryc-$semver-win-installer.exe"
           $zip = "Ztoryc-$semver-win-portable.zip"
           Move-Item -Force toonz\build\Ztoryc-install-win.exe  "toonz\build\$exe"
@@ -122,10 +126,37 @@ jobs:
         with:
           name: ${{ env.ZTORYC_WIN_PORTABLE }}
           path: toonz\build\${{ env.ZTORYC_WIN_PORTABLE }}
+      # The installer would replace the tester's real Ztoryc: master only.
       - uses: actions/upload-artifact@v4
+        if: ${{ github.ref == 'refs/heads/master' }}
         with:
           name: ${{ env.ZTORYC_WIN_INSTALLER }}
           path: toonz\build\${{ env.ZTORYC_WIN_INSTALLER }}
+      # The runner has no desktop OpenGL: use Qt's software one, after upload.
+      - name: Start the packaged application
+        if: ${{ github.ref != 'refs/heads/master' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path toonz\build\Ztoryc).Path
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Copy-Item "$dir\opengl32sw.dll" "$dir\opengl32.dll"
+          $app = Start-Process "$dir\Ztoryc.exe" -WorkingDirectory $dir -PassThru
+          Start-Sleep -Seconds 50
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$env:GITHUB_WORKSPACE\startup.png")
+          if ($app.HasExited) { throw "Exited with code $($app.ExitCode)" }
+          $app.Kill()
+          Write-Host "Still running after 50 seconds"
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.ref != 'refs/heads/master' }}
+        with:
+          name: startup-windows
+          path: startup.png
+          if-no-files-found: warn
       - name: Get Nightly Release Date
         if: ${{ github.repository_owner == 'tahoma2d' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
         run: |
@@ -185,14 +216,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Save cache
-        if: ${{ steps.restore-cache.outputs.cache-hit != 'true' || github.ref == 'refs/heads/master' }}
+        if: ${{ github.ref == 'refs/heads/master' }}
         uses: actions/cache/save@v5
         with:
           path: |
             ~/AppData/Local/ccache
           key: ${{ runner.os }}-${{ github.ref }}
       - name: Save external dependency cache
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master' }}
         uses: actions/cache/save@v5
         with:
           path: |
@@ -203,7 +234,7 @@ jobs:
 
   publish-release:
     needs: Windows
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -266,7 +297,7 @@ jobs:
   # is never touched by it (see macOS_build.yml, same job).
   publish-preview:
     needs: Windows
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.preview == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.preview == 'true' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write

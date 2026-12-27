@@ -184,7 +184,7 @@ option(WITH_SYSTEM_SUPERLU "Use the system SuperLU library instead of 'thirdpart
 option(WITH_CANON "Build with Canon DSLR support - Requires Canon SDK" OFF)
 option(WITH_GPHOTO2 "Build with Libgphoto2" OFF)
 option(WITH_TRANSLATION "Generate translation projects as well" ON)
-option(WITH_WINTAB "(Windows only) Build with customized Qt with WinTab support. https://github.com/shun-iwasawa/qt5/releases/tag/v5.15.2_wintab" OFF)
+option(WITH_WINTAB "(Windows only) Let the user choose between WinTab and Windows Ink" OFF)
 
 # avoid using again
 option_defaults_clear()
@@ -226,8 +226,7 @@ message(STATUS "Thirdparty Library Search path:" ${THIRDPARTY_LIBS_HINTS})
 if(BUILD_ENV_MSVC)
     set(QT_PATH "C:/Qt/6.6.2/msvc2019${PLATFORM2}" CACHE PATH "Qt installation directory")
     if(NOT EXISTS ${QT_PATH})
-        message("Specify QT_PATH properly")
-        return()
+        message(FATAL_ERROR "Qt not found in QT_PATH: ${QT_PATH}")
     endif()
     set(QT_LIB_PATH ${QT_PATH})
     set(CMAKE_PREFIX_PATH "${CMAKE_PREFIX_PATH};${QT_PATH}/lib/cmake/")

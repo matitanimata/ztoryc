@@ -142,33 +142,43 @@ find appdir/usr/lib/libgphoto2* -name *.so -exec patchelf --set-rpath '$ORIGIN/.
 
 echo ">>> Creating Ztoryc/Ztoryc.AppImage"
 
-if [ -f /usr/lib/qt5/bin/linuxdeployqt ]
-then
-   LINUXDEPLOYQT=/usr/lib/qt5/bin/linuxdeployqt
-else
-if [ ! -f linuxdeployqt*.AppImage ]
-then
-   wget -c "https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage"
-   chmod a+x linuxdeployqt*.AppImage
-fi
-   LINUXDEPLOYQT=./linuxdeployqt*.AppImage
-fi
+# linuxdeployqt does not support Qt 6: linuxdeploy and its Qt plugin do.
+: "${QT_ROOT_DIR:?set QT_ROOT_DIR to the Qt 6 folder (ztoryc-install-qt6.sh)}"
+for tool in linuxdeploy linuxdeploy-plugin-qt
+do
+   wget -c "https://github.com/linuxdeploy/$tool/releases/download/continuous/$tool-x86_64.AppImage" || exit 1
+   chmod a+x $tool-x86_64.AppImage
+done
 
-export LD_LIBRARY_PATH=appdir/usr/lib/tahoma2d
-$LINUXDEPLOYQT appdir/usr/bin/Ztoryc -bundle-non-qt-libs -verbose=0 -always-overwrite -no-strip \
-   -executable=appdir/usr/bin/lzocompress \
-   -executable=appdir/usr/bin/lzodecompress \
-   -executable=appdir/usr/bin/tcleanup \
-   -executable=appdir/usr/bin/tcomposer \
-   -executable=appdir/usr/bin/tconverter \
-   -executable=appdir/usr/bin/tfarmcontroller \
-   -executable=appdir/usr/bin/tfarmserver 
+# Qt's own playback backend: the plugin list of linuxdeploy may not have it.
+mkdir -p appdir/usr/plugins/multimedia
+cp "$QT_ROOT_DIR"/plugins/multimedia/libffmpegmediaplugin.so appdir/usr/plugins/multimedia
 
-rm appdir/AppRun
-cp ../sources/scripts/AppRun appdir
-chmod 775 appdir/AppRun
+export APPIMAGE_EXTRACT_AND_RUN=1
+export NO_STRIP=1
+export QMAKE="$QT_ROOT_DIR/bin/qmake"
+export LDAI_OUTPUT=Ztoryc-x86_64.AppImage
+LD_LIBRARY_PATH="$PWD/appdir/usr/lib:$QT_ROOT_DIR/lib:/usr/local/lib" \
+./linuxdeploy-x86_64.AppImage --appdir appdir \
+   --executable appdir/usr/bin/Ztoryc \
+   --executable appdir/usr/bin/lzocompress \
+   --executable appdir/usr/bin/lzodecompress \
+   --executable appdir/usr/bin/tcleanup \
+   --executable appdir/usr/bin/tcomposer \
+   --executable appdir/usr/bin/tconverter \
+   --executable appdir/usr/bin/tfarmcontroller \
+   --executable appdir/usr/bin/tfarmserver \
+   --deploy-deps-only appdir/usr/plugins/multimedia \
+   --custom-apprun ../sources/scripts/AppRun \
+   --plugin qt --output appimage || exit 1
 
-$LINUXDEPLOYQT appdir/usr/bin/Ztoryc -appimage -no-strip
+for f in plugins/platforms/libqxcb.so plugins/tls plugins/multimedia/libffmpegmediaplugin.so
+do
+   if [ ! -e "appdir/usr/$f" ]; then
+      echo "!!! manca nel pacchetto: $f"
+      exit 1
+   fi
+done
 
 mv Ztoryc*.AppImage Ztoryc/Ztoryc.AppImage
 

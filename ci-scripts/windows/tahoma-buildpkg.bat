@@ -88,28 +88,26 @@ if defined VCOMP_PATH copy /Y "%VCOMP_PATH%\vcomp140.dll" Ztoryc
 echo ">>> Configuring Ztoryc.exe for deployment"
 
 REM Setup for local builds
-set QT_PATH=C:\Qt\6.7.3\msvc2022_64
+set QT_PATH=C:\Qt\6.10.2\msvc2022_64
 
 REM These are effective when running from Actions/Appveyor
-IF EXIST ..\..\thirdparty\qt\6.7.3\msvc2022_64 set QT_PATH=..\..\thirdparty\qt\6.7.3\msvc2022_64
+IF EXIST ..\..\thirdparty\qt\6.10.2\msvc2022_64 set QT_PATH=..\..\thirdparty\qt\6.10.2\msvc2022_64
 echo "QT_PATH=%QT_PATH%"
 
 
-%QT_PATH%\bin\windeployqt.exe Ztoryc\Ztoryc.exe --opengl
-
-REM Qt fa HTTPS solo se trova OpenSSL, e windeployqt NON lo copia: le librerie
-REM TLS non fanno parte di Qt. Senza queste due DLL ogni connessione cifrata
-REM muore con "TLS initialization failed" — Kitsu compreso. Qt 5.15.2 vuole
-REM la serie 1.1.1, con questi nomi esatti; la 3.x ha altra ABI e non va.
-echo ">>> Copy OpenSSL DLLs (TLS support for Qt)"
-copy /Y ..\..\thirdparty\openssl\bin\x64\libssl-1_1-x64.dll Ztoryc
-copy /Y ..\..\thirdparty\openssl\bin\x64\libcrypto-1_1-x64.dll Ztoryc
-if not exist Ztoryc\libssl-1_1-x64.dll (
-   echo ERROR: OpenSSL DLLs missing — the build would ship without HTTPS.
-   exit /b 1
+REM Our DLLs and helper programs too: each of them may need Qt modules that
+REM Ztoryc.exe does not link directly (one without Qt only prints a warning). The MSVC runtime is copied above.
+for %%f in (RelWithDebInfo\*.exe RelWithDebInfo\*.dll) do (
+   %QT_PATH%\bin\windeployqt.exe --release --no-compiler-runtime --no-translations --dir Ztoryc "%%f"
 )
 
-xcopy /Y /E /I %QT_PATH%\bin\Qt6Core5Compat.dll Tahoma2D
+REM HTTPS (Kitsu) on Qt 6 goes through the Windows one (Schannel), with a plugin.
+for %%f in (Qt6Core.dll Qt6Core5Compat.dll platforms\qwindows.dll tls\qschannelbackend.dll multimedia\ffmpegmediaplugin.dll) do (
+   if not exist "Ztoryc\%%f" (
+      echo ERROR: %%f is missing from the package.
+      exit /b 1
+   )
+)
 
 IF EXIST ..\..\thirdparty\apps\ffmpeg\bin (
    echo ">>> Copying FFmpeg to Ztoryc\ffmpeg"

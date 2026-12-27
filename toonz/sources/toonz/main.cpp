@@ -54,6 +54,11 @@
 #include "tenv.h"
 #include "tcli.h"
 
+#ifdef WITH_WINTAB
+#include <QtGui/private/qguiapplication_p.h>
+#include <QtGui/qpa/qplatformintegration.h>
+#endif
+
 // TnzCore includes
 #include "tsystem.h"
 #include "tthread.h"
@@ -918,15 +923,15 @@ int main(int argc, char *argv[]) {
 
     // Qt have started to support Windows Ink from 5.12.
     // Unlike WinTab API used in Qt 5.9 the tablet behaviors are different and
-    // are (at least, for OT) problematic. The customized Qt5.15.2 are made with
-    // cherry-picking the WinTab feature to be officially introduced from 6.0.
-    // See https://github.com/shun-iwasawa/qt5/releases/tag/v5.15.2_wintab for
-    // details. The following feature can only be used with the customized Qt,
-    // with WITH_WINTAB build option, and in Windows-x64 build.
+    // are (at least, for OT) problematic. Qt 6 can use either one; the switch
+    // is in a private header, hence the WITH_WINTAB build option.
 
 #ifdef WITH_WINTAB
   bool useQtNativeWinInk = Preferences::instance()->isQtNativeWinInkEnabled();
-  QWindowsWindowFunctions::setWinTabEnabled(!useQtNativeWinInk);
+  using QNativeInterface::Private::QWindowsApplication;
+  if (auto *windowsApp = dynamic_cast<QWindowsApplication *>(
+          QGuiApplicationPrivate::platformIntegration()))
+    windowsApp->setWinTabEnabled(!useQtNativeWinInk);
 #endif
 
   splash.showMessage(offsetStr + QObject::tr("Loading style sheet..."),

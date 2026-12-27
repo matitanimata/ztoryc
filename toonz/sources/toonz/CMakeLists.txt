@@ -719,6 +719,12 @@ endif()
 find_package(ZLIB REQUIRED)
 target_link_libraries(Ztoryc ZLIB::ZLIB)
 
+# The WinTab / Windows Ink switch lives in a private Qt header (main.cpp).
+if(WITH_WINTAB AND BUILD_TARGET_WIN)
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    target_link_libraries(Ztoryc Qt6::GuiPrivate)
+endif()
+
 # QXlsx (vendored, MIT) — production worksheet export (.xlsx with thumbnails).
 target_link_libraries(Ztoryc QXlsx::QXlsx)
 

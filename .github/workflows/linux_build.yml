@@ -23,14 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [ gcc, clang ]
-        include:
-          - compiler: gcc
-            cc: gcc
-            cxx: g++
-          - compiler: clang
-            cc: clang
-            cxx: clang++
+        # A trial needs one compiler; a release needs both.
+        include: ${{ fromJSON(github.ref == 'refs/heads/master' && '[{"compiler":"gcc","cc":"gcc","cxx":"g++"},{"compiler":"clang","cc":"clang","cxx":"clang++"}]' || '[{"compiler":"gcc","cc":"gcc","cxx":"g++"}]') }}
     steps:
       - uses: actions/checkout@v5
       - name: Setup cmake
@@ -67,6 +61,8 @@ jobs:
             thirdparty/libgphoto2_src
             thirdparty/tiff-4.2.0
           key: ${{ runner.os }}-${{ matrix.compiler }}-deps-${{ hashFiles('ci-scripts/thirdparty_versions.sh', 'ci-scripts/linux/tahoma-bundle-apps.sh', 'ci-scripts/linux/tahoma-build*.sh', 'ci-scripts/linux/tahoma-install.sh', 'toonz/cmake/FindSuperLU.cmake', 'thirdparty/tiff-4.2.0/configure') }}
+          # Off master the closest cache will do (and is never saved back).
+          restore-keys: ${{ github.ref != 'refs/heads/master' && format('{0}-{1}-deps-', runner.os, matrix.compiler) || '' }}
       - name: Install Dependencies
         run: |
           ci-scripts/linux/tahoma-install.sh
@@ -77,6 +73,8 @@ jobs:
           # passed to it directly (e.g. Qt AutoMoc runs `ccache -std=... g++ -dM
           # -E` -> `ccache: invalid option -- t` -> moc_predefs.h fails).
           echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+      - name: Install Qt 6
+        run: ci-scripts/linux/ztoryc-install-qt6.sh
       - name: Get CanonSDK
         if: ${{ (github.repository_owner == 'tahoma2d' || github.repository_owner == 'manongjohn') && github.event_name == 'push' }}
         run: |
@@ -85,25 +83,25 @@ jobs:
           mv EDSDK_Linux/EDSDK/* thirdparty/canon
           chmod 644 thirdparty/canon/Library/x86_64/lib*
       - name: Build ffmpeg
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || steps.restore-deps-cache.outputs.cache-matched-key == '') }}
         run: |
           export CC="${{ matrix.cc }}"
           export CXX="${{ matrix.cxx }}"
           ci-scripts/linux/tahoma-buildffmpeg.sh
       - name: Build OpenCV
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || steps.restore-deps-cache.outputs.cache-matched-key == '') }}
         run: |
           export CC="${{ matrix.cc }}"
           export CXX="${{ matrix.cxx }}"
           ci-scripts/linux/tahoma-buildopencv.sh
       - name: Build libmypaint
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || steps.restore-deps-cache.outputs.cache-matched-key == '') }}
         run: |
           export CC="${{ matrix.cc }}"
           export CXX="${{ matrix.cxx }}"
           ci-scripts/linux/tahoma-buildlibmypaint.sh
       - name: Build libgphoto2
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || steps.restore-deps-cache.outputs.cache-matched-key == '') }}
         run: |
           export CC="${{ matrix.cc }}"
           export CXX="${{ matrix.cxx }}"
@@ -134,6 +132,8 @@ jobs:
         run: |
           export CC="${{ matrix.cc }}"
           export CXX="${{ matrix.cxx }}"
+          # On a trial go past the first error, to see them all in one run.
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then export MAKEFLAGS=-k; fi
           ci-scripts/linux/tahoma-build.sh
       # GitHub sorts release assets alphabetically by filename and offers no
       # manual ordering, so the name IS the order on the release page. Naming
@@ -148,6 +148,8 @@ jobs:
           MINOR=$(sed -n 's/^set(ZTORYC_VERSION_MINOR \([0-9]*\)).*/\1/p' "$F")
           PATCH=$(sed -n 's/^set(ZTORYC_VERSION_PATCH \([0-9]*\)).*/\1/p' "$F")
           BASE="Ztoryc-${MAJOR}.${MINOR}.${PATCH}-linux-${{ matrix.compiler }}"
+          # A trial must not look like a release.
+          if [ "$GITHUB_REF" != "refs/heads/master" ]; then BASE="Ztoryc-qt6-trial-${GITHUB_SHA::9}-linux"; fi
           echo "ZTORYC_LINUX_BASENAME=${BASE}" >> $GITHUB_ENV
           mv toonz/build/Ztoryc-linux.tar.gz "toonz/build/${BASE}.tar.gz"
           mv toonz/build/Ztoryc-linux.deb "toonz/build/${BASE}.deb"
@@ -156,10 +158,34 @@ jobs:
         with:
           name: ${{ env.ZTORYC_LINUX_BASENAME }}.tar.gz
           path: toonz/build/${{ env.ZTORYC_LINUX_BASENAME }}.tar.gz
+      # The .deb would replace the tester's real Ztoryc: master only.
       - uses: actions/upload-artifact@v4
+        if: ${{ github.ref == 'refs/heads/master' }}
         with:
           name: ${{ env.ZTORYC_LINUX_BASENAME }}.deb
           path: toonz/build/${{ env.ZTORYC_LINUX_BASENAME }}.deb
+      - name: Start the packaged application
+        if: ${{ github.ref != 'refs/heads/master' }}
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y xvfb imagemagick
+          cd toonz/build/Ztoryc
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          unset LD_LIBRARY_PATH QT_ROOT_DIR CMAKE_PREFIX_PATH
+          Xvfb :99 -screen 0 1600x1000x24 & sleep 2
+          export DISPLAY=:99
+          ./Ztoryc.AppImage > "$GITHUB_WORKSPACE/startup.log" 2>&1 & pid=$!
+          sleep 60
+          import -window root "$GITHUB_WORKSPACE/startup.png" || true
+          tail -40 "$GITHUB_WORKSPACE/startup.log"
+          kill -0 $pid
+          echo "Still running after 60 seconds"
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.ref != 'refs/heads/master' }}
+        with:
+          name: startup-linux
+          path: startup.*
+          if-no-files-found: warn
       - name: Get Nightly Release Date
         if: ${{ github.repository_owner == 'tahoma2d' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
         run: |
@@ -218,14 +244,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Save cache
-        if: ${{ steps.restore-cache.outputs.cache-hit != 'true' || github.ref == 'refs/heads/master' }}
+        if: ${{ github.ref == 'refs/heads/master' }}
         uses: actions/cache/save@v5
         with:
           path: |
             /home/runner/.ccache
           key: ${{ runner.os }}-${{ matrix.compiler }}-${{ github.ref }}
       - name: Save external dependency cache
-        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.restore-deps-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master' }}
         uses: actions/cache/save@v5
         with:
           path: |
@@ -246,7 +272,7 @@ jobs:
 
   publish-release:
     needs: Linux
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'

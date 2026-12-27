@@ -9,12 +9,9 @@ if not exist C:\local\boost_1_87_0 (
   echo Boost already present ^(CI cache^), skipping choco boost.
 )
 
-if not exist thirdparty\qt\5.15.2_wintab (
-  mkdir thirdparty\qt
-  REM Install Custom Qt 5.15.2 with WinTab support (skip when restored from CI cache)
-  curl -fsSL -o Qt5.15.2_wintab.zip https://github.com/tahoma2d/qt5/releases/download/v5.15.2/Qt5.15.2_wintab.zip
-  7z x Qt5.15.2_wintab.zip
-  move Qt5.15.2_wintab\5.15.2_wintab thirdparty\qt
+if not exist thirdparty\qt\6.10.2\msvc2022_64\bin\windeployqt.exe (
+  python -m pip install aqtinstall==3.3.0 || exit /b 1
+  python -m aqt install-qt windows desktop 6.10.2 win64_msvc2022_64 -m qt5compat qtmultimedia qtserialport -O thirdparty\qt || exit /b 1
 ) else (
-  echo Qt WinTab kit already present, skipping download.
+  echo Qt 6 already present, skipping download.
 )
