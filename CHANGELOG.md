@@ -1,3 +1,12 @@
+## [2026-12-28] — Stop motion: ghiera dei tempi Fuji, test Nikon rimandato (sessione cloud)
+### Notes
+- Fuji X-E2, build Qt 6: con la ghiera dei tempi su A al collegamento, lo Shutter del pannello non risponde anche
+  dopo averla spostata; riconnettendo funziona. Solo annotato in ANIMATIC_TASKS, nessuna modifica al codice.
+- Test Nikon D3400 su Windows (gphoto2 + Zadig) rimandato.
+- Review: reviewer senza bloccanti, license-guard OK (solo documenti). Confronto locale delle licenze **non eseguito**
+  (funziona solo sul Mac). Report non salvati in `~/ZtorYc/reviews/`: non raggiungibile da qui.
+- **Sul Mac:** portare CHANGELOG.md e ANIMATIC_TASKS.md dal repo a Drive prima del prossimo «sessione chiusa».
+
 ## [2026-12-24] — 0.23.1: testi e task degli shot copiati, trim dei pannelli
 ### Fixed
 - «Clone and Change» su una copia condivisa svuotava testi, task e uuid dello shot (solo 0.23.0).
