@@ -1167,7 +1167,7 @@ TSoundTrackP TXshSoundColumn::getOverallSoundTrack(int fromFrame, int toFrame,
 #ifdef _WIN32
   if (format.m_sampleRate > 48000) format.m_sampleRate = 48000;
 #else
-  QAudioDevice info = QMediaDevices::defaultAudioInput();
+  QAudioDevice info = QMediaDevices::defaultAudioOutput();
   if (info.description().length() == 0) throw TSoundDeviceException(TSoundDeviceException::NoDevice,
                   "No device found, check QAudio backends");
   if (format.m_sampleRate < info.minimumSampleRate() ||
