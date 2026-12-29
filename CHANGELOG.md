@@ -1,3 +1,24 @@
+## [2026-12-28] — Qt 6 parte su Windows e Linux; ShotReviewer su iPad (sessione sul Mac, 27-28/12)
+### Added
+- Ramo `experiment/qt6` (non su master): build di prova Windows e Linux, scelta WinTab / Windows Ink, preferenze separate
+  (`29aeced36`, `1b3db079b`, `bc46041e8`). Entrambe compilano e partono in CI; la penna su Windows resta da provare.
+- ShotReviewer (repo suo, ramo locale `tablet`): nomi sotto i pulsanti, guida, una sola scelta per salvare (`611239a`).
+### Upstream candidates
+- Style Editor: due classi `ClickableLabel` con lo stesso nome.
+### Notes
+- **La 1.0 punta a Qt 6; si decide il 31 gennaio** (Franco, 27/12). `master` resta Qt 5, invariato nel codice dalla 0.23.1.
+- Macchine: Ubuntu sul Mac Pro 2013 (server e musica), Z840 montata, Dell anche per le build Windows.
+- Review: `reviews/2026-12-28_reviewer.md`, `2026-12-28_license.md`.
+
+## [2026-12-28] — Stop motion: ghiera dei tempi Fuji, test Nikon rimandato (sessione cloud)
+### Notes
+- Fuji X-E2, build Qt 6: con la ghiera dei tempi su A al collegamento, lo Shutter del pannello non risponde anche
+  dopo averla spostata; riconnettendo funziona. Solo annotato in ANIMATIC_TASKS, nessuna modifica al codice.
+- Test Nikon D3400 su Windows (gphoto2 + Zadig) rimandato.
+- Review: reviewer senza bloccanti, license-guard OK (solo documenti). Confronto locale delle licenze **non eseguito**
+  (funziona solo sul Mac). Report non salvati in `~/ZtorYc/reviews/`: non raggiungibile da qui.
+- **Sul Mac:** portare CHANGELOG.md e ANIMATIC_TASKS.md dal repo a Drive prima del prossimo «sessione chiusa».
+
 ## [2026-12-24] — 0.23.1: testi e task degli shot copiati, trim dei pannelli
 ### Fixed
 - «Clone and Change» su una copia condivisa svuotava testi, task e uuid dello shot (solo 0.23.0).

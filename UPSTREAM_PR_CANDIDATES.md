@@ -901,7 +901,30 @@ through. Diagnosed from the code (same lines in Tahoma2D), **not reproduced on s
 - **Status:** commit `bf36f2117` (2026-12-19), found on a file from another fork. ❓ The stock half is **read from the code
   only**: not reproduced on stock Tahoma2D or OpenToonz.
 
+### Style Editor: clicking the name of a style set does not open or close it (two classes with one name)
+
+- **Symptom:** Qt logs `QObject::connect: No such signal ClickableLabel::click()` for every style set page, so the label
+  does not toggle the page; the small arrow next to it works.
+- **Where:** two different global classes are called `ClickableLabel`: `toonzqt/styleeditor.h:766` (has `click()`) and
+  `tnztools/tooloptionscontrols.h:657` (has `onMousePress/Move/Release`). The connections are in
+  `toonzqt/styleeditor.cpp:6421, 6460, 6504, 6548, 6600`.
+- **Likely cause:** one definition rule violation: across the two shared libraries the loader keeps one meta-object.
+- **Suggested fix:** rename one of the two classes (or put it in a namespace). Not applied in Ztoryc.
+- **Status:** the message was seen on 2026-12-27 in the Ztoryc Qt 6 build on macOS and in the Linux one. ❓ The cause is **read from the
+  code only**; not tried on Qt 5, Windows or stock Tahoma2D. Both classes are in Tahoma2D `master`; OpenToonz
+  `master` does not have the pair.
+
 ### 2.2 — Features that can go upstream as they are
+
+- 🟡 **Stop motion with a Fujifilm camera over Wi-Fi** — `stopmotion/fujiwificamera.cpp/.h`,
+  `fujisettingswidget.cpp/.h`, plus hooks in `stopmotion.cpp`, `stopmotioncontroller.cpp`, `sceneviewer.cpp`
+  and `xshcellviewer.cpp`. Live view, shooting, small previews with the originals fetched later, shutter /
+  aperture / ISO / film simulation / white balance, focus point and focus lock, RGB histogram, lens calibration.
+  No sidecar needed. **To go to groundzero as PRs, a piece at a time** (Franco, 2026-12-23): connection and
+  shooting first; then previews/originals, camera settings and focus, histogram, calibration.
+  Only tried on an X-E2 (firmware 4.01) from macOS; never built on Windows or Linux.
+  Commits: `5652298bd`, `147e12556`, `0f1a7f0c6`, `02edcd545`, `4b684e8d7`, `9ae18ab17`, `d7f2f66d7`,
+  `eb8cc34ac`, `af299a0cd`; test script for volunteers `38385dd18`.
 
 - 🟡 **Alt (⌥) + middle-drag = the Rotate tool, held** — `toonz/sceneviewerevents.cpp`
   (`SceneViewer::onPress` + one condition in `onMove`), and **Alt+0 = Reset

@@ -621,6 +621,8 @@ in TXsheetImp.
   void stopScrub();
   void play(TSoundTrackP soundtrack, int s0, int s1, bool loop,
             bool scrubbing = false);
+  // Plays one short chunk while the user drags the playhead.
+  void playScrubChunk(TSoundTrackP soundtrack, int s0, int s1);
   // Sets the master mix player's output volume in [0,1].  Used by Ztoryc
   // animatic to mute the mix when per-column players carry the audible
   // signal (the silent mix still drives the audio-master clock via

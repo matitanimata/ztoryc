@@ -2574,6 +2574,19 @@ void TXsheet::play(TSoundTrackP soundtrack, int s0, int s1, bool loop,
 
 //-----------------------------------------------------------------------------
 
+void TXsheet::playScrubChunk(TSoundTrackP soundtrack, int s0, int s1) {
+#ifdef _WIN32
+  // The Windows backend QUEUES every play(), the others replace what is
+  // sounding: a drag piled up chunks that kept playing after the mouse stopped.
+  // Skip instead of stop(): emptying the queue frees buffers its notify thread
+  // may still be about to read.
+  if (m_player && m_player->isPlaying()) return;
+#endif
+  play(soundtrack, s0, s1, false);
+}
+
+//-----------------------------------------------------------------------------
+
 FxDag *TXsheet::getFxDag() const { return m_imp->m_fxDag; }
 
 //-----------------------------------------------------------------------------

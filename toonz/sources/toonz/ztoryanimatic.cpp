@@ -48,6 +48,8 @@
 #include <QPainterPath>
 #include <QMouseEvent>
 #include <QKeyEvent>
+#include <QHelpEvent>
+#include <QToolTip>
 #include <QApplication>
 #include <QPointer>
 #include <QPushButton>
@@ -681,7 +683,7 @@ void ZtoryAnimaticController::onNativeFrameSwitched() {
     TINT32 sg1 = (TINT32)(sg0 + scrubLen);
     if (sg0 >= totalSamples) return;
     if (sg1 > totalSamples) sg1 = totalSamples;
-    if (sg0 < sg1) mainXsh->play(st, sg0, sg1, false);
+    if (sg0 < sg1) mainXsh->playScrubChunk(st, sg0, sg1);
   }
 }
 
@@ -965,7 +967,7 @@ void ZtoryAnimaticRuler::mousePressEvent(QMouseEvent *e) {
                          st->getSampleCount() - 1);
       TINT32 s1 = qBound(s0 + 1, (TINT32)((m_currentFrame + 1) * sr / fps),
                          st->getSampleCount());
-      if (s0 < s1) xsh->play(st, s0, s1, false);
+      if (s0 < s1) xsh->playScrubChunk(st, s0, s1);
     }
   }
 }
@@ -1013,6 +1015,8 @@ void ZtoryAnimaticRuler::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
+  // The mouse moves many times within one frame: do not repeat its audio.
+  if (frame == m_currentFrame) return;
   m_currentFrame = frame;
   update();
   emit frameChanged(m_currentFrame);
@@ -1026,7 +1030,7 @@ void ZtoryAnimaticRuler::mouseMoveEvent(QMouseEvent *e) {
     TINT32 sr = st->getSampleRate();
     TINT32 s0 = qBound((TINT32)0, (TINT32)(m_currentFrame * sr / fps), st->getSampleCount()-1);
     TINT32 s1 = qBound(s0+1, (TINT32)((m_currentFrame+1) * sr / fps), st->getSampleCount());
-    if (s0 < s1) xsh->play(st, s0, s1, false);
+    if (s0 < s1) xsh->playScrubChunk(st, s0, s1);
   }
 }
 
@@ -1363,6 +1367,45 @@ std::vector<ZtoryAudioTrack::Segment> ZtoryAudioTrack::findSegments() const {
   return segs;
 }
 
+// The file a clip plays. Audio with no file on disk yet falls back to the name
+// of its level.
+static QString ztoryAudioFileName(const ColumnLevel *cl) {
+  TXshSoundLevel *sl = cl ? cl->getSoundLevel() : nullptr;
+  if (!sl) return QString();
+  const TFilePath path = sl->getPath();
+  return QString::fromStdWString(path.isEmpty()
+                                     ? sl->getName()
+                                     : path.withoutParentDir().getWideString());
+}
+
+// File name in the top-left corner of every clip, so that the pieces left by a
+// razor cut still say where they come from.
+static void ztoryDrawAudioNames(QPainter &p, TXshSoundColumn *sc, double ppf,
+                                int left) {
+  if (!sc) return;
+  static const int kPad = 3, kMinTextW = 24;
+  p.save();
+  p.setFont(QFont("Arial", 8));
+  const QFontMetrics fm = p.fontMetrics();
+  for (int i = 0; i < sc->getColumnLevelCount(); i++) {
+    const ColumnLevel *cl = sc->getColumnLevel(i);
+    if (!cl) continue;
+    const int x0   = left + (int)(cl->getVisibleStartFrame() * ppf);
+    const int x1   = left + (int)((cl->getVisibleEndFrame() + 1) * ppf);
+    const int room = x1 - x0 - 2 - 2 * kPad;
+    if (room < kMinTextW) continue;  // too narrow to read: the tooltip has it
+    const QString text =
+        fm.elidedText(ztoryAudioFileName(cl), Qt::ElideMiddle, room);
+    if (text.isEmpty()) continue;
+    const QRect box(x0 + 1, 1, fm.horizontalAdvance(text) + 2 * kPad,
+                    fm.height());
+    p.fillRect(box, QColor(0, 0, 0, 150));  // readable over the waveform
+    p.setPen(QColor(235, 235, 235));
+    p.drawText(box, Qt::AlignCenter, text);
+  }
+  p.restore();
+}
+
 void ZtoryAudioTrack::paintEvent(QPaintEvent *e) {
   QPainter p(this);
   const int labelW = kLabelW;
@@ -1603,6 +1646,12 @@ void ZtoryAudioTrack::paintEvent(QPaintEvent *e) {
         p.drawLine(x0, 0, x0, trackH - 1);
         p.drawLine(x1 - 1, 0, x1 - 1, trackH - 1);
       }
+
+      // 4. Name of the file each clip plays
+      TXsheet *xsh       = ZtoryAnimaticController::instance()->mainXsheet();
+      TXshColumn *column = xsh ? xsh->getColumn(m_col) : nullptr;
+      ztoryDrawAudioNames(p, column ? column->getSoundColumn() : nullptr, m_ppf,
+                          labelW);
     }
   }
 
@@ -1827,7 +1876,50 @@ static bool nearSegmentEdge(int mx, double ppf, const std::vector<ZtoryAudioTrac
   return false;
 }
 
+// Tooltip of a clip: full path, length on the timeline, audio format.
+static QString ztoryAudioClipInfo(const ColumnLevel *cl) {
+  TXshSoundLevel *sl = cl ? cl->getSoundLevel() : nullptr;
+  if (!sl) return QString();
+  ToonzScene *scene = TApp::instance()->getCurrentScene()->getScene();
+  TFilePath path    = sl->getPath();
+  if (scene && !path.isEmpty()) path = scene->decodeFilePath(path);
+  QString info = path.isEmpty() ? ztoryAudioFileName(cl)
+                                : QDir::toNativeSeparators(path.getQString());
+  info += "\n" + ztoryFormatDuration(cl->getVisibleFrameCount(), ztorySceneFps());
+  if (TSoundTrackP st = sl->getSoundTrack()) {
+    const int ch = st->getChannelCount();
+    info += QString("\n%1 kHz, %2 bit, %3")
+                .arg(st->getSampleRate() / 1000.0)
+                .arg(st->getBitPerSample())
+                .arg(ch == 1   ? QObject::tr("mono")
+                     : ch == 2 ? QObject::tr("stereo")
+                               : QObject::tr("%1 channels").arg(ch));
+  }
+  return info;
+}
+
 bool ZtoryAudioTrack::event(QEvent *e) {
+  if (e->type() == QEvent::ToolTip) {
+    auto *he           = static_cast<QHelpEvent *>(e);
+    TXsheet *xsh       = ZtoryAnimaticController::instance()->mainXsheet();
+    TXshColumn *column = xsh ? xsh->getColumn(m_col) : nullptr;
+    TXshSoundColumn *sc = column ? column->getSoundColumn() : nullptr;
+    QString info;
+    if (sc && he->pos().x() >= kLabelW) {
+      const int frame = frameAtX(he->pos().x());
+      for (int i = 0; i < sc->getColumnLevelCount(); i++) {
+        const ColumnLevel *cl = sc->getColumnLevel(i);
+        if (cl && frame >= cl->getVisibleStartFrame() &&
+            frame <= cl->getVisibleEndFrame())
+          info = ztoryAudioClipInfo(cl);
+      }
+    }
+    if (info.isEmpty())
+      QToolTip::hideText();
+    else
+      QToolTip::showText(he->globalPos(), info, this);
+    return true;
+  }
   // Claim keyboard shortcuts before Qt/CommandManager steals them on macOS.
   // Without this, ShortcutOverride propagates and Delete never reaches
   // keyPressEvent because a global action absorbs it first.

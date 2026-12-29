@@ -248,6 +248,23 @@ degli status).
 
 ## 🎬 Ztoryc — storyboard, animatic, thumbs
 
+### 🚧 QT 6 — ramo `experiment/qt6`, si decide il 31/01 (ROADMAP)
+
+- ✅ 27/12: build di prova macOS, Windows (run 52104018496) e Linux (run 52109373958) compilano e partono.
+- [ ] Penna su Windows, WinTab e Windows Ink: Companion 2, e Z840 con la Huion **prima** di mettere Linux sulla Z840.
+- [ ] Linux su una macchina vera: Mac Pro 2013 con Ubuntu 26.04 (`ssh macpro`), audio compreso.
+- [ ] Mai provati: lip sync, miniature, camere, salva e riapri, cambio progetto, ZtoRig, export, Kitsu; spenti: traduzioni e script.
+- [ ] Confezionamento macOS. Prima del merge togliere `kTrialSuffix` da `main.cpp`.
+- [ ] Dalla review (`reviews/2026-12-28_reviewer.md`): la prova e lo Ztoryc installato **non si avvisano** se aprono la stessa scena
+  (provare solo su copie); script macOS ancora su `qt@5` e senza guardia di pubblicazione; CSV senza BOM per Excel; minori.
+- [ ] Prima di un rilascio Qt 6 (`reviews/2026-12-28_license.md`): FFmpeg di Qt Multimedia, avviso su Qt, inventario librerie, `linuxdeploy`.
+
+### 🚧 PRIMA DEL PROSSIMO RILASCIO macOS — togliere la tastiera virtuale di Qt (licenza)
+
+- [ ] `QtVirtualKeyboard` e' solo GPL (o commerciale) ed e' nel pacchetto Mac: framework (`tahoma-buildpkg.sh:280`), plugin
+  `platforminputcontexts/libqtvirtualkeyboardplugin.dylib` e cartella `PlugIns/virtualkeyboard`. Ereditato da Tahoma2D.
+  Visto nella 0.22.0 installata. Tocca il confezionamento: serve una build vera (checklist 4-bis).
+
 ## 🆕 Aperti dopo la 0.20.0 (07/11)
 
 ### 🚧 PRIMA DELLA 0.23 — dalla review del 23/12 (`reviews/2026-12-23_reviewer.md`), nessun bloccante
@@ -293,6 +310,15 @@ Tutti i pacchetti sono online dal 24/12 (macOS dalle 15:34, run 51550207521 al q
 - [ ] Commento superato in `ztoriglibrary.cpp:1600`: dice che le novita' della library entrano da sole in ogni scena; dall'11/12
   in uno shot si chiede.
 - [ ] ZtoRig, Mouths: con le bocche in una sotto-scena (`sub_1` di GUFO_v2) le miniature sono illeggibili. Causa non cercata.
+
+### 🆕 Visti il 24/12 registrando il tutorial «Lip sync» (Sofia, sh130 di Messina, copia; build 0.23.1), minori
+
+- [ ] Lip Sync in uno shot esportato: chiede di scrivere il dialogo («No dialogue in this shot») anche se lo Shot Board accanto lo mostra in sola lettura. Potrebbe proporlo gia' scritto.
+- [ ] Lip Sync, terza riga: dice «done» appena si apre «Assign Mouth Drawings», prima di Apply.
+- [ ] «Assign Mouth Drawings» e ZtoRig ▸ Mouths si aprono sul primo elemento della lista (qui la sotto-scena dello sfondo), non sul personaggio del dialogo o della colonna selezionata.
+- [ ] ZtoRig ▸ Mouths, tendina «Set» troppo stretta: i nomi si leggono «sofi…FIA)», tutti uguali.
+- [ ] ZtoRig ▸ Mouths: cambiando personaggio resta la scritta «Sets read from CARABINIERA» anche con SOFIA scelta.
+- [ ] ZtoRig ▸ Mouths, miniature delle bocche in una sotto-scena: la bocca e' minuscola e fuori centro, quindi alzando lo zoom esce dal riquadro (sembra vuoto). Si rimedia trascinando il riquadro e poi zoomando; potrebbe inquadrarsi da sola. Probabile stessa cosa della voce di `sub_1` di GUFO_v2 qui sopra.
 
 ### 🆕 Dalla review del 24/12 (`reviews/2026-12-24_reviewer.md`), dopo la 0.23
 - [ ] «Open Project» cambia progetto prima di chiedere di salvare (`startuppopup.cpp:2044`, `projectpopup.cpp:458`, `:799`).
@@ -343,8 +369,19 @@ Tutti i pacchetti sono online dal 24/12 (macOS dalle 15:34, run 51550207521 al q
   scollega, tasti assorbiti con Move point, controlli Fuji visibili con la webcam, ecc.).
 - [ ] Provare su **Windows e Linux**: compila (CI del 23/12), mai provata con una fotocamera.
 - [ ] Prova lunga con la **finta batteria** (ordinata il 22/12).
+- [ ] **Shutter e ghiera dei tempi** (collaudo di Franco, 27/12, build Qt 6): collegata la X-E2 con la ghiera su **A**
+  e spostata dopo, `<` `>` dello Shutter non agiscono; disconnettendo e ricollegando funzionano. In pratica: ghiera fuori da
+  **A** (su **T**) prima di collegare. Causa non verificata. Solo annotato, niente avviso nel pannello.
 - [ ] Mano vicinissima: a volte verde ma sfocata — confrontare con l'app Fuji.
 - [ ] ~~SCANOSS sui file della giornata~~ (confronto locale del 23/12: niente); commento sull'identificativo del saluto (e' quello di libfuji).
+
+### ⏸️ RIMANDATO (Franco, 27/12) — test Nikon D3400 su Windows (stop motion, gphoto2)
+
+Non ancora provata. Si fa in futuro, con Zadig (driver WinUSB) a mano. Da sapere:
+senza Zadig Ztoryc la vede? Con WinUSB funzionano live view e scatto? Ripristinato
+il driver, ricompare in Esplora file? Solo se il test riesce: nel pannello Stop
+Motion un interruttore Windows ⇄ WinUSB, limitato alle Nikon (libwdi: licenza da
+controllare).
 
 ### 🚧 BLOCCA LA 1.0 — export verso OpenToonz e Tahoma2D da verificare (Franco, 19/12)
 
@@ -2540,6 +2577,16 @@ ShotReviewer (repo privato `matitanimata/ShotReviewer`, locale `tahoma2d-workspa
   durata **arrotondata a 4 decimali** (1/24 -> 0,0417), come fa Kitsu: col valore esatto i tempi si scostano lungo la clip.
 - ✅ Prova del 23/12 su ZTORYC-AI sh010, vista in Kitsu: fotogrammi e posizioni giusti, secondo invio senza doppioni. Convertitore
   da portare in C++: `reference/test_projects/_script/review2kitsu.py`. Nella finestra piccola Kitsu mostra i tratti piu' spessi.
+
+### 🆕 2026-12-28 — ShotReviewer: app per iPad e vendita (Franco ci pensa)
+
+- Provato da Franco sull'iPad Pro via browser: funziona, il tratto con la Pencil non e' ancora fluidissimo. Ramo locale
+  `tablet` fino a `611239a` (nomi sotto i pulsanti, guida, scelta unica «Save/Share»): **non pushato**, da giudicare.
+- [ ] App per iPad: la pagina dentro un'app (prima nel simulatore, poi sul suo iPad con l'account Apple gratuito).
+- [ ] Ricostruire le app Mac e Windows e provare i loro menu dopo i pulsanti nuovi.
+- Proposta di Claude, NON decisa: iPad a pagamento (circa 20 euro), Mac e Windows gratis (mrv2 e xSTUDIO sono gratuiti e
+  piu' completi); prima chiedere a 5-10 persone. L'iscrizione Apple (99 dollari l'anno) vale per tutte le app e
+  permetterebbe di notarizzare Ztoryc: per la 1.0 Franco aveva deciso di no, da riparlarne solo se si iscrive.
 
 ### Restano dalla 0.23 (i punti chiusi il 21 e 22/12 sono nell'archivio)
 

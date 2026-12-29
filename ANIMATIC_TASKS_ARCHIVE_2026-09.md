@@ -3926,3 +3926,47 @@ Provati da Claude su copie (automatico e dall'interfaccia), non a mano da Franco
   Se la connessione cade e non si sa se la clip e' arrivata, il task resta in WFA come prima.
 
 - [x] 22/12 `4b684e8d7` — Stop motion Fuji, B1: «Download originals» non sovrascrive piu' un frame rifatto a piena risoluzione (collaudato da Franco: 26 rifatto, 27 scaricato).
+
+### Review del 23/12, prima della 0.23
+- [x] **I tre punti della review del 23/12** — committati e pushati il 2026-12-23 (`1dc72c575`, `94bce6aa9`).
+  - Prefisso: da `sq01_sc010` propone `sc` (`ZtoryModel::projectShotPrefix`).
+  - Numerazione azzerata a ogni scena nuova (`resetNumberingForNewScene`): prima restavano prefisso, passo e blocco di quella
+    precedente. Scena resa storyboard = prefisso del progetto; `.ztoryc` vecchio = quello dei suoi shot.
+  - Kitsu: un errore al controllo della clip fa aspettare (12 controlli, ~2 minuti); se resta senza risposta, il messaggio finale
+    nomina lo shot. Provato su ZTORYC-AI con errori 502 e una clip rotta (torna allo stato di prima).
+
+### Chiusi il 23/12, prima della 0.23
+- [x] **Confronto locale delle licenze** al posto di SCANOSS sospeso (`c1195d97a`, `4cdeaaa79`); regole in AGENTS.md (`fb9e00875`).
+- [x] **Fuji: la scena resta aperta mentre arrivano le foto** (`c5eb94a8e`, collaudato da Franco con la X-E2); un originale che non
+  si puo' salvare resta nell'elenco (`908bcba47`); kit per i tester (`38385dd18`, `98f989ca2`).
+- [x] **Finestra delle scene: chiede di salvare prima di aprirne un'altra** (`69256ce4b`); prima buttava via le modifiche.
+- [x] **Kitsu: un upload che si ferma nomina le clip rimaste** (`68ac02212`).
+- [x] **Export Shots as TNZ: nome vero del file, via il campo Version** (`e4eecb96b`, Franco), anche in «Shots to New Project…».
+- [x] **Asset del breakdown importati all'export: casella accesa di base** (`f0a26e958`, Franco); prova `breakdownexport` (`61c987345`).
+- [x] README: canale YouTube (`ea9c5c2e6`), prima apertura su macOS e Linux (`ca1346625`).
+
+### ✅ CHIUSI 2026-12-24 — rilascio 0.23.0 (Windows e Linux online)
+- Versione 0.23.0 (`635d04165`), note EN+IT approvate da Franco, sponsor invariati.
+- Build macOS Intel: Homebrew non compila piu' i pacchetti per Intel, quindi homebrew-core e' fermo al 2026-08-28 (`3bd2c9312`);
+  cache Linux (`fed55a2d6`). Provate su un ramo, Apple Silicon riuscita al tentativo 16.
+- Finestra delle scene (⌘L) che chiede di salvare: collaudata da Franco (`69256ce4b`).
+- Review del 24/12, B1 e C2: l'export degli shot tocca solo i livelli che ha aggiunto lui (`569d6f730`), riprodotto e provato
+  con `breakdownexport` su una copia.
+- Fuji, B2 (`4b684e8d7`): la scena non si cambia mentre arrivano le foto (`c5eb94a8e`), provato da Franco con la camera.
+- Tutorial su YouTube: «Export», parte 2 (pubblicato da Franco) e «Overview, Part 2» (https://youtu.be/tNmw_X4V3u0, EN/IT/ES).
+
+### ✅ 24/12, corretti nella 0.23.1 — PERDITA DI DATI NELLA 0.23.0
+- [x] **«Clone and Change»** su uno shot con copie (bordo di un pannello, campo D, roll) cancellava testi, breakdown, i 6 task e
+  l'uuid (il legame con Kitsu); ⌘Z subito dopo rimetteva tutto, salvando i dati erano persi. **Causa:** `makeShotIndependent`
+  (`ztoryshotops.cpp`) cambia la sotto-scena della colonna e il Board riconosce gli shot dalla sotto-scena
+  (`Shot::childLevel`): lo prendeva per uno shot nuovo. **Correzione:** `ZtoryModel::shotSubSceneReplaced(col)` avvisa modello e
+  Board. Collaudato sulla copia di Messina (campo D, bordo, roll «Clone and Fit», annulla e ripeti: uuid `e83c77bc`, 6 task e testo
+  conservati) e, per «Clone and Change Dissolve», con la prova automatica `dissolveops` su Nib and Dot.
+- [x] **Testi spostati incollando uno shot con dissolvenza**: finivano nel primo pannello degli shot successivi (sh160, sh170, sh240,
+  sh690). **Causa:** l'avviso «pasted as an independent clone» si apriva dentro `pasteSharedClip`, prima di `resequenceXsheet()`; il
+  riconteggio rimandato del Board (`a14cd925a`, 20/12) leggeva la sotto-scena del vicino. **Correzione:** avviso a operazione finita,
+  riconteggio solo se il Board corrisponde alla scena. Collaudato: 70 shot confrontati, anche dopo Annulla.
+- [x] **Trim dei pannelli** (Franco, 24/12: «rimpicciolendo molto un panel sembrava sparire»). A vista: sotto i 4 pixel non si
+  disegnava la fine e il mouse prendeva il bordo sbagliato. Davvero: un pannello aperto da una chiave, a 1 fotogramma, si univa a
+  quello prima; con le dissolvenze di prima della 0.22 si univa anche il successivo. Annulla rimette i pannelli uniti. Prova
+  automatica `ZTORYC_SCENETEST=paneltrim`: 116 trascinamenti su 18 shot di Messina (copia).
