@@ -681,7 +681,7 @@ void ZtoryAnimaticController::onNativeFrameSwitched() {
     TINT32 sg1 = (TINT32)(sg0 + scrubLen);
     if (sg0 >= totalSamples) return;
     if (sg1 > totalSamples) sg1 = totalSamples;
-    if (sg0 < sg1) mainXsh->play(st, sg0, sg1, false);
+    if (sg0 < sg1) mainXsh->playScrubChunk(st, sg0, sg1);
   }
 }
 
@@ -965,7 +965,7 @@ void ZtoryAnimaticRuler::mousePressEvent(QMouseEvent *e) {
                          st->getSampleCount() - 1);
       TINT32 s1 = qBound(s0 + 1, (TINT32)((m_currentFrame + 1) * sr / fps),
                          st->getSampleCount());
-      if (s0 < s1) xsh->play(st, s0, s1, false);
+      if (s0 < s1) xsh->playScrubChunk(st, s0, s1);
     }
   }
 }
@@ -1013,6 +1013,8 @@ void ZtoryAnimaticRuler::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
+  // The mouse moves many times within one frame: do not repeat its audio.
+  if (frame == m_currentFrame) return;
   m_currentFrame = frame;
   update();
   emit frameChanged(m_currentFrame);
@@ -1026,7 +1028,7 @@ void ZtoryAnimaticRuler::mouseMoveEvent(QMouseEvent *e) {
     TINT32 sr = st->getSampleRate();
     TINT32 s0 = qBound((TINT32)0, (TINT32)(m_currentFrame * sr / fps), st->getSampleCount()-1);
     TINT32 s1 = qBound(s0+1, (TINT32)((m_currentFrame+1) * sr / fps), st->getSampleCount());
-    if (s0 < s1) xsh->play(st, s0, s1, false);
+    if (s0 < s1) xsh->playScrubChunk(st, s0, s1);
   }
 }
 
