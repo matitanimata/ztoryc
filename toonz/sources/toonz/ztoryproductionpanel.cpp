@@ -3746,7 +3746,12 @@ void ZtoryProductionPanel::rebuild() {
   const int kSrcCol = useProjectShots ? 0 : -1;  // Source column index (or -1)
 
   StoryboardPanel *board = findBoard();
-  const int rowCount = useProjectShots ? (int)m->projectShots().size() : m->shotCount();
+  // A plain, shot or character scene has sub-scenes but no shots: listed here,
+  // the first one of an archive scene showed up as a shot «SH010».
+  const int sceneShots =
+      m->shotDocumentState().keepsOwnSidecar() ? 0 : m->shotCount();
+  const int rowCount =
+      useProjectShots ? (int)m->projectShots().size() : sceneShots;
 
   // Remove progress-bar widgets from previous build (clear() doesn't).
   const int doneCol = useProjectShots ? 6 : 5;
@@ -3883,7 +3888,7 @@ void ZtoryProductionPanel::rebuild() {
   } else {
     // ── Legacy mode: read from scene shots (m_shots) ────────────────────────
     int legacyAcc = 0;  // running frame offset for cumulative in/out (timecode)
-    for (int i = 0; i < m->shotCount(); i++) {
+    for (int i = 0; i < sceneShots; i++) {
       const ShotData &sd = m->shot(i);
 
       auto *shotItem = new QTableWidgetItem(m->fullLabel(i));

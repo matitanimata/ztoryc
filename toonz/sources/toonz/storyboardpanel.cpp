@@ -3590,7 +3590,10 @@ void StoryboardPanel::updatePreview(int shotIdx, int panelIdx) {
     if (m_showLights) ztoryApplyLightOverlay(px, pd);
     shot.panels[panelIdx]->setPreviewPixmap(px);
     // Keep Production Tracker thumbnail cache warm: panel 0 is the shot thumbnail.
-    if (panelIdx == 0 && !shot.data->uuid.isEmpty())
+    // Not in a scene that is no storyboard: its sub-scenes are not shots, and
+    // the picture would be left in the project's thumbs/ for good.
+    if (panelIdx == 0 && !shot.data->uuid.isEmpty() &&
+        !ZtoryModel::instance()->shotDocumentState().keepsOwnSidecar())
       ZtoryModel::instance()->updateThumbCache(shot.data->uuid, px);
   }
 }
