@@ -57,6 +57,7 @@
 #ifdef WITH_WINTAB
 #include <QtGui/private/qguiapplication_p.h>
 #include <QtGui/qpa/qplatformintegration.h>
+#include <QtGui/qpa/qwindowsysteminterface_p.h>
 #endif
 
 // TnzCore includes
@@ -930,8 +931,17 @@ int main(int argc, char *argv[]) {
   bool useQtNativeWinInk = Preferences::instance()->isQtNativeWinInkEnabled();
   using QNativeInterface::Private::QWindowsApplication;
   if (auto *windowsApp = dynamic_cast<QWindowsApplication *>(
-          QGuiApplicationPrivate::platformIntegration()))
+          QGuiApplicationPrivate::platformIntegration())) {
     windowsApp->setWinTabEnabled(!useQtNativeWinInk);
+    // A WinTab driver also moves the system cursor and sends real clicks. Qt
+    // would add its own click for each pen press no widget takes, so a toggle
+    // (preview, grid...) went on and off at once. This is the case whenever
+    // Qt's native Windows Ink is off, also with our own "Windows Ink Support"
+    // on. With the native one Qt drops the system clicks and needs its own.
+    if (windowsApp->isWinTabEnabled())
+      QWindowSystemInterfacePrivate::TabletEvent::setPlatformSynthesizesMouse(
+          true);
+  }
 #endif
 
   splash.showMessage(offsetStr + QObject::tr("Loading style sheet..."),
